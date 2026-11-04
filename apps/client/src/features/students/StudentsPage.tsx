@@ -1,0 +1,236 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { emptyStudent, type LookupOption, type StudentCreateInput, type StudentDetail, type StudentFields, type StudentsList, type StudentsScreen, type StudentUpdateInput } from '@ems/shared';
+import { MasterDetail } from '../../components/MasterDetail';
+import { useAccess } from '../../lib/access';
+import { errorLines } from '../../lib/errors';
+import { studentsApi } from './api';
+import { StudentForm } from './StudentForm';
+import { StudentList } from './StudentList';
+
+type Selection = { type: 'student'; id: number } | { type: 'new' };
+
+const asFields = (d: StudentDetail): StudentFields => {
+  const fields: Partial<StudentDetail> = { ...d };
+  delete fields.id;
+  delete fields.academicYear;
+  delete fields.branchId;
+  delete fields.sensitiveHidden;
+  delete fields.updatedAt;
+  return fields as StudentFields;
+};
+
+export default function StudentsPage() {
+  const queryClient = useQueryClient();
+  const { can } = useAccess();
+  const canEdit = can('students', 'FULL');
+
+  const [filter, setFilter] = useState<{ year?: number; branchId?: number }>({});
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  // One call for the first view: filter choices, the students and the first student's detail.
+  const screen = useQuery({
+    queryKey: ['students', 'screen'],
+    queryFn: async () => {
+      const data = await studentsApi.screen();
+      if (data.selected) queryClient.setQueryData(['students', 'detail', data.selected.id], data.selected);
+      return data;
+    },
+  });
+  const year = filter.year ?? screen.data?.academicYear;
+  const branchId = filter.branchId ?? screen.data?.branchId ?? null;
+
+  // Changing the year or branch is one more call; the starting filter is already loaded.
+  const startsHere = screen.data !== undefined && year === screen.data.academicYear && branchId === screen.data.branchId;
+  const listQuery = useQuery({
+    queryKey: ['students', 'list', year, branchId],
+    queryFn: async () => {
+      const data = await studentsApi.list(year as number, branchId as number);
+      if (data.selected) queryClient.setQueryData(['students', 'detail', data.selected.id], data.selected);
+      return data;
+    },
+    enabled: screen.data !== undefined && !startsHere && year !== undefined && branchId !== null,
+  });
+  const list: StudentsList | undefined = startsHere ? screen.data : listQuery.data;
+  const students = useMemo(() => list?.students ?? [], [list]);
+
+  const years = useMemo(() => {
+    const thisYear = new Date().getFullYear();
+    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+    if (year !== undefined) all.add(year);
+    return [...all].sort((a, b) => b - a);
+  }, [screen.data, year]);
+  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  const branch = branches.find((b) => b.id === branchId);
+  const partOneOptions = useMemo(() => screen.data?.partOneOptions ?? [], [screen.data]);
+
+  // A new Part I choice is saved at once and added to the cached list, so no reload is needed.
+  const addPartOne = async (name: string): Promise<LookupOption> => {
+    const option = await studentsApi.addPartOne(name);
+    queryClient.setQueryData<StudentsScreen>(['students', 'screen'], (old) =>
+      old ? { ...old, partOneOptions: [...old.partOneOptions, option].sort((a, b) => a.name.localeCompare(b.name)) } : old,
+    );
+    return option;
+  };
+
+  const isNew = selection?.type === 'new';
+  const activeId = selection?.type === 'student' ? selection.id : (list?.selected?.id ?? null);
+
+  // Choosing another student is one call; the first student's detail came with the list.
+  const detailQuery = useQuery({
+    queryKey: ['students', 'detail', activeId],
+    queryFn: () => studentsApi.detail(activeId as number),
+    enabled: !isNew && activeId !== null,
+    staleTime: 30_000,
+  });
+  const detail = isNew || activeId === null ? undefined : detailQuery.data;
+
+  const initial = useMemo<StudentFields | null>(() => (isNew ? emptyStudent() : detail ? asFields(detail) : null), [isNew, detail]);
+  const initialKey = isNew ? `new:${year}:${branchId}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
+
+  // Reload the form whenever a different student (or a freshly saved version) arrives.
+  const [loadedKey, setLoadedKey] = useState('');
+  const [form, setForm] = useState<StudentFields>(emptyStudent);
+  if (loadedKey !== initialKey) {
+    setLoadedKey(initialKey);
+    if (initial) setForm(initial);
+  }
+  const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
+
+  const afterChange = (id: number | null) => {
+    void queryClient.invalidateQueries({ queryKey: ['students'] });
+    setSelection(id === null ? null : { type: 'student', id });
+    setErrors([]);
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      isNew
+        ? studentsApi.create({ ...form, academicYear: year as number, branchId: branchId as number } as StudentCreateInput)
+        : studentsApi.update(activeId as number, form as StudentUpdateInput),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['students', 'detail', result.id], result);
+      afterChange(result.id);
+      setSaved(true);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const remove = useMutation({
+    mutationFn: () => studentsApi.remove(activeId as number),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['students', 'detail', activeId] });
+      afterChange(null);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = save.isPending || remove.isPending;
+
+  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const reset = (next: Selection | null) => {
+    setSelection(next);
+    setErrors([]);
+    setSaved(false);
+  };
+  const changeFilter = (change: Partial<typeof filter>) => {
+    if (!confirmDiscard()) return;
+    setFilter({ ...filter, ...change });
+    reset(null);
+  };
+
+  const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
+  const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  const context = year !== undefined && branch ? `${year} · ${branch.name}` : undefined;
+
+  let emptyText = 'Choose a student on the left.';
+  if (screen.isError) emptyText = 'Could not load this screen.';
+  else if (screen.isLoading) emptyText = 'Loading…';
+  else if (branches.length === 0) emptyText = 'There are no branches yet. Add one under Programmes & Branches first.';
+  else if (students.length === 0) emptyText = canEdit ? 'No students here yet. Use "New student" to add the first one.' : 'No students here yet.';
+
+  return (
+    <MasterDetail
+      storageKey="students"
+      listTitle="Students"
+      listCount={students.length}
+      listActions={
+        canEdit &&
+        branchId !== null && (
+          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+            New student
+          </button>
+        )
+      }
+      list={
+        <StudentList
+          years={years}
+          year={year ?? new Date().getFullYear()}
+          onYear={(y) => changeFilter({ year: y })}
+          branches={branches}
+          branchId={branchId}
+          onBranch={(id) => changeFilter({ branchId: id })}
+          students={students}
+          selectedId={isNew ? null : activeId}
+          loading={screen.isLoading || listQuery.isFetching}
+          onSelect={(id) => confirmDiscard() && reset({ type: 'student', id })}
+        />
+      }
+      focusFirstOn={isNew ? selection : null}
+      detailTitle="Biodata"
+      detailStatus={status}
+      detailActions={
+        canEdit && initial ? (
+          <>
+            {!isNew && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => window.confirm(`Delete "${detail?.name}"? This cannot be undone.`) && remove.mutate()}
+                className={`${btn} border-line bg-surface text-bad`}
+              >
+                Delete
+              </button>
+            )}
+            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+              Cancel
+            </button>
+            <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      {errors.length > 0 && (
+        <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+          <b>That could not be done.</b>
+          <ul className="mt-1 list-disc pl-5">
+            {errors.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {initial === null ? (
+        <p className="p-4 text-muted">{emptyText}</p>
+      ) : (
+        // A read-only user sees the data but cannot change it.
+        <fieldset disabled={!canEdit} className="contents">
+          <StudentForm
+            key={initialKey}
+            form={form}
+            onChange={(next) => {
+              setForm(next);
+              setSaved(false);
+            }}
+            context={context}
+            sensitiveHidden={detail?.sensitiveHidden ?? false}
+            partOneOptions={partOneOptions}
+            onAddPartOne={addPartOne}
+          />
+        </fieldset>
+      )}
+    </MasterDetail>
+  );
+}

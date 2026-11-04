@@ -1,0 +1,747 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AccessLevel {
+  DENY
+  READ
+  FULL
+}
+
+enum ModuleType {
+  LEVELED
+  TOGGLE
+}
+
+enum LoginRestrictionType {
+  IP
+  MAC
+  SUBNET
+}
+
+/// Application user.
+model User {
+  id                 Int                @id @default(autoincrement())
+  loginId            String             @unique
+  name               String
+  passwordHash       String
+  isActive           Boolean            @default(true)
+  commencesOn        DateTime?
+  expiresOn          DateTime?
+  /// When true, sign-in is allowed only from the addresses in `restrictions`.
+  loginRestricted    Boolean            @default(false)
+  mustChangePassword Boolean            @default(false)
+  passwordChangedAt  DateTime?
+  lastLoginAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  sessions           Session[]
+  roles              UserRole[]
+  access             UserAccess[]
+  restrictions       LoginRestriction[]
+
+  @@map("users")
+}
+
+/// Top-level menu. Seeded from the catalog in @ems/shared.
+model Menu {
+  id        Int      @id @default(autoincrement())
+  key       String   @unique
+  name      String
+  sortOrder Int
+  modules   Module[]
+
+  @@map("menus")
+}
+
+/// A screen or permission that has an access level. Seeded from the catalog in @ems/shared.
+model Module {
+  id         Int          @id @default(autoincrement())
+  menuId     Int
+  menu       Menu         @relation(fields: [menuId], references: [id])
+  key        String       @unique
+  code       String       @unique
+  name       String
+  type       ModuleType
+  route      String?
+  showInNav  Boolean      @default(true)
+  sortOrder  Int
+  roleAccess RoleAccess[]
+  userAccess UserAccess[]
+
+  @@index([menuId])
+  @@map("modules")
+}
+
+/// Reusable template of access levels.
+model Role {
+  id          Int          @id @default(autoincrement())
+  name        String       @unique
+  description String?
+  /// System roles cannot be deleted or edited from the screens.
+  isSystem    Boolean      @default(false)
+  /// When true the role gives FULL access to every module, including ones added later.
+  grantsAll   Boolean      @default(false)
+  access      RoleAccess[]
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+/// Level a role gives for a module. A module with no row counts as DENY.
+model RoleAccess {
+  roleId   Int
+  role     Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  moduleId Int
+  module   Module      @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  level    AccessLevel
+
+  @@id([roleId, moduleId])
+  @@map("role_access")
+}
+
+model UserRole {
+  userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId Int
+  role   Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+/// Per-user override. Replaces the role result for that module until it expires.
+model UserAccess {
+  userId      Int
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moduleId    Int
+  module      Module      @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  level       AccessLevel
+  expiresAt   DateTime?
+  reason      String?
+  createdById Int?
+  createdAt   DateTime    @default(now())
+
+  @@id([userId, moduleId])
+  @@map("user_access")
+}
+
+enum Semester {
+  ODD
+  EVEN
+}
+
+enum ExamTerm {
+  END_SEMESTER
+  SUPPLEMENTARY
+}
+
+enum RateUnit {
+  DAY
+  PER_SCRIPT
+  PER_BATCH
+  PER_SCHEME
+  PER_PAPER
+  FIXED
+}
+
+/// Key-value settings. The keys, types and defaults live in @ems/shared; only values are stored.
+model Setting {
+  key         String   @id
+  value       Json
+  updatedById Int?
+  updatedAt   DateTime @updatedAt
+
+  @@map("settings")
+}
+
+/// Examination cycle: year, semester and term. Most exam data belongs to one.
+model ExamCycle {
+  id        Int      @id @default(autoincrement())
+  year      Int
+  semester  Semester
+  term      ExamTerm
+  name      String
+  /// Only one cycle is current at a time; enforced when saving.
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  publication ResultPublication?
+
+  @@unique([year, semester, term])
+  @@map("exam_cycles")
+}
+
+/// Claim and allowance rates for exam duties. Amounts are entered by the college.
+model RemunerationRate {
+  id           Int      @id @default(autoincrement())
+  dutyKey      String   @unique
+  label        String
+  unit         RateUnit
+  claimHalfDay Decimal? @db.Decimal(12, 2)
+  claimFullDay Decimal? @db.Decimal(12, 2)
+  claimPerUnit Decimal? @db.Decimal(12, 2)
+  daLocal      Decimal? @db.Decimal(12, 2)
+  daOutstation Decimal? @db.Decimal(12, 2)
+  sortOrder    Int
+
+  @@map("remuneration_rates")
+}
+
+enum ProgrammeKind {
+  LEVEL
+  CATEGORY
+  BRANCH
+}
+
+/// Programme hierarchy: level (for example Under Graduate), then category, then branch.
+/// Duration, fees, valuation scheme and term captions are set on levels and apply below them.
+model Programme {
+  id             Int               @id @default(autoincrement())
+  parentId       Int?
+  parent         Programme?        @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children       Programme[]       @relation("ProgrammeTree")
+  subjects       Subject[]
+  students       Student[]
+  internalTests  InternalTest[]
+  movementsFrom  StudentMovement[] @relation("MovementFrom")
+  movementsTo    StudentMovement[] @relation("MovementTo")
+  kind           ProgrammeKind
+  code           String
+  name           String
+  shortName      String            @default("")
+  sortOrder      Int               @default(0)
+  /// Level configuration (null on categories and branches).
+  years          Int?
+  semesters      Int?
+  needPartNumber Boolean           @default(false)
+  fees           Json?
+  valuation      Json?
+  termCaptions   Json?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([parentId, code])
+  @@index([parentId])
+  @@map("programmes")
+}
+
+/// Allowed sign-in addresses for a user. MAC entries are stored but not enforced.
+model LoginRestriction {
+  id     Int                  @id @default(autoincrement())
+  userId Int
+  user   User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type   LoginRestrictionType
+  value  String
+
+  @@index([userId])
+  @@map("login_restrictions")
+}
+
+/// One row per refresh token. Only a hash of the token is stored.
+model Session {
+  id        String    @id @default(uuid(7))
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  ip        String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// Append-only record of security-relevant and data-changing actions.
+model AuditLog {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+enum SubjectType {
+  COMMON
+  OPTIONAL
+}
+
+enum SubjectCategory {
+  THEORY
+  PRACTICAL
+  THEORY_CUM_PRACTICAL
+  INTERNSHIP
+  PROJECT_VIVA
+  EXTENSION
+}
+
+enum ReattemptRule {
+  EVERY_SEMESTER
+  RESPECTIVE_ODD_EVEN
+}
+
+/// A subject offered for one branch in one academic year.
+model Subject {
+  id                   Int              @id @default(autoincrement())
+  academicYear         Int
+  branchId             Int
+  branch               Programme        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  semesterNo           Int
+  partNo               Int?
+  serialNo             Int?
+  paperNo              String           @default("")
+  code                 String
+  aliasName            String           @default("")
+  name                 String
+  subjectType          SubjectType      @default(COMMON)
+  regulation           String           @default("")
+  category             SubjectCategory  @default(THEORY)
+  prescribedHours      Int?
+  labExperiments       Int?
+  components           String[]
+  internalMax          Int?
+  internalMin          Int?
+  externalMax          Int?
+  externalMin          Int?
+  totalMax             Int?
+  totalMin             Int?
+  /// Marks the external paper is valued out of; null means the external maximum itself ("EXT. MAX.").
+  externalValuationMax Int?
+  /// Marks taken off the external valuation for the online exam part.
+  onlineExamMax        Int              @default(0)
+  lectureHours         Float?
+  tutorialHours        Float?
+  practicalHours       Float?
+  credits              Float?
+  examFee              Decimal?         @db.Decimal(12, 2)
+  arrearFee            Decimal?         @db.Decimal(12, 2)
+  reattempt            ReattemptRule    @default(EVERY_SEMESTER)
+  boardId              Int?
+  board                Board?           @relation(fields: [boardId], references: [id], onDelete: Restrict)
+  departmentId         Int?
+  department           Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  handlingStaff        SubjectStaff[]
+  outcomes             SubjectOutcome[]
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@unique([academicYear, branchId, code])
+  @@index([branchId, academicYear, semesterNo])
+  @@map("subjects")
+}
+
+/// Examination / academic boards that a subject can belong to. Values are added from the Subjects screen.
+model Board {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  subjects Subject[]
+  staff    Staff[]
+
+  @@map("boards")
+}
+
+/// Departments. Subjects use them now; staff will use the same list later.
+model Department {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  subjects Subject[]
+  staff    Staff[]
+
+  @@map("departments")
+}
+
+enum StaffCategory {
+  INTERNAL
+  EXTERNAL
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum StaffStatus {
+  ACTIVE
+  RELIEVED
+  RETIRED
+}
+
+enum EntryMode {
+  STRICT
+  LEGACY
+}
+
+enum PreferredContact {
+  COLLEGE
+  RESIDENTIAL
+}
+
+/// A member of staff, internal or external.
+model Staff {
+  id                    Int              @id @default(autoincrement())
+  category              StaffCategory    @default(INTERNAL)
+  name                  String
+  code                  String           @default("")
+  gender                Gender?
+  dateOfBirth           DateTime?        @db.Date
+  dateOfRetirement      DateTime?        @db.Date
+  qualification         String           @default("")
+  designation           String           @default("")
+  yearsOfExperience     Float?
+  departmentId          Int?
+  department            Department?      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  boardId               Int?
+  board                 Board?           @relation(fields: [boardId], references: [id], onDelete: Restrict)
+  institution           String           @default("")
+  location              String           @default("")
+  fare                  Decimal?         @db.Decimal(12, 2)
+  distanceKm            Int?
+  collegeAddress        String           @default("")
+  collegePin            String           @default("")
+  collegePhone          String           @default("")
+  collegeEmail          String           @default("")
+  residentialAddress    String           @default("")
+  residentialPin        String           @default("")
+  residentialPhone      String           @default("")
+  residentialEmail      String           @default("")
+  preferredContact      PreferredContact @default(COLLEGE)
+  valuationUg           Boolean          @default(false)
+  valuationPg           Boolean          @default(false)
+  practicalUg           Boolean          @default(false)
+  practicalPg           Boolean          @default(false)
+  qpSettingUg           Boolean          @default(false)
+  qpSettingPg           Boolean          @default(false)
+  vivaUg                Boolean          @default(false)
+  vivaPg                Boolean          @default(false)
+  bankAccountNumber     String           @default("")
+  bankAccountName       String           @default("")
+  bankName              String           @default("")
+  bankBranch            String           @default("")
+  ifscCode              String           @default("")
+  /// Staff login identifier shown in lists; empty for people without one.
+  loginId               String?          @unique
+  status                StaffStatus      @default(ACTIVE)
+  internalMarkEntryMode EntryMode        @default(STRICT)
+  attendanceEntryMode   EntryMode        @default(STRICT)
+  /// The sign-in account of this person, when they have one.
+  userId                Int?             @unique
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  subjects              SubjectStaff[]
+
+  @@index([category])
+  @@map("staff")
+}
+
+/// Who handles a subject, and for which section.
+model SubjectStaff {
+  id        Int     @id @default(autoincrement())
+  subjectId Int
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  staffId   Int
+  staff     Staff   @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  section   String  @default("")
+
+  @@unique([subjectId, staffId, section])
+  @@index([staffId])
+  @@map("subject_staff")
+}
+
+/// Course outcome (CO1, CO2, ...) of a subject: the programme outcomes it maps to and its BT level.
+model SubjectOutcome {
+  id        Int     @id @default(autoincrement())
+  subjectId Int
+  subject   Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  /// 1 for CO1, 2 for CO2, and so on.
+  coNo      Int
+  poMapping String  @default("")
+  btLevel   String  @default("")
+
+  @@unique([subjectId, coNo])
+  @@map("subject_outcomes")
+}
+
+/// Non-letter grade classes (ECA classifications): a code, a name and whether it is a pass or a re-appear.
+model NonLetterGradeClass {
+  id          Int     @id @default(autoincrement())
+  code        String  @unique
+  description String
+  isPass      Boolean @default(false)
+  isReappear  Boolean @default(false)
+
+  @@map("non_letter_grade_classes")
+}
+
+/// Marks-to-grade scheme that applies from a student batch onwards.
+model SemesterGradeScheme {
+  id            Int                 @id @default(autoincrement())
+  effectiveFrom Int                 @unique
+  bands         SemesterGradeBand[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  @@map("semester_grade_schemes")
+}
+
+model SemesterGradeBand {
+  id             Int                 @id @default(autoincrement())
+  schemeId       Int
+  scheme         SemesterGradeScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  marksFrom      Decimal             @db.Decimal(6, 2)
+  marksTo        Decimal             @db.Decimal(6, 2)
+  classification String              @default("")
+  grade          String
+  gradePoint     Decimal             @db.Decimal(4, 2)
+
+  @@index([schemeId])
+  @@map("semester_grade_bands")
+}
+
+/// CGPA-to-final-classification scheme that applies from a student batch onwards.
+model FinalClassificationScheme {
+  id            Int                       @id @default(autoincrement())
+  effectiveFrom Int                       @unique
+  bands         FinalClassificationBand[]
+  createdAt     DateTime                  @default(now())
+  updatedAt     DateTime                  @updatedAt
+
+  @@map("final_classification_schemes")
+}
+
+model FinalClassificationBand {
+  id                         Int                       @id @default(autoincrement())
+  schemeId                   Int
+  scheme                     FinalClassificationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  cgpaFrom                   Decimal                   @db.Decimal(4, 2)
+  cgpaTo                     Decimal                   @db.Decimal(4, 2)
+  grade                      String
+  firstAttemptClassification String                    @default("")
+  arrearClassification       String                    @default("")
+  rejoinClassification       String                    @default("")
+
+  @@index([schemeId])
+  @@map("final_classification_bands")
+}
+
+enum HscMedium {
+  TAMIL
+  OTHER
+}
+
+enum BoardingStatus {
+  DAY_SCHOLAR
+  HOSTELLER
+}
+
+enum AdmissionQuota {
+  MANAGEMENT
+  GOVERNMENT_MERIT
+  SPORTS
+  SEVEN_POINT_FIVE
+  OTHERS
+}
+
+enum AdmissionMode {
+  REGULAR
+  REJOIN
+  TRANSFER
+  LATERAL
+}
+
+enum StudentStatus {
+  ALIVE
+  BREAK
+  DISCONTINUED
+}
+
+enum NcrfEligibility {
+  HSC
+  DIPLOMA
+  UG_3
+  UG_4
+}
+
+/// A student admitted to a branch in an academic year.
+model Student {
+  id               Int               @id @default(autoincrement())
+  academicYear     Int
+  branchId         Int
+  branch           Programme         @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  movements        StudentMovement[]
+  admissionNo      String            @unique
+  admissionDate    DateTime?         @db.Date
+  rollNo           String            @default("")
+  section          String            @default("")
+  /// University / college register number; empty for students without one yet.
+  registerNo       String?           @unique
+  name             String
+  nameInTamil      String            @default("")
+  nameInUnicode    String            @default("")
+  gender           Gender?
+  bloodGroup       String            @default("")
+  dateOfBirth      DateTime?         @db.Date
+  hscMedium        HscMedium?
+  partISelectedId  Int?
+  partISelected    PartOneOption?   @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
+  nationality      String            @default("")
+  religion         String            @default("")
+  community        String            @default("")
+  caste            String            @default("")
+  guardianName     String            @default("")
+  doorNoStreet     String            @default("")
+  townTaluk        String            @default("")
+  cityDistrict     String            @default("")
+  state            String            @default("")
+  country          String            @default("")
+  pinCode          String            @default("")
+  phone            String            @default("")
+  email            String            @default("")
+  aadhaarNo        String            @default("")
+  nameInAadhaar    String            @default("")
+  emisNo           String            @default("")
+  umisNo           String            @default("")
+  nadAbcId         String            @default("")
+  boardingStatus   BoardingStatus?
+  admissionQuota   AdmissionQuota?
+  admissionMode    AdmissionMode     @default(REGULAR)
+  semesterAdmitted Int?
+  regulation       String            @default("")
+  status           StudentStatus     @default(ALIVE)
+  statusSemester   Int?
+  ncrfEligibility  NcrfEligibility?
+  remarks          String            @default("")
+  specialization   String            @default("")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([branchId, academicYear])
+  @@map("students")
+}
+
+enum NumberingOrder {
+  VERTICAL
+  HORIZONTAL
+}
+
+enum SeatDirection {
+  STRAIGHT
+  CURVED
+}
+
+/// An examination hall and its seating layout.
+model ExamHall {
+  id             Int            @id @default(autoincrement())
+  name           String         @unique
+  rowCount       Int
+  columnCount    Int
+  numberingOrder NumberingOrder @default(VERTICAL)
+  direction      SeatDirection  @default(STRAIGHT)
+  occupants      Int
+
+  @@map("exam_halls")
+}
+
+/// A holiday: a whole day, or only some periods (1 to 8) of it.
+model Holiday {
+  id        Int      @id @default(autoincrement())
+  date      DateTime @unique @db.Date
+  nature    String
+  isFullDay Boolean  @default(true)
+  periods   Int[]
+
+  @@map("holidays")
+}
+
+/// An internal test (CIA, model test, ...) of a programme level, and what it records.
+model InternalTest {
+  id                        Int       @id @default(autoincrement())
+  levelId                   Int
+  level                     Programme @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  code                      String
+  name                      String
+  hasMark                   Boolean   @default(true)
+  hasTqa                    Boolean   @default(false)
+  hasAttendance             Boolean   @default(false)
+  theoryTestMax             Int?
+  theoryTqaMax              Int?
+  theoryHoursMark           Int?
+  practicalTestMax          Int?
+  practicalTqaMax           Int?
+  practicalHoursMark        Int?
+  projectTestMax            Int?
+  projectTqaMax             Int?
+  projectHoursMark          Int?
+  attendanceClosureDate     DateTime? @db.Date
+  attendancePrescribedHours Int?
+  generalCode               String    @default("")
+  generalName               String    @default("")
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@unique([levelId, code])
+  @@map("internal_tests")
+}
+
+enum MovementType {
+  TRANSFER
+  REJOIN
+}
+
+/// A transfer or rejoin of a student: where they were and where they went, kept as history.
+model StudentMovement {
+  id               Int          @id @default(autoincrement())
+  studentId        Int
+  student          Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  type             MovementType
+  movedOn          DateTime     @db.Date
+  fromAcademicYear Int
+  fromBranchId     Int
+  fromBranch       Programme    @relation("MovementFrom", fields: [fromBranchId], references: [id], onDelete: Restrict)
+  toAcademicYear   Int
+  toBranchId       Int
+  toBranch         Programme    @relation("MovementTo", fields: [toBranchId], references: [id], onDelete: Restrict)
+  semesterNo       Int?
+  regulation       String       @default("")
+  reference        String       @default("")
+  remarks          String       @default("")
+  createdAt        DateTime     @default(now())
+
+  @@index([studentId])
+  @@map("student_movements")
+}
+
+/// Whether the results of an exam cycle are published, and the date they are (or were) published on.
+model ResultPublication {
+  id          Int       @id @default(autoincrement())
+  cycleId     Int       @unique
+  cycle       ExamCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  published   Boolean   @default(false)
+  publishedOn DateTime? @db.Date
+  updatedById Int?
+  updatedAt   DateTime  @updatedAt
+
+  @@map("result_publications")
+}
+
+/// Part I choices (usually the language a student studies). Values are added from the Students screen.
+model PartOneOption {
+  id       Int       @id @default(autoincrement())
+  name     String    @unique
+  students Student[]
+
+  @@map("part_one_options")
+}

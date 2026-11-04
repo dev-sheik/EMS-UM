@@ -1,0 +1,244 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  emptySubject,
+  type LookupOption,
+  type SubjectsScreen,
+  type SubjectCreateInput,
+  type SubjectFields,
+  type SubjectRecord,
+  type SubjectsList,
+  type SubjectUpdateInput,
+} from '@ems/shared';
+import { MasterDetail } from '../../components/MasterDetail';
+import { useAccess } from '../../lib/access';
+import { errorLines } from '../../lib/errors';
+import { subjectsApi } from './api';
+import { SubjectForm } from './SubjectForm';
+import { SubjectList } from './SubjectList';
+
+type Selection = { type: 'subject'; id: number } | { type: 'new' };
+
+const asFields = (r: SubjectRecord): SubjectFields => {
+  const fields: Partial<SubjectRecord> = { ...r };
+  delete fields.id;
+  delete fields.academicYear;
+  delete fields.branchId;
+  delete fields.updatedAt;
+  return fields as SubjectFields;
+};
+
+export default function SubjectsPage() {
+  const queryClient = useQueryClient();
+  const { can } = useAccess();
+  const canEdit = can('subjects', 'FULL');
+
+  const [filter, setFilter] = useState<{ year?: number; branchId?: number; semester: number | null }>({ semester: null });
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  // One call for the first view: filter choices and the subjects for the starting filter.
+  const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
+  const year = filter.year ?? screen.data?.academicYear;
+  const branchId = filter.branchId ?? screen.data?.branchId ?? null;
+
+  // Changing the year or branch is one more call; the starting filter is already loaded.
+  const startsHere = screen.data !== undefined && year === screen.data.academicYear && branchId === screen.data.branchId;
+  const listQuery = useQuery({
+    queryKey: ['subjects', 'list', year, branchId],
+    queryFn: () => subjectsApi.list(year as number, branchId as number),
+    enabled: screen.data !== undefined && !startsHere && year !== undefined && branchId !== null,
+  });
+  const list: SubjectsList | undefined = startsHere ? screen.data : listQuery.data;
+  const subjects = useMemo(() => list?.subjects ?? [], [list]);
+
+  const boards = useMemo(() => screen.data?.boards ?? [], [screen.data]);
+  const departments = useMemo(() => screen.data?.departments ?? [], [screen.data]);
+  const staff = useMemo(() => screen.data?.staff ?? [], [screen.data]);
+
+  // A new pick-list value is saved at once and added to the cached lists, so no reload is needed.
+  const addToList = (field: 'boards' | 'departments', add: (name: string) => Promise<LookupOption>) => async (name: string) => {
+    const option = await add(name);
+    queryClient.setQueryData<SubjectsScreen>(['subjects', 'screen'], (old) =>
+      old ? { ...old, [field]: [...old[field], option].sort((a, b) => a.name.localeCompare(b.name)) } : old,
+    );
+    return option;
+  };
+
+  const years = useMemo(() => {
+    const thisYear = new Date().getFullYear();
+    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+    if (year !== undefined) all.add(year);
+    return [...all].sort((a, b) => b - a);
+  }, [screen.data, year]);
+  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  const branch = branches.find((b) => b.id === branchId);
+
+  const semesterChoices = useMemo(() => {
+    const top = Math.max(8, ...subjects.map((s) => s.semesterNo ?? 0));
+    return Array.from({ length: top }, (_, i) => i + 1);
+  }, [subjects]);
+
+  const isNew = selection?.type === 'new';
+  const record = selection?.type === 'subject' ? subjects.find((s) => s.id === selection.id) : undefined;
+  const selectedId = record?.id ?? null;
+
+  const initial = useMemo<SubjectFields | null>(() => {
+    if (isNew) return { ...emptySubject(), ...list?.defaults, semesterNo: filter.semester };
+    return record ? asFields(record) : null;
+  }, [isNew, record, list?.defaults, filter.semester]);
+  const initialKey = isNew ? `new:${year}:${branchId}` : record ? `${record.id}:${record.updatedAt}` : 'none';
+
+  // Reload the form whenever a different subject (or a freshly saved version) arrives.
+  const [loadedKey, setLoadedKey] = useState('');
+  const [form, setForm] = useState<SubjectFields>(emptySubject);
+  if (loadedKey !== initialKey) {
+    setLoadedKey(initialKey);
+    if (initial) setForm(initial);
+  }
+  const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
+
+  const afterChange = (id: number | null) => {
+    void queryClient.invalidateQueries({ queryKey: ['subjects'] });
+    setSelection(id === null ? null : { type: 'subject', id });
+    setErrors([]);
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      isNew
+        ? subjectsApi.create({ ...form, academicYear: year as number, branchId: branchId as number } as SubjectCreateInput)
+        : subjectsApi.update(selectedId as number, form as SubjectUpdateInput),
+    onSuccess: (result) => {
+      afterChange(result.id);
+      setSaved(true);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const clone = useMutation({
+    mutationFn: () => subjectsApi.clone(selectedId as number),
+    onSuccess: (result) => {
+      afterChange(result.id);
+      setSaved(false);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const remove = useMutation({
+    mutationFn: () => subjectsApi.remove(selectedId as number),
+    onSuccess: () => afterChange(null),
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = save.isPending || clone.isPending || remove.isPending;
+
+  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const reset = (next: Selection | null) => {
+    setSelection(next);
+    setErrors([]);
+    setSaved(false);
+  };
+  const changeFilter = (change: Partial<typeof filter>) => {
+    if (!confirmDiscard()) return;
+    setFilter({ ...filter, ...change });
+    reset(null);
+  };
+
+  const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
+  const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  const context = year !== undefined && branch ? `${year} · ${branch.name}` : undefined;
+
+  let emptyText = 'Choose a subject on the left.';
+  if (screen.isError) emptyText = 'Could not load this screen.';
+  else if (screen.isLoading) emptyText = 'Loading…';
+  else if (branches.length === 0) emptyText = 'There are no branches yet. Add one under Programmes & Branches first.';
+  else if (subjects.length === 0) emptyText = canEdit ? 'No subjects here yet. Use "New subject" to add the first one.' : 'No subjects here yet.';
+
+  return (
+    <MasterDetail
+      storageKey="subjects"
+      listTitle="Subjects"
+      listCount={subjects.length}
+      listActions={
+        canEdit &&
+        branchId !== null && (
+          <button
+            type="button"
+            onClick={() => confirmDiscard() && reset({ type: 'new' })}
+            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+          >
+            New subject
+          </button>
+        )
+      }
+      list={
+        <SubjectList
+          years={years}
+          year={year ?? new Date().getFullYear()}
+          onYear={(y) => changeFilter({ year: y })}
+          branches={branches}
+          branchId={branchId}
+          onBranch={(id) => changeFilter({ branchId: id })}
+          semester={filter.semester}
+          onSemester={(semester) => setFilter({ ...filter, semester })}
+          semesterChoices={semesterChoices}
+          subjects={subjects}
+          selectedId={selectedId}
+          loading={screen.isLoading || listQuery.isFetching}
+          onSelect={(id) => confirmDiscard() && reset({ type: 'subject', id })}
+        />
+      }
+      focusFirstOn={isNew ? selection : null}
+      detailTitle="Dashboard"
+      detailStatus={status}
+      detailActions={
+        canEdit && initial ? (
+          <>
+            {!isNew && (
+              <>
+                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this subject under a new code">
+                  Clone
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()}
+                  className={`${btn} border-line bg-surface text-bad`}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+              Cancel
+            </button>
+            <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      {errors.length > 0 && (
+        <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+          <b>That could not be done.</b>
+          <ul className="mt-1 list-disc pl-5">
+            {errors.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {initial === null ? (
+        <p className="p-4 text-muted">{emptyText}</p>
+      ) : (
+        // A read-only user sees the data but cannot change it.
+        <fieldset disabled={!canEdit} className="contents">
+          <SubjectForm key={initialKey} form={form} onChange={(next) => { setForm(next); setSaved(false); }} context={context}
+            boards={boards} departments={departments} staff={staff}
+            onAddBoard={addToList('boards', subjectsApi.addBoard)}
+            onAddDepartment={addToList('departments', subjectsApi.addDepartment)} />
+        </fieldset>
+      )}
+    </MasterDetail>
+  );
+}

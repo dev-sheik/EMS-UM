@@ -1,0 +1,203 @@
+import { z } from 'zod';
+
+export type ProgrammeKind = 'LEVEL' | 'CATEGORY' | 'BRANCH';
+
+/** What a node can contain: levels hold categories, categories hold branches. */
+export const CHILD_KIND: Record<ProgrammeKind, ProgrammeKind | null> = {
+  LEVEL: 'CATEGORY',
+  CATEGORY: 'BRANCH',
+  BRANCH: null,
+};
+
+export const KIND_LABEL: Record<ProgrammeKind, string> = {
+  LEVEL: 'Level',
+  CATEGORY: 'Category',
+  BRANCH: 'Branch',
+};
+
+/* ---------- default exam fee structure ---------- */
+
+export const FEE_FIELDS = [
+  { key: 'applicationFee', label: 'Application fee' },
+  { key: 'theoryFee', label: 'Theory fee' },
+  { key: 'practicalRegularFee', label: 'Practical fee (regular hours)' },
+  { key: 'practicalSpecialFee', label: 'Practical fee (special hours)' },
+  { key: 'projectVivaFee', label: 'Project / viva voce fee' },
+  { key: 'internshipFee', label: 'Internship / inplant / soft skill fee' },
+  { key: 'arrearPerPaperFee', label: 'Additional fee to arrears per paper' },
+  { key: 'semesterMarksheetFee', label: 'Semester marksheet fee' },
+  { key: 'consolidatedMarksheetFee', label: 'Consolidated marksheet fee' },
+  { key: 'improvementFee', label: 'Improvement fee' },
+  { key: 'lateFee', label: 'Late fee' },
+  { key: 'collegeCertificatesFee', label: 'College certificates fee' },
+  { key: 'universityCertificatesFee', label: 'University certificates fee' },
+  { key: 'miscellaneousFee', label: 'Miscellaneous fee' },
+  { key: 'otherFee', label: 'Other fee' },
+] as const;
+export type FeeKey = (typeof FEE_FIELDS)[number]['key'];
+export type Fees = Record<FeeKey, number | null>;
+
+/* ---------- default valuation scheme ---------- */
+
+export interface SchemeComponent {
+  max: number | null;
+  min: number | null;
+  caption: string;
+  description: string;
+}
+export interface ValuationScheme {
+  internal: SchemeComponent;
+  external: SchemeComponent;
+  total: SchemeComponent;
+}
+export const SCHEME_ROWS = [
+  { key: 'internal', label: 'Internal' },
+  { key: 'external', label: 'External' },
+  { key: 'total', label: 'Total' },
+] as const;
+
+/* ---------- default examination term captions ---------- */
+
+export const TERM_ROWS = [
+  { key: 'oddRegular', label: 'Odd semester (regular)' },
+  { key: 'oddSupplementary', label: 'Odd semester (supplementary)' },
+  { key: 'evenRegular', label: 'Even semester (regular)' },
+  { key: 'evenSupplementary', label: 'Even semester (supplementary)' },
+] as const;
+export type TermKey = (typeof TERM_ROWS)[number]['key'];
+
+export interface TermCaptions {
+  /** Shown on all reports; "yearPlus" adds the year to the caption. */
+  allReports: Record<TermKey, { caption: string; yearPlus: boolean }>;
+  semesterSheets: Record<TermKey, string>;
+  consolidatedSheets: Record<TermKey, string>;
+}
+
+export interface LevelConfig {
+  years: number | null;
+  semesters: number | null;
+  needPartNumber: boolean;
+  fees: Fees;
+  valuation: ValuationScheme;
+  termCaptions: TermCaptions;
+}
+
+const eachTerm = <T>(make: () => T): Record<TermKey, T> => ({
+  oddRegular: make(),
+  oddSupplementary: make(),
+  evenRegular: make(),
+  evenSupplementary: make(),
+});
+
+/** Empty configuration: amounts, marks and captions are entered by the college. */
+export function emptyLevelConfig(): LevelConfig {
+  const component = (): SchemeComponent => ({ max: null, min: null, caption: '', description: '' });
+  return {
+    years: null,
+    semesters: null,
+    needPartNumber: false,
+    fees: Object.fromEntries(FEE_FIELDS.map((f) => [f.key, null])) as Fees,
+    valuation: { internal: component(), external: component(), total: component() },
+    termCaptions: {
+      allReports: eachTerm(() => ({ caption: '', yearPlus: false })),
+      semesterSheets: eachTerm(() => ''),
+      consolidatedSheets: eachTerm(() => ''),
+    },
+  };
+}
+
+/* ---------- validation ---------- */
+
+const amount = z
+  .number({ error: 'Enter an amount' })
+  .min(0, { error: 'Amounts cannot be negative' })
+  .max(100_000_000, { error: 'That amount is too large' })
+  .nullable();
+const marks = z
+  .number({ error: 'Enter marks as a number' })
+  .int({ error: 'Marks must be whole numbers' })
+  .min(0, { error: 'Marks cannot be negative' })
+  .max(1000, { error: 'Marks cannot be more than 1000' })
+  .nullable();
+const caption = z.string().trim().max(60, { error: 'Captions can be up to 60 characters' });
+
+const componentSchema = z.object({
+  max: marks,
+  min: marks,
+  caption,
+  description: z.string().trim().max(120, { error: 'Descriptions can be up to 120 characters' }),
+});
+
+const termMap = <T extends z.ZodType>(item: T) =>
+  z.object({
+    oddRegular: item,
+    oddSupplementary: item,
+    evenRegular: item,
+    evenSupplementary: item,
+  });
+
+export const levelConfigSchema = z
+  .object({
+    years: z.number({ error: 'Enter the number of years' }).int().min(1, { error: 'Years must be at least 1' }).max(10, { error: 'Years cannot be more than 10' }).nullable(),
+    semesters: z.number({ error: 'Enter the number of semesters' }).int().min(1, { error: 'Semesters must be at least 1' }).max(20, { error: 'Semesters cannot be more than 20' }).nullable(),
+    needPartNumber: z.boolean(),
+    fees: z.object(Object.fromEntries(FEE_FIELDS.map((f) => [f.key, amount])) as Record<FeeKey, typeof amount>),
+    valuation: z.object({ internal: componentSchema, external: componentSchema, total: componentSchema }),
+    termCaptions: z.object({
+      allReports: termMap(z.object({ caption, yearPlus: z.boolean() })),
+      semesterSheets: termMap(caption),
+      consolidatedSheets: termMap(caption),
+    }),
+  })
+  .superRefine((config, ctx) => {
+    for (const row of SCHEME_ROWS) {
+      const c = config.valuation[row.key];
+      if (c.max !== null && c.min !== null && c.min > c.max) {
+        ctx.addIssue({ code: 'custom', path: ['valuation', row.key, 'min'], message: `${row.label}: the minimum cannot be more than the maximum` });
+      }
+    }
+    const { internal, external, total } = config.valuation;
+    if (internal.max !== null && external.max !== null && total.max !== null && internal.max + external.max !== total.max) {
+      ctx.addIssue({ code: 'custom', path: ['valuation', 'total', 'max'], message: 'Total maximum must equal the internal maximum plus the external maximum' });
+    }
+  });
+
+const baseSchema = z.object({
+  code: z.string().trim().min(1, { error: 'Enter a code' }).max(20, { error: 'The code can be up to 20 characters' }),
+  name: z.string().trim().min(1, { error: 'Enter the full name' }).max(200, { error: 'The name can be up to 200 characters' }),
+  shortName: z.string().trim().max(40, { error: 'The short name can be up to 40 characters' }),
+  /** Only levels have a configuration; send null for categories and branches. */
+  config: levelConfigSchema.nullable(),
+});
+
+export const programmeCreateSchema = baseSchema.extend({ parentId: z.number().int().positive().nullable() });
+export type ProgrammeCreateInput = z.infer<typeof programmeCreateSchema>;
+
+export const programmeUpdateSchema = baseSchema;
+export type ProgrammeUpdateInput = z.infer<typeof programmeUpdateSchema>;
+
+/* ---------- screen payloads ---------- */
+
+export interface ProgrammeNode {
+  id: number;
+  parentId: number | null;
+  kind: ProgrammeKind;
+  code: string;
+  name: string;
+  shortName: string;
+}
+
+export interface ProgrammeDetail extends ProgrammeNode {
+  /** Ancestors from the top, not including this node. */
+  path: { id: number; name: string }[];
+  childCount: number;
+  /** Present for levels only. */
+  config: LevelConfig | null;
+  updatedAt: string;
+}
+
+/** Everything the screen needs for its first view, in one response. */
+export interface ProgrammesScreen {
+  nodes: ProgrammeNode[];
+  selected: ProgrammeDetail | null;
+}

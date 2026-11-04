@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { type ProgrammeNode } from '@ems/shared';
+
+interface Props {
+  nodes: ProgrammeNode[];
+  selectedId: number | null;
+  canEdit: boolean;
+  onSelect: (id: number) => void;
+  /** Start a new node under this parent (null for a new top-level level). */
+  onNew: (parentId: number) => void;
+}
+
+const matches = (n: ProgrammeNode, q: string) =>
+  !q || `${n.name} ${n.code} ${n.shortName}`.toLowerCase().includes(q);
+
+const addBtn =
+  'rounded border border-line bg-surface px-1.5 py-px text-[11.5px] font-normal text-muted hover:border-brand-2 hover:text-fg';
+
+/**
+ * Grouped list: each level is a collapsible header, with its categories as sub-headings and
+ * its branches as rows. The hierarchy is only three levels deep, so no tree widget is needed.
+ */
+export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: Props) {
+  const [search, setSearch] = useState('');
+  const [closed, setClosed] = useState<Record<number, boolean>>({});
+  const q = search.trim().toLowerCase();
+
+  const kids = (parentId: number | null) => nodes.filter((n) => n.parentId === parentId);
+  const visible = (n: ProgrammeNode): boolean => matches(n, q) || kids(n.id).some(visible);
+  const levels = kids(null).filter(visible);
+
+  return (
+    <>
+      <input
+        type="search"
+        aria-label="Search programmes and branches"
+        placeholder="Search programmes and branches"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="m-2 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
+      />
+      <div className="max-h-[620px] overflow-auto pb-1.5">
+        {nodes.length === 0 && (
+          <p className="p-3 text-muted">No programmes yet. Use "New level" to add the first one, for example Under Graduate.</p>
+        )}
+        {nodes.length > 0 && levels.length === 0 && <p className="p-3 text-muted">Nothing matches.</p>}
+
+        {levels.map((level) => {
+          const open = q ? true : !closed[level.id];
+          const categories = kids(level.id).filter(visible);
+          const branchCount = kids(level.id).reduce((n, c) => n + kids(c.id).length, 0);
+          return (
+            <div key={level.id}>
+              <div
+                aria-current={level.id === selectedId}
+                className="sticky top-0 z-[1] flex items-center gap-1 border-b border-l-[3px] border-b-line border-l-transparent bg-surface-2 pr-2 font-semibold aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
+              >
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-label={open ? `Collapse ${level.name}` : `Expand ${level.name}`}
+                  onClick={() => setClosed({ ...closed, [level.id]: open })}
+                  className="px-2.5 py-2 text-muted"
+                >
+                  {open ? '▾' : '▸'}
+                </button>
+                <button type="button" onClick={() => onSelect(level.id)} className="min-w-0 flex-1 truncate py-2 text-left">
+                  {level.name}
+                </button>
+                <span className="text-xs font-normal text-muted">{branchCount} branches</span>
+                {canEdit && (
+                  <button type="button" onClick={() => onNew(level.id)} className={addBtn} title="Add a category under this level">
+                    + category
+                  </button>
+                )}
+              </div>
+
+              {open &&
+                categories.map((category) => {
+                  const branches = kids(category.id).filter((b) => matches(b, q) || matches(category, q) || matches(level, q));
+                  return (
+                    <div key={category.id}>
+                      <div
+                        aria-current={category.id === selectedId}
+                        className="flex items-center gap-2 border-b border-l-[3px] border-b-line border-l-transparent py-1.5 pl-7 pr-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onSelect(category.id)}
+                          className="min-w-0 flex-1 truncate text-left text-[11.5px] font-semibold uppercase tracking-wider text-muted hover:text-fg"
+                        >
+                          {category.name}
+                        </button>
+                        {canEdit && (
+                          <button type="button" onClick={() => onNew(category.id)} className={addBtn} title="Add a branch under this category">
+                            + branch
+                          </button>
+                        )}
+                      </div>
+                      {branches.map((branch) => (
+                        <button
+                          key={branch.id}
+                          type="button"
+                          onClick={() => onSelect(branch.id)}
+                          aria-current={branch.id === selectedId}
+                          className="flex w-full items-baseline gap-2.5 border-b border-l-[3px] border-b-line border-l-transparent py-1.5 pl-7 pr-3 text-left hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
+                        >
+                          <span className="min-w-0 flex-1">{branch.name}</span>
+                          <span className="font-mono text-xs text-muted">{branch.code}</span>
+                        </button>
+                      ))}
+                      {branches.length === 0 && <p className="py-1.5 pl-7 text-[12.5px] text-muted">No branches yet.</p>}
+                    </div>
+                  );
+                })}
+              {open && categories.length === 0 && <p className="py-1.5 pl-7 text-[12.5px] text-muted">No categories yet.</p>}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

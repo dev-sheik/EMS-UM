@@ -1,0 +1,149 @@
+import {
+  ADMISSION_MODES,
+  ADMISSION_QUOTAS,
+  BLOOD_GROUPS,
+  BOARDING_STATUSES,
+  HSC_MEDIUMS,
+  NCRF_ELIGIBILITIES,
+  STUDENT_STATUSES,
+  GENDERS,
+  type LookupOption,
+  type StudentFields,
+} from '@ems/shared';
+import { ChoiceBoxes } from '../../components/ChoiceBoxes';
+import { LookupField } from '../../components/LookupField';
+import { SectionBar } from '../../components/MasterDetail';
+
+interface Props {
+  form: StudentFields;
+  onChange: (next: StudentFields) => void;
+  /** Text next to the heading, for example "2026 · B.E. Civil Engineering". */
+  context?: string;
+  /** Parent contact and identification numbers were left out because the user has Read access only. */
+  sensitiveHidden: boolean;
+  partOneOptions: LookupOption[];
+  onAddPartOne: (name: string) => Promise<LookupOption>;
+}
+
+const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
+const grid = 'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
+const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
+
+function Field({ label, htmlFor, children, wide }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean }) {
+  return (
+    <div className={wide ? 'col-span-full' : undefined}>
+      <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">{label}</label>
+      {children}
+    </div>
+  );
+}
+
+type TextKey =
+  | 'admissionNo' | 'admissionDate' | 'rollNo' | 'section' | 'registerNo' | 'name' | 'nameInTamil' | 'nameInUnicode'
+  | 'dateOfBirth' | 'nationality' | 'religion' | 'community' | 'caste' | 'guardianName'
+  | 'doorNoStreet' | 'townTaluk' | 'cityDistrict' | 'state' | 'country' | 'pinCode' | 'phone' | 'email'
+  | 'aadhaarNo' | 'nameInAadhaar' | 'emisNo' | 'umisNo' | 'nadAbcId' | 'regulation' | 'remarks' | 'specialization';
+
+export function StudentForm({ form, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne }: Readonly<Props>) {
+  const set = (change: Partial<StudentFields>) => onChange({ ...form, ...change });
+
+  const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
+    <Field label={label} htmlFor={`stu-${key}`} wide={opts.wide}>
+      <input id={`stu-${key}`} type={opts.type ?? 'text'} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    </Field>
+  );
+  const semester = (key: 'semesterAdmitted' | 'statusSemester', label: string) => (
+    <Field label={label} htmlFor={`stu-${key}`}>
+      <input id={`stu-${key}`} type="number" min={1} max={20} className={inputCls} value={form[key] ?? ''} onChange={(e) => set({ [key]: toNumber(e.target.value) })} />
+    </Field>
+  );
+
+  const hiddenNote = sensitiveHidden && (
+    <p className="px-3.5 pt-3 text-[12.5px] text-muted">These details are only shown to users with Full access to Students.</p>
+  );
+
+  return (
+    <>
+      <SectionBar aside={context}>Admission and academic identification</SectionBar>
+      <div className={grid}>
+        {text('admissionNo', 'Admission no.', 30)}
+        {text('admissionDate', 'Admission date', 10, { type: 'date' })}
+        {text('rollNo', 'Roll number', 30)}
+        {text('section', 'Section', 10)}
+        {text('registerNo', 'Register number', 30)}
+        {text('name', 'Full name', 120)}
+      </div>
+
+      <SectionBar aside="Student photo: to be added with file uploads">Name and personal information</SectionBar>
+      <div className={grid}>
+        {text('nameInTamil', 'Name in Tamil', 200)}
+        {text('nameInUnicode', 'Name in Unicode', 200)}
+        <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} onChange={(gender) => set({ gender })} />
+        <Field label="Blood group" htmlFor="stu-bloodGroup">
+          <select id="stu-bloodGroup" className={inputCls} value={form.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
+            <option value="">Select…</option>
+            {BLOOD_GROUPS.map((g) => (
+              <option key={g} value={g}>{g}</option>
+            ))}
+          </select>
+        </Field>
+        {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
+      </div>
+
+      <SectionBar>Educational background</SectionBar>
+      <div className={grid}>
+        <ChoiceBoxes legend="Medium in HSC" options={HSC_MEDIUMS} value={form.hscMedium} onChange={(hscMedium) => set({ hscMedium })} />
+        <LookupField id="stu-partISelected" label="Part I selected" options={partOneOptions} value={form.partISelectedId}
+          onChange={(partISelectedId) => set({ partISelectedId })} onAdd={onAddPartOne} />
+      </div>
+
+      <SectionBar>Demographic and community information</SectionBar>
+      <div className={grid}>
+        {text('nationality', 'Nationality', 60)}
+        {text('religion', 'Religion', 60)}
+        {text('community', 'Community', 60)}
+        {text('caste', 'Caste', 60)}
+      </div>
+
+      <SectionBar aside="Visible to users with Full access">Parent and contact information</SectionBar>
+      {hiddenNote}
+      <div className={grid}>
+        {text('guardianName', 'Parent / guardian name', 120)}
+        {/* Starts the address fields on a new line. */}
+        <div aria-hidden className="col-span-full -my-1.5" />
+        {text('doorNoStreet', 'Door number and street', 200)}
+        {text('townTaluk', 'Town / taluk', 120)}
+        {text('cityDistrict', 'City / district', 120)}
+        {text('state', 'State', 60)}
+        {text('country', 'Country', 60)}
+        {text('pinCode', 'PIN code', 12)}
+        {text('phone', 'Phone number', 40)}
+        {text('email', 'Email address', 120, { type: 'email' })}
+      </div>
+
+      <SectionBar aside="Visible to users with Full access">Government and education identification</SectionBar>
+      {hiddenNote}
+      <div className={grid}>
+        {text('aadhaarNo', 'Aadhaar number', 20)}
+        {text('nameInAadhaar', 'Name in Aadhaar', 120)}
+        {text('emisNo', 'EMIS number', 40)}
+        {text('umisNo', 'UMIS number', 40)}
+        {text('nadAbcId', 'NAD ABC ID', 40)}
+      </div>
+
+      <SectionBar>Admission information</SectionBar>
+      <div className={grid}>
+        <ChoiceBoxes wide legend="Boarding status" options={BOARDING_STATUSES} value={form.boardingStatus} onChange={(boardingStatus) => set({ boardingStatus })} />
+        <ChoiceBoxes wide legend="Admission quota" options={ADMISSION_QUOTAS} value={form.admissionQuota} onChange={(admissionQuota) => set({ admissionQuota })} />
+        <ChoiceBoxes wide legend="Mode of admission" options={ADMISSION_MODES} value={form.admissionMode} onChange={(admissionMode) => set({ admissionMode })} />
+        {semester('semesterAdmitted', 'Semester number admitted')}
+        {text('regulation', 'Regulation', 40)}
+        <ChoiceBoxes wide legend="Status" options={STUDENT_STATUSES} value={form.status} onChange={(status) => set({ status })} />
+        {semester('statusSemester', 'Semester (for the status)')}
+        <ChoiceBoxes wide legend="NCRF eligibility" options={NCRF_ELIGIBILITIES} value={form.ncrfEligibility} onChange={(ncrfEligibility) => set({ ncrfEligibility })} />
+        {text('remarks', 'Remarks', 500, { wide: true })}
+        {text('specialization', 'Specialization', 120, { wide: true })}
+      </div>
+    </>
+  );
+}

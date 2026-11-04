@@ -1,0 +1,25 @@
+import type {
+  LookupOption,
+  SubjectCreateInput,
+  SubjectRecord,
+  SubjectsList,
+  SubjectsScreen,
+  SubjectUpdateInput,
+} from '@ems/shared';
+import { api } from '../../lib/api';
+
+export const subjectsApi = {
+  /** First view: filter choices plus the subjects for the starting filter, in one call. */
+  screen: async () => (await api.get<SubjectsScreen>('/subjects/screen')).data,
+  /** When the year or branch changes: one call for that filter's subjects. */
+  list: async (year: number, branchId: number) =>
+    (await api.get<SubjectsList>('/subjects', { params: { year, branchId } })).data,
+  addBoard: async (name: string) => (await api.post<LookupOption>('/subjects/boards', { name })).data,
+  addDepartment: async (name: string) => (await api.post<LookupOption>('/subjects/departments', { name })).data,
+  create: async (body: SubjectCreateInput) => (await api.post<SubjectRecord>('/subjects', body)).data,
+  update: async (id: number, body: SubjectUpdateInput) => (await api.put<SubjectRecord>(`/subjects/${id}`, body)).data,
+  clone: async (id: number) => (await api.post<SubjectRecord>(`/subjects/${id}/clone`)).data,
+  remove: async (id: number) => {
+    await api.delete(`/subjects/${id}`);
+  },
+};

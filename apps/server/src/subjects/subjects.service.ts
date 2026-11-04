@@ -1,0 +1,291 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  SUBJECT_COMPONENTS,
+  type LevelConfig,
+  type SchemeDefaults,
+  type SubjectComponent,
+  type SubjectCreateInput,
+  type SubjectFields,
+  type SubjectRecord,
+  type SubjectsList,
+  type SubjectsScreen,
+  type SubjectUpdateInput,
+} from '@ems/shared';
+import type { Prisma, Subject } from '../generated/prisma/client.js';
+import { LookupsService } from '../lookups/lookups.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+type SubjectRow = Subject & {
+  handlingStaff: { staffId: number; section: string }[];
+  outcomes: { poMapping: string; btLevel: string }[];
+};
+
+const withStaff = {
+  handlingStaff: { select: { staffId: true, section: true }, orderBy: { id: 'asc' as const } },
+  outcomes: { select: { poMapping: true, btLevel: true }, orderBy: { coNo: 'asc' as const } },
+};
+
+const toRecord = (row: SubjectRow): SubjectRecord => ({
+  id: row.id,
+  academicYear: row.academicYear,
+  branchId: row.branchId,
+  semesterNo: row.semesterNo,
+  partNo: row.partNo,
+  serialNo: row.serialNo,
+  paperNo: row.paperNo,
+  code: row.code,
+  aliasName: row.aliasName,
+  name: row.name,
+  subjectType: row.subjectType,
+  regulation: row.regulation,
+  category: row.category,
+  prescribedHours: row.prescribedHours,
+  labExperiments: row.labExperiments,
+  components: row.components.filter((c): c is SubjectComponent => (SUBJECT_COMPONENTS as readonly string[]).includes(c)),
+  internalMax: row.internalMax,
+  internalMin: row.internalMin,
+  externalMax: row.externalMax,
+  externalMin: row.externalMin,
+  totalMax: row.totalMax,
+  totalMin: row.totalMin,
+  externalValuationMax: row.externalValuationMax,
+  onlineExamMax: row.onlineExamMax,
+  lectureHours: row.lectureHours,
+  tutorialHours: row.tutorialHours,
+  practicalHours: row.practicalHours,
+  credits: row.credits,
+  examFee: row.examFee === null ? null : row.examFee.toNumber(),
+  arrearFee: row.arrearFee === null ? null : row.arrearFee.toNumber(),
+  reattempt: row.reattempt,
+  handlingStaff: row.handlingStaff,
+  outcomes: row.outcomes,
+  boardId: row.boardId,
+  departmentId: row.departmentId,
+  updatedAt: row.updatedAt.toISOString(),
+});
+
+const staffRows = (f: SubjectFields) => f.handlingStaff.map((r) => ({ staffId: r.staffId as number, section: r.section }));
+
+const outcomeRows = (f: SubjectFields) => f.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel }));
+
+const fieldsData = (f: SubjectFields) => ({
+  semesterNo: f.semesterNo as number,
+  partNo: f.partNo,
+  serialNo: f.serialNo,
+  paperNo: f.paperNo,
+  code: f.code,
+  aliasName: f.aliasName,
+  name: f.name,
+  subjectType: f.subjectType,
+  regulation: f.regulation,
+  category: f.category,
+  prescribedHours: f.prescribedHours,
+  labExperiments: f.labExperiments,
+  components: f.components,
+  internalMax: f.internalMax,
+  internalMin: f.internalMin,
+  externalMax: f.externalMax,
+  externalMin: f.externalMin,
+  totalMax: f.totalMax,
+  totalMin: f.totalMin,
+  externalValuationMax: f.externalValuationMax,
+  onlineExamMax: f.onlineExamMax,
+  lectureHours: f.lectureHours,
+  tutorialHours: f.tutorialHours,
+  practicalHours: f.practicalHours,
+  credits: f.credits,
+  examFee: f.examFee,
+  arrearFee: f.arrearFee,
+  reattempt: f.reattempt,
+  boardId: f.boardId,
+  departmentId: f.departmentId,
+});
+
+const noDefaults = (): SchemeDefaults => ({
+  internalMax: null,
+  internalMin: null,
+  externalMax: null,
+  externalMin: null,
+  totalMax: null,
+  totalMin: null,
+});
+
+@Injectable()
+export class SubjectsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly lookups: LookupsService,
+  ) {}
+
+  /** First view: filter choices plus the subjects for the starting filter, in one response. */
+  async screen(year?: number, branchId?: number): Promise<SubjectsScreen> {
+    const [branches, boards, departments, staff, yearRows] = await Promise.all([
+      this.lookups.branches(),
+      this.lookups.boards(),
+      this.lookups.departments(),
+      this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, orderBy: { name: 'asc' }, select: { id: true, loginId: true, name: true } }),
+      this.prisma.subject.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+    ]);
+    const years = yearRows.map((r) => r.academicYear);
+    const startYear = year ?? years[0] ?? new Date().getFullYear();
+    if (!years.includes(startYear)) years.unshift(startYear);
+    const startBranch = branchId ?? branches[0]?.id;
+    return { branches, years, boards, departments, staff: staff.map((m) => ({ ...m, loginId: m.loginId ?? '' })), ...(await this.list(startYear, startBranch)) };
+  }
+
+  async list(year?: number, branchId?: number): Promise<SubjectsList> {
+    const academicYear = year ?? new Date().getFullYear();
+    if (branchId === undefined) return { academicYear, branchId: null, subjects: [], defaults: noDefaults() };
+    const [rows, defaults] = await Promise.all([
+      this.prisma.subject.findMany({
+        where: { academicYear, branchId },
+        orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
+        include: withStaff,
+      }),
+      this.defaultsFor(branchId),
+    ]);
+    return { academicYear, branchId, subjects: rows.map(toRecord), defaults };
+  }
+
+  async create(input: SubjectCreateInput, actorId: number): Promise<SubjectRecord> {
+    const branch = await this.prisma.programme.findUnique({ where: { id: input.branchId } });
+    if (branch?.kind !== 'BRANCH') throw new BadRequestException('Choose a branch');
+    const row = await this.write(() =>
+      this.prisma.$transaction(async (tx) => {
+        const created = await tx.subject.create({
+          data: {
+            academicYear: input.academicYear,
+            branchId: input.branchId,
+            ...fieldsData(input),
+            handlingStaff: { create: staffRows(input) },
+            outcomes: { create: outcomeRows(input) },
+          },
+          include: withStaff,
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: actorId,
+            action: 'SUBJECT_CREATED',
+            entity: 'subject',
+            entityId: String(created.id),
+            details: { academicYear: input.academicYear, branchId: input.branchId, code: input.code, name: input.name },
+          },
+        });
+        return created;
+      }),
+    );
+    return toRecord(row);
+  }
+
+  async update(id: number, input: SubjectUpdateInput, actorId: number): Promise<SubjectRecord> {
+    const existing = await this.prisma.subject.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Subject not found');
+    const row = await this.write(() =>
+      this.prisma.$transaction(async (tx) => {
+        const updated = await tx.subject.update({
+          where: { id },
+          data: { ...fieldsData(input), handlingStaff: { deleteMany: {}, create: staffRows(input) }, outcomes: { deleteMany: {}, create: outcomeRows(input) } },
+          include: withStaff,
+        });
+        await tx.auditLog.create({
+          data: {
+            userId: actorId,
+            action: 'SUBJECT_UPDATED',
+            entity: 'subject',
+            entityId: String(id),
+            details: { before: { code: existing.code, name: existing.name }, after: { code: input.code, name: input.name } },
+          },
+        });
+        return updated;
+      }),
+    );
+    return toRecord(row);
+  }
+
+  /** Copies a subject within the same year and branch, with a new code. */
+  async clone(id: number, actorId: number): Promise<SubjectRecord> {
+    const source = await this.prisma.subject.findUnique({ where: { id }, include: withStaff });
+    if (!source) throw new NotFoundException('Subject not found');
+    const taken = (code: string): Prisma.SubjectWhereInput => ({ academicYear: source.academicYear, branchId: source.branchId, code });
+    let code = `${source.code}-COPY`;
+    for (let n = 2; await this.prisma.subject.findFirst({ where: taken(code), select: { id: true } }); n++) {
+      code = `${source.code}-COPY${n}`;
+    }
+    const { id: _id, createdAt: _created, updatedAt: _updated, ...rest } = source;
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.subject.create({
+        data: {
+          ...rest,
+          code,
+          name: `${source.name} (copy)`,
+          handlingStaff: { create: source.handlingStaff.map((r) => ({ staffId: r.staffId, section: r.section })) },
+          outcomes: { create: source.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel })) },
+        },
+        include: withStaff,
+      });
+      await tx.auditLog.create({
+        data: { userId: actorId, action: 'SUBJECT_CLONED', entity: 'subject', entityId: String(created.id), details: { from: id, code } },
+      });
+      return created;
+    });
+    return toRecord(row);
+  }
+
+  async remove(id: number, actorId: number): Promise<void> {
+    const existing = await this.prisma.subject.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Subject not found');
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.subject.delete({ where: { id } });
+        await tx.auditLog.create({
+          data: {
+            userId: actorId,
+            action: 'SUBJECT_DELETED',
+            entity: 'subject',
+            entityId: String(id),
+            details: { academicYear: existing.academicYear, branchId: existing.branchId, code: existing.code, name: existing.name },
+          },
+        });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2003') {
+        throw new ConflictException('Students are registered for this subject, so it cannot be deleted.');
+      }
+      throw error;
+    }
+  }
+
+  /* ---------- helpers ---------- */
+
+  /** Turns a duplicate-code database error into a clear message. */
+  private async write<T>(action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'P2002') {
+        throw new ConflictException('That subject code is already used for this academic year and branch.');
+      }
+      if (code === 'P2003') throw new BadRequestException('Choose the board, department and staff from the lists.');
+      throw error;
+    }
+  }
+
+  /** The valuation scheme of the branch's level, offered as starting marks for a new subject. */
+  private async defaultsFor(branchId: number): Promise<SchemeDefaults> {
+    let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
+    while (node && node.kind !== 'LEVEL') {
+      node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
+    }
+    const v = (node?.valuation ?? null) as Partial<LevelConfig['valuation']> | null;
+    if (!v) return noDefaults();
+    return {
+      internalMax: v.internal?.max ?? null,
+      internalMin: v.internal?.min ?? null,
+      externalMax: v.external?.max ?? null,
+      externalMin: v.external?.min ?? null,
+      totalMax: v.total?.max ?? null,
+      totalMin: v.total?.min ?? null,
+    };
+  }
+}

@@ -1,0 +1,233 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CHILD_KIND,
+  KIND_LABEL,
+  type ProgrammeCreateInput,
+  type ProgrammeKind,
+  type ProgrammeUpdateInput,
+} from '@ems/shared';
+import { MasterDetail } from '../../components/MasterDetail';
+import { useAccess } from '../../lib/access';
+import { errorLines } from '../../lib/errors';
+import { programmesApi } from './api';
+import { emptyForm, fromDetail, toPayload, type ProgrammeForm as FormState } from './formState';
+import { ProgrammeForm } from './ProgrammeForm';
+import { ProgrammeList } from './ProgrammeList';
+
+type Selection = { type: 'node'; id: number } | { type: 'new'; parentId: number | null };
+
+export default function ProgrammesPage() {
+  const queryClient = useQueryClient();
+  const { can } = useAccess();
+  const canEdit = can('programmes-branches', 'FULL');
+
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  // One call for the first view: the whole hierarchy and the first level's detail.
+  const screen = useQuery({
+    queryKey: ['programmes', 'screen'],
+    queryFn: async () => {
+      const data = await programmesApi.screen();
+      if (data.selected) queryClient.setQueryData(['programmes', 'detail', data.selected.id], data.selected);
+      return data;
+    },
+  });
+  const nodes = useMemo(() => screen.data?.nodes ?? [], [screen.data]);
+
+  const active: Selection | null =
+    selection ?? (screen.data?.selected ? { type: 'node', id: screen.data.selected.id } : null);
+  const isNew = active?.type === 'new';
+  const activeId = active?.type === 'node' ? active.id : null;
+
+  // Selecting another node is one more call; the first level's detail is already cached.
+  const detailQuery = useQuery({
+    queryKey: ['programmes', 'detail', activeId],
+    queryFn: () => programmesApi.detail(activeId as number),
+    enabled: activeId !== null,
+    staleTime: 30_000,
+  });
+  const detail = activeId === null ? undefined : detailQuery.data;
+
+  // What kind of node is on screen, and where it sits.
+  const parentNode = isNew && active.parentId !== null ? nodes.find((n) => n.id === active.parentId) : undefined;
+  const kind: ProgrammeKind | null = isNew
+    ? parentNode ? (CHILD_KIND[parentNode.kind] ?? 'BRANCH') : 'LEVEL'
+    : (detail?.kind ?? null);
+
+  const context = useMemo(() => {
+    if (isNew) {
+      if (!parentNode) return 'New level';
+      const chain: string[] = [];
+      for (let n: typeof parentNode | undefined = parentNode; n; n = nodes.find((x) => x.id === n!.parentId)) chain.unshift(n.name);
+      return `New ${KIND_LABEL[kind ?? 'BRANCH'].toLowerCase()} under ${chain.join(' › ')}`;
+    }
+    return detail ? `${KIND_LABEL[detail.kind]}${detail.path.length ? ` · under ${detail.path.map((p) => p.name).join(' › ')}` : ''}` : undefined;
+  }, [isNew, parentNode, nodes, kind, detail]);
+
+  const parentLabel = useMemo(() => {
+    if (isNew) {
+      const chain: string[] = [];
+      for (let n: typeof parentNode | undefined = parentNode; n; n = nodes.find((x) => x.id === n!.parentId)) chain.unshift(n.name);
+      return chain.join(' › ');
+    }
+    return detail?.path.map((p) => p.name).join(' › ') ?? '';
+  }, [isNew, parentNode, nodes, detail]);
+
+  const initial = useMemo<FormState | null>(
+    () => (isNew ? emptyForm() : detail ? fromDetail(detail) : null),
+    [isNew, detail],
+  );
+  const initialKey = isNew ? `new:${active.parentId}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
+
+  // Reload the form whenever a different node (or a freshly saved version) arrives.
+  const [loadedKey, setLoadedKey] = useState('');
+  const [form, setForm] = useState<FormState>(emptyForm);
+  if (loadedKey !== initialKey) {
+    setLoadedKey(initialKey);
+    if (initial) setForm(initial);
+  }
+  const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
+
+  const afterChange = (id: number | null) => {
+    void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
+    setSelection(id === null ? null : { type: 'node', id });
+    setErrors([]);
+  };
+
+  const save = useMutation({
+    mutationFn: () => {
+      const payload = toPayload(form, kind ?? 'BRANCH');
+      return isNew
+        ? programmesApi.create({ ...payload, parentId: active.parentId } as ProgrammeCreateInput)
+        : programmesApi.update(activeId as number, payload as ProgrammeUpdateInput);
+    },
+    onSuccess: (result) => {
+      queryClient.setQueryData(['programmes', 'detail', result.id], result);
+      afterChange(result.id);
+      setSaved(true);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const clone = useMutation({
+    mutationFn: () => programmesApi.clone(activeId as number),
+    onSuccess: (result) => {
+      queryClient.setQueryData(['programmes', 'detail', result.id], result);
+      afterChange(result.id);
+      setSaved(false);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const remove = useMutation({
+    mutationFn: () => programmesApi.remove(activeId as number),
+    onSuccess: () => {
+      queryClient.removeQueries({ queryKey: ['programmes', 'detail', activeId] });
+      afterChange(null);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = save.isPending || clone.isPending || remove.isPending;
+
+  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const select = (id: number) => {
+    if (!confirmDiscard()) return;
+    setSelection({ type: 'node', id });
+    setErrors([]);
+    setSaved(false);
+  };
+  const startNew = (parentId: number | null) => {
+    if (!confirmDiscard()) return;
+    setSelection({ type: 'new', parentId });
+    setErrors([]);
+    setSaved(false);
+  };
+  const change = (next: FormState) => {
+    setForm(next);
+    setSaved(false);
+  };
+
+  const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
+  const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+
+  return (
+    <MasterDetail
+      storageKey="programmes"
+      listTitle="Programmes & Branches"
+      listActions={
+        canEdit && (
+          <button type="button" onClick={() => startNew(null)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+            New level
+          </button>
+        )
+      }
+      list={
+        <ProgrammeList
+          nodes={nodes}
+          selectedId={activeId}
+          canEdit={canEdit}
+          onSelect={select}
+          onNew={(parentId) => startNew(parentId)}
+        />
+      }
+      focusFirstOn={isNew ? selection : null}
+      detailTitle="Dashboard"
+      detailStatus={status}
+      detailActions={
+        canEdit && initial ? (
+          <>
+            {!isNew && (
+              <>
+                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
+                  Clone
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => window.confirm(`Delete "${detail?.name}"? This cannot be undone.`) && remove.mutate()}
+                  className={`${btn} border-line bg-surface text-bad`}
+                >
+                  Delete
+                </button>
+              </>
+            )}
+            <button type="button" disabled={!dirty || busy} onClick={() => change(initial)} className={`${btn} border-line bg-surface text-fg`}>
+              Cancel
+            </button>
+            <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      {errors.length > 0 && (
+        <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+          <b>That could not be done.</b>
+          <ul className="mt-1 list-disc pl-5">
+            {errors.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {initial === null || kind === null ? (
+        <p className="p-4 text-muted">
+          {screen.isError
+            ? 'Could not load this screen.'
+            : screen.isLoading
+              ? 'Loading…'
+              : nodes.length === 0
+                ? 'There are no programmes yet.'
+                : 'Choose a programme on the left.'}
+        </p>
+      ) : (
+        // A read-only user sees the data but cannot change it.
+        <fieldset disabled={!canEdit} className="contents">
+          <ProgrammeForm key={initialKey} kind={kind} context={context} parentLabel={parentLabel} form={form} onChange={change} />
+        </fieldset>
+      )}
+    </MasterDetail>
+  );
+}

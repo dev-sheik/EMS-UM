@@ -1,0 +1,237 @@
+import {
+  EXTERNAL_VALUATION_CHOICES,
+  REATTEMPT_RULES,
+  SUBJECT_CATEGORIES,
+  SUBJECT_COMPONENTS,
+  SUBJECT_TYPES,
+  type ReattemptRule,
+  type SubjectCategory,
+  type SubjectFields,
+  type LookupOption,
+  type StaffOption,
+  type SubjectType,
+} from '@ems/shared';
+import { AmountInput } from '../../components/AmountInput';
+import { SectionBar } from '../../components/MasterDetail';
+import { HandlingStaff } from './HandlingStaff';
+import { LookupField } from '../../components/LookupField';
+import { Outcomes } from './Outcomes';
+
+interface Props {
+  form: SubjectFields;
+  onChange: (next: SubjectFields) => void;
+  /** Text next to the heading, for example "2026 · B.E. Civil Engineering". */
+  context?: string;
+  boards: LookupOption[];
+  departments: LookupOption[];
+  staff: StaffOption[];
+  /** Add a new value to the list; resolves to the saved option. */
+  onAddBoard: (name: string) => Promise<LookupOption>;
+  onAddDepartment: (name: string) => Promise<LookupOption>;
+}
+
+const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
+const grid = 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
+const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
+
+function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+export function SubjectForm({ form, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment }: Props) {
+  const set = (change: Partial<SubjectFields>) => onChange({ ...form, ...change });
+
+  const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number) => (
+    <Field label={label} htmlFor={`s-${key}`}>
+      <input id={`s-${key}`} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    </Field>
+  );
+
+  type NumberKey =
+    | 'semesterNo' | 'partNo' | 'serialNo' | 'prescribedHours' | 'labExperiments'
+    | 'internalMax' | 'internalMin' | 'externalMax' | 'externalMin' | 'totalMax' | 'totalMin'
+    | 'lectureHours' | 'tutorialHours' | 'practicalHours' | 'credits';
+  const number = (key: NumberKey, label: string, step: string = '1') => (
+    <Field label={label} htmlFor={`s-${key}`}>
+      {step === 'any' ? (
+        <AmountInput id={`s-${key}`} className={inputCls} value={form[key]} onChange={(v) => set({ [key]: v })} />
+      ) : (
+        <input id={`s-${key}`} type="number" min={0} step={step} className={inputCls} value={form[key] ?? ''}
+          onChange={(e) => set({ [key]: toNumber(e.target.value) })} />
+      )}
+    </Field>
+  );
+
+  /** Total maximum follows internal + external whenever both are filled in. */
+  const setMark = (key: 'internalMax' | 'internalMin' | 'externalMax' | 'externalMin' | 'totalMax' | 'totalMin', value: number | null) => {
+    const next = { ...form, [key]: value };
+    if ((key === 'internalMax' || key === 'externalMax') && next.internalMax !== null && next.externalMax !== null) {
+      next.totalMax = next.internalMax + next.externalMax;
+    }
+    onChange(next);
+  };
+
+  const toggleComponent = (c: (typeof SUBJECT_COMPONENTS)[number]) =>
+    set({ components: form.components.includes(c) ? form.components.filter((x) => x !== c) : [...form.components, c] });
+
+  return (
+    <>
+      <SectionBar aside={context}>Basic subject information</SectionBar>
+      <div className={grid}>
+        {number('semesterNo', 'Semester no.')}
+        {number('partNo', 'Part no.')}
+        {number('serialNo', 'Serial no.')}
+        {text('paperNo', 'Paper no.', 20)}
+        {text('code', 'Subject code', 30)}
+        {text('aliasName', 'Alias name', 60)}
+        <div className="col-span-full">{text('name', 'Subject name', 250)}</div>
+        <fieldset>
+          <legend className="mb-0.5 text-xs text-muted">Subject type</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1.5">
+            {SUBJECT_TYPES.map((t) => (
+              <label key={t.value} className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={form.subjectType === t.value} onChange={() => set({ subjectType: t.value as SubjectType })} />
+                {t.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {text('regulation', 'Regulation', 40)}
+      </div>
+
+      <SectionBar>Subject classification</SectionBar>
+      <div className={grid}>
+        <fieldset className="col-span-full">
+          <legend className="mb-0.5 text-xs text-muted">Category</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1">
+            {SUBJECT_CATEGORIES.map((c) => (
+              <label key={c.value} className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={form.category === c.value} onChange={() => set({ category: c.value as SubjectCategory })} />
+                {c.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        {number('prescribedHours', 'Prescribed hours')}
+        {number('labExperiments', 'Number of experiments in lab')}
+        <fieldset className="col-span-full">
+          <legend className="mb-0.5 text-xs text-muted">Subject components</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1">
+            {SUBJECT_COMPONENTS.map((c) => (
+              <label key={c} className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={form.components.includes(c)} onChange={() => toggleComponent(c)} />
+                {c}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </div>
+
+      <SectionBar aside="Total maximum = internal + external">Scheme of examination</SectionBar>
+      <div className="overflow-x-auto px-3.5 py-3">
+        <table className="w-full min-w-[480px] border-collapse">
+          <thead>
+            <tr className="text-left text-xs text-fg">
+              <th className="w-28 px-2 py-1 font-bold" />
+              <th className="px-2 py-1 font-bold">Internal</th>
+              <th className="px-2 py-1 font-bold">External</th>
+              <th className="px-2 py-1 font-bold">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(
+              [
+                ['Maximum', 'internalMax', 'externalMax', 'totalMax'],
+                ['Minimum', 'internalMin', 'externalMin', 'totalMin'],
+              ] as const
+            ).map(([label, internal, external, total]) => (
+              <tr key={label}>
+                <th scope="row" className="px-2 py-1 text-left font-bold">{label}</th>
+                {[internal, external, total].map((key) => (
+                  <td key={key} className="px-2 py-1">
+                    <input
+                      aria-label={`${label} ${key.replace(/Max|Min/, '')} marks`}
+                      type="number"
+                      min={0}
+                      className={inputCls}
+                      value={form[key] ?? ''}
+                      onChange={(e) => setMark(key, toNumber(e.target.value))}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <SectionBar aside="The marks the external paper is valued out of">External valuation</SectionBar>
+      <div className={grid}>
+        <fieldset className="col-span-full">
+          <legend className="mb-0.5 text-xs text-muted">Valued out of</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1">
+            <label className="inline-flex items-center gap-2">
+              <input type="checkbox" checked={form.externalValuationMax === null} onChange={() => set({ externalValuationMax: null })} />
+              Ext. max.
+            </label>
+            {EXTERNAL_VALUATION_CHOICES.map((n) => (
+              <label key={n} className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={form.externalValuationMax === n} onChange={() => set({ externalValuationMax: n })} />
+                {n}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <Field label="Less: online exam, max. mark of" htmlFor="s-onlineExamMax">
+          <input id="s-onlineExamMax" type="number" min={0} className={inputCls} value={form.onlineExamMax}
+            onChange={(e) => set({ onlineExamMax: Number(e.target.value) || 0 })} />
+        </Field>
+      </div>
+
+      <SectionBar>Credit and fee configuration</SectionBar>
+      <div className={grid}>
+        {number('lectureHours', 'Lecture (L)', 'any')}
+        {number('tutorialHours', 'Tutorial (T)', 'any')}
+        {number('practicalHours', 'Practical (P)', 'any')}
+        {number('credits', 'Credits (C)', 'any')}
+        <Field label="Exam fee" htmlFor="s-examFee">
+          <AmountInput id="s-examFee" className={inputCls} value={form.examFee} onChange={(v) => set({ examFee: v })} />
+        </Field>
+        <Field label="Arrear fee" htmlFor="s-arrearFee">
+          <AmountInput id="s-arrearFee" className={inputCls} value={form.arrearFee} onChange={(v) => set({ arrearFee: v })} />
+        </Field>
+      </div>
+
+      <SectionBar>Reattempt configuration</SectionBar>
+      <fieldset className="px-3.5 py-3">
+        <legend className="sr-only">Reattempt</legend>
+        <div className="flex flex-wrap gap-x-6 gap-y-1">
+          {REATTEMPT_RULES.map((r) => (
+            <label key={r.value} className="inline-flex items-center gap-2">
+              <input type="checkbox" checked={form.reattempt === r.value} onChange={() => set({ reattempt: r.value as ReattemptRule })} />
+              {r.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <SectionBar>Board and department</SectionBar>
+      <div className={grid}>
+        <LookupField id="s-board" label="Board" options={boards} value={form.boardId}
+          onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+        <LookupField id="s-department" label="Department" options={departments} value={form.departmentId}
+          onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+      </div>
+
+      <HandlingStaff rows={form.handlingStaff} staff={staff} onChange={(handlingStaff) => set({ handlingStaff })} />
+      <Outcomes rows={form.outcomes} onChange={(outcomes) => set({ outcomes })} />
+    </>
+  );
+}

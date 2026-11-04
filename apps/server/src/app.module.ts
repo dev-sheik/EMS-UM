@@ -1,0 +1,23 @@
+import { Module } from '@nestjs/common';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { AccessModule } from './access/access.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { ExamHallsModule } from './exam-halls/exam-halls.module.js';
+import { HolidaysModule } from './holidays/holidays.module.js';
+import { InternalTestsModule } from './internal-tests/internal-tests.module.js';
+import { MovementsModule } from './movements/movements.module.js';
+import { GradesModule } from './grades/grades.module.js';
+import { HealthController } from './health/health.controller.js';
+import { ProgrammesModule } from './programmes/programmes.module.js';
+import { ResultsModule } from './results/results.module.js';
+import { StaffModule } from './staff/staff.module.js';
+import { StudentsModule } from './students/students.module.js';
+import { SubjectsModule } from './subjects/subjects.module.js';
+import { SettingsModule } from './settings/settings.module.js';
+import { UsersModule } from './users/users.module.js';
+
+@Module({
+  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule],
+  controllers: [HealthController],
+})
+export class AppModule {}

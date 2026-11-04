@@ -1,0 +1,31 @@
+{
+  "name": "ems",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "npm@10.8.3",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md,css}\"",
+    "db:up": "docker compose up -d db",
+    "db:down": "docker compose down",
+    "db:generate": "npm run db:generate -w @ems/server",
+    "db:migrate": "npm run db:migrate -w @ems/server",
+    "db:seed": "npm run db:seed -w @ems/server"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2",
+    "turbo": "2.11.10",
+    "typescript": "^6.0.2"
+  }
+}

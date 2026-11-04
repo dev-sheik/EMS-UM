@@ -1,0 +1,232 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { NUMBERING_ORDERS, SEAT_DIRECTIONS, seatGrid, type ExamHallInput, type ExamHallRecord } from '@ems/shared';
+import { ChoiceBoxes } from '../../components/ChoiceBoxes';
+import { MasterDetail, SectionBar } from '../../components/MasterDetail';
+import { api } from '../../lib/api';
+import { useAccess } from '../../lib/access';
+import { errorLines } from '../../lib/errors';
+
+type Selection = { type: 'hall'; id: number } | { type: 'new' };
+
+const blank: ExamHallInput = { name: '', rowCount: 5, columnCount: 6, numberingOrder: 'VERTICAL', direction: 'STRAIGHT', occupants: 30 };
+const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
+const queryKey = ['exam-halls'];
+
+const hallsApi = {
+  list: async () => (await api.get<ExamHallRecord[]>('/exam-halls')).data,
+  create: async (body: ExamHallInput) => (await api.post<ExamHallRecord>('/exam-halls', body)).data,
+  update: async (id: number, body: ExamHallInput) => (await api.put<ExamHallRecord>(`/exam-halls/${id}`, body)).data,
+  remove: async (id: number) => {
+    await api.delete(`/exam-halls/${id}`);
+  },
+};
+
+const toNumber = (v: string): number => (v === '' ? 0 : Number(v));
+
+/** Visual preview of the seat numbering for the hall as currently configured. */
+function SeatPreview({ hall }: Readonly<{ hall: ExamHallInput }>) {
+  const valid = hall.rowCount >= 1 && hall.columnCount >= 1 && hall.rowCount <= 50 && hall.columnCount <= 50;
+  const grid = useMemo(() => (valid ? seatGrid(hall) : []), [valid, hall]);
+  if (!valid) return <p className="px-3.5 py-3 text-[13px] text-muted">Enter the rows and columns to see the seating.</p>;
+  return (
+    <div className="overflow-x-auto px-3.5 py-3">
+      <p className="mb-2 text-[12.5px] text-muted">
+        {hall.name || 'Hall'}: {hall.rowCount} × {hall.columnCount}, {hall.numberingOrder.toLowerCase()} numbering, {hall.direction.toLowerCase()}, {hall.occupants} occupants. Front of the hall is at the top.
+      </p>
+      <table className="border-separate border-spacing-1" aria-label="Seating arrangement preview">
+        <tbody>
+          {grid.map((row, r) => (
+            <tr key={r}>
+              {row.map((seat, c) => (
+                <td
+                  key={c}
+                  className={`size-9 rounded border text-center text-xs ${seat === null ? 'border-dashed border-line text-transparent' : 'border-brand bg-tint font-medium text-tint-fg'}`}
+                >
+                  {seat ?? '·'}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Examination halls and their seating layout. The whole list arrives in one call. */
+export default function ExamHallsPage() {
+  const queryClient = useQueryClient();
+  const { can } = useAccess();
+  const canEdit = can('exam-halls', 'FULL');
+
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+
+  const halls = useQuery({ queryKey, queryFn: hallsApi.list });
+  const list = useMemo(() => halls.data ?? [], [halls.data]);
+
+  const active: Selection | null = selection ?? (list[0] ? { type: 'hall', id: list[0].id } : null);
+  const isNew = active?.type === 'new';
+  const record = active?.type === 'hall' ? list.find((h) => h.id === active.id) : undefined;
+
+  const initial = useMemo<ExamHallInput | null>(() => {
+    if (isNew) return blank;
+    if (!record) return null;
+    return { name: record.name, rowCount: record.rowCount, columnCount: record.columnCount, numberingOrder: record.numberingOrder, direction: record.direction, occupants: record.occupants };
+  }, [isNew, record]);
+  const initialKey = isNew ? 'new' : record ? `${record.id}:${JSON.stringify(record)}` : 'none';
+
+  const [loadedKey, setLoadedKey] = useState('');
+  const [form, setForm] = useState<ExamHallInput>(blank);
+  if (loadedKey !== initialKey) {
+    setLoadedKey(initialKey);
+    if (initial) setForm(initial);
+  }
+  const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
+
+  const afterChange = (id: number | null) => {
+    void queryClient.invalidateQueries({ queryKey });
+    setSelection(id === null ? null : { type: 'hall', id });
+    setErrors([]);
+  };
+  const save = useMutation({
+    mutationFn: () => (isNew ? hallsApi.create(form) : hallsApi.update((record as ExamHallRecord).id, form)),
+    onSuccess: (result) => {
+      afterChange(result.id);
+      setSaved(true);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const remove = useMutation({
+    mutationFn: () => hallsApi.remove((record as ExamHallRecord).id),
+    onSuccess: () => afterChange(null),
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = save.isPending || remove.isPending;
+
+  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const reset = (next: Selection | null) => {
+    setSelection(next);
+    setErrors([]);
+    setSaved(false);
+  };
+  const change = (next: Partial<ExamHallInput>) => {
+    setForm({ ...form, ...next });
+    setSaved(false);
+  };
+
+  const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
+  const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+
+  let emptyText = 'Choose a hall on the left.';
+  if (halls.isError) emptyText = 'Could not load this screen.';
+  else if (halls.isLoading) emptyText = 'Loading…';
+  else if (list.length === 0) emptyText = canEdit ? 'No halls yet. Use "New hall" to add the first one.' : 'No halls yet.';
+
+  return (
+    <MasterDetail
+      storageKey="exam-halls"
+      listTitle="Examination halls"
+      listCount={list.length}
+      listActions={
+        canEdit && (
+          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+            New hall
+          </button>
+        )
+      }
+      list={
+        <div className="max-h-[620px] overflow-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead className="sticky top-0 bg-surface-2 text-left text-xs text-fg">
+              <tr>
+                <th className="px-3 py-1.5 font-bold">Hall name</th>
+                <th className="px-3 py-1.5 text-right font-bold">Seats</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((h) => (
+                <tr
+                  key={h.id}
+                  aria-current={record?.id === h.id}
+                  onClick={() => confirmDiscard() && reset({ type: 'hall', id: h.id })}
+                  className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
+                >
+                  <td className="px-3 py-1.5">
+                    <button type="button" onClick={() => confirmDiscard() && reset({ type: 'hall', id: h.id })} className="text-left">{h.name}</button>
+                  </td>
+                  <td className="px-3 py-1.5 text-right">{h.occupants}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {list.length === 0 && <p className="p-3 text-muted">{halls.isLoading ? 'Loading…' : 'No halls yet.'}</p>}
+        </div>
+      }
+      focusFirstOn={isNew ? selection : null}
+      detailTitle="Dashboard"
+      detailStatus={status}
+      detailActions={
+        canEdit && initial ? (
+          <>
+            {!isNew && (
+              <button type="button" disabled={busy} onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()} className={`${btn} border-line bg-surface text-bad`}>
+                Delete
+              </button>
+            )}
+            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+              Cancel
+            </button>
+            <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        ) : undefined
+      }
+    >
+      {errors.length > 0 && (
+        <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+          <b>That could not be done.</b>
+          <ul className="mt-1 list-disc pl-5">
+            {errors.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {initial === null ? (
+        <p className="p-4 text-muted">{emptyText}</p>
+      ) : (
+        <>
+          <fieldset disabled={!canEdit} className="contents">
+            <SectionBar>Hall configuration</SectionBar>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
+              <div>
+                <label htmlFor="h-name" className="mb-0.5 block text-xs text-muted">Hall name</label>
+                <input id="h-name" className={inputCls} maxLength={60} value={form.name} onChange={(e) => change({ name: e.target.value })} />
+              </div>
+              <div>
+                <span className="mb-0.5 block text-xs text-muted">Dimension (rows × columns)</span>
+                <div className="flex items-center gap-2">
+                  <input aria-label="Rows" type="number" min={1} max={50} className={inputCls} value={form.rowCount || ''} onChange={(e) => change({ rowCount: toNumber(e.target.value) })} />
+                  <span aria-hidden>×</span>
+                  <input aria-label="Columns" type="number" min={1} max={50} className={inputCls} value={form.columnCount || ''} onChange={(e) => change({ columnCount: toNumber(e.target.value) })} />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="h-occupants" className="mb-0.5 block text-xs text-muted">No. of occupants</label>
+                <input id="h-occupants" type="number" min={1} className={inputCls} value={form.occupants || ''} onChange={(e) => change({ occupants: toNumber(e.target.value) })} />
+              </div>
+              <ChoiceBoxes legend="Numbering order" options={NUMBERING_ORDERS} value={form.numberingOrder} onChange={(numberingOrder) => change({ numberingOrder })} />
+              <ChoiceBoxes legend="Direction" options={SEAT_DIRECTIONS} value={form.direction} onChange={(direction) => change({ direction })} />
+            </div>
+          </fieldset>
+          <SectionBar aside="Updates as you type">Seating arrangement preview</SectionBar>
+          <SeatPreview hall={form} />
+        </>
+      )}
+    </MasterDetail>
+  );
+}

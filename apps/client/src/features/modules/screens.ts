@@ -1,0 +1,27 @@
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import type { ModuleKey } from '@ems/shared';
+
+/**
+ * Screens that are built so far, by module key. Everything else in the catalog shows a
+ * "coming soon" page. Each screen is loaded on demand, so the first page load stays small.
+ */
+const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = {
+  'programmes-branches': lazy(() => import('../programmes/ProgrammesPage')),
+  'non-letter-grades': lazy(() => import('../grades/NonLetterGradesPage')),
+  'semester-grades': lazy(() => import('../grades/SemesterGradesPage')),
+  'final-classification': lazy(() => import('../grades/FinalClassificationPage')),
+  'exam-halls': lazy(() => import('../halls/ExamHallsPage')),
+  holidays: lazy(() => import('../holidays/HolidaysPage')),
+  'internal-test-settings': lazy(() => import('../internal-tests/InternalTestsPage')),
+  'transfer-rejoin': lazy(() => import('../movements/TransferRejoinPage')),
+  'result-publication': lazy(() => import('../results/ResultPublicationPage')),
+  students: lazy(() => import('../students/StudentsPage')),
+  staff: lazy(() => import('../staff/StaffPage')),
+  subjects: lazy(() => import('../subjects/SubjectsPage')),
+  'user-privileges': lazy(() => import('../users/UsersPage')),
+  'institution-settings': lazy(() => import('../settings/InstitutionSettingsPage')),
+  'exam-settings': lazy(() => import('../settings/ExamSettingsPage')),
+};
+
+export const getScreen = (key: ModuleKey) => SCREENS[key];
+export const isBuilt = (key: ModuleKey) => key in SCREENS;

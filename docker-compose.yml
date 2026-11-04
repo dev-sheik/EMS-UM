@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ems}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ems_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-ems}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5435}:5432'
+    volumes:
+      - ems_pgdata:/var/lib/postgresql
+
+volumes:
+  ems_pgdata:
