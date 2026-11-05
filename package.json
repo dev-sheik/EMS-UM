@@ -21,6 +21,7 @@
     "db:down": "docker compose down",
     "db:generate": "npm run db:generate -w @ems/server",
     "db:migrate": "npm run db:migrate -w @ems/server",
+    "db:deploy": "npm run db:deploy -w @ems/server",
     "db:seed": "npm run db:seed -w @ems/server"
   },
   "devDependencies": {
