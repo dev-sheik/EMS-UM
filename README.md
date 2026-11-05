@@ -119,21 +119,21 @@ Before you push, run `npm run typecheck` and `npm run lint`.
 These drive the real screens in a real browser, against their **own** database (`ems_test`) and their own
 ports (server 4100, client 5174), so they never touch your development data or interfere with `npm run dev`.
 
-First time only: `npm run install-browsers -w @ems/e2e` (downloads Chromium). Docker and the database
+First time only: `npm run install-browsers -w @ems/automation` (downloads Chromium). Docker and the database
 container (`npm run db:up`) must be running. Then:
 
 ```bash
 npm run test:e2e                              # run everything (about a minute)
-cd apps/e2e && npx playwright test --ui       # pick and watch tests interactively
-cd apps/e2e && npx playwright show-report     # open the last HTML report (screenshots, videos, traces)
+cd apps/automation && npx playwright test --ui       # pick and watch tests interactively
+cd apps/automation && npx playwright show-report     # open the last HTML report (screenshots, videos, traces)
 ```
 
 In the UI, click **Projects** at the top of the left panel and tick both `setup` and `chromium`; run
 `setup.ts` once first (it creates a read-only user the tests need).
 
 Each run recreates `ems_test` from the migrations, so a new migration is picked up automatically. A failed
-test keeps a screenshot, a video and a trace in `apps/e2e/test-results`; attach them to the bug report.
-Tests live in `apps/e2e/tests`; so far they cover Programmes & Branches.
+test keeps a screenshot, a video and a trace in `apps/automation/test-results`; attach them to the bug report.
+Tests live in `apps/automation/tests`; so far they cover Programmes & Branches.
 
 ## Changing the database
 

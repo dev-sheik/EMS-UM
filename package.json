@@ -23,7 +23,7 @@
     "db:migrate": "npm run db:migrate -w @ems/server",
     "db:deploy": "npm run db:deploy -w @ems/server",
     "db:seed": "npm run db:seed -w @ems/server",
-    "test:e2e": "npm run e2e -w @ems/e2e"
+    "test:e2e": "npm run e2e -w @ems/automation"
   },
   "devDependencies": {
     "prettier": "^3.6.2",
