@@ -25,5 +25,6 @@ setup('create a read-only user', async ({ request }) => {
       password: READER_PASSWORD,
     },
   });
-  expect(created.status()).toBe(201);
+  // 409 means the user is already there from an earlier run, which is fine.
+  expect([201, 409]).toContain(created.status());
 });

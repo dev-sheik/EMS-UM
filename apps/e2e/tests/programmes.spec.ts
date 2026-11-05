@@ -1,5 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { READER_LOGIN, READER_PASSWORD } from '../env.js';
+import { resetProgrammes } from './db.js';
 import { expect, signIn, test } from './fixtures.js';
 
 /**
@@ -7,6 +8,9 @@ import { expect, signIn, test } from './fixtures.js';
  * a level is created first, then a category and a branch under it, then clone and delete.
  */
 test.describe.configure({ mode: 'serial' });
+
+// Start from an empty Programmes & Branches every time the suite runs, also when re-run from the UI.
+test.beforeAll(resetProgrammes);
 
 const SCREEN = '/setup/programmes-branches';
 
