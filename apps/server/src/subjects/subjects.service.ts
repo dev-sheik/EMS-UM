@@ -211,11 +211,12 @@ export class SubjectsService {
     for (let n = 2; await this.prisma.subject.findFirst({ where: taken(code), select: { id: true } }); n++) {
       code = `${source.code}-COPY${n}`;
     }
-    const { id: _id, createdAt: _created, updatedAt: _updated, ...rest } = source;
     const row = await this.prisma.$transaction(async (tx) => {
       const created = await tx.subject.create({
         data: {
-          ...rest,
+          academicYear: source.academicYear,
+          branchId: source.branchId,
+          ...fieldsData(toRecord(source)),
           code,
           name: `${source.name} (copy)`,
           handlingStaff: { create: source.handlingStaff.map((r) => ({ staffId: r.staffId, section: r.section })) },
