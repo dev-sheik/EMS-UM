@@ -1,0 +1,9 @@
+{
+  "extends": "@ems/tsconfig/node.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["*.ts", "tests"]
+}
