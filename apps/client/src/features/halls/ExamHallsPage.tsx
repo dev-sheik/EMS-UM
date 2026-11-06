@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { NUMBERING_ORDERS, SEAT_DIRECTIONS, seatGrid, type ExamHallInput, type ExamHallRecord } from '@ems/shared';
+import { NUMBERING_ORDERS, SEAT_DIRECTIONS, availableSeatCount, damagedSeatNumbers, isSeatDamaged, seatGrid, type ExamHallInput, type ExamHallRecord } from '@ems/shared';
 import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
@@ -9,7 +9,7 @@ import { errorLines } from '../../lib/errors';
 
 type Selection = { type: 'hall'; id: number } | { type: 'new' };
 
-const blank: ExamHallInput = { name: '', rowCount: 5, columnCount: 6, numberingOrder: 'VERTICAL', direction: 'STRAIGHT', occupants: 30 };
+const blank: ExamHallInput = { name: '', rowCount: 5, columnCount: 6, numberingOrder: 'VERTICAL', direction: 'STRAIGHT', occupants: 30, damagedSeats: [] };
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const queryKey = ['exam-halls'];
 
@@ -25,27 +25,48 @@ const hallsApi = {
 const toNumber = (v: string): number => (v === '' ? 0 : Number(v));
 
 /** Visual preview of the seat numbering for the hall as currently configured. */
-function SeatPreview({ hall }: Readonly<{ hall: ExamHallInput }>) {
+function SeatPreview({ hall, canMark, onToggle }: Readonly<{ hall: ExamHallInput; canMark: boolean; onToggle: (row: number, column: number) => void }>) {
   const valid = hall.rowCount >= 1 && hall.columnCount >= 1 && hall.rowCount <= 50 && hall.columnCount <= 50;
   const grid = useMemo(() => (valid ? seatGrid(hall) : []), [valid, hall]);
+  const damagedCount = valid ? damagedSeatNumbers(hall).length : 0;
   if (!valid) return <p className="px-3.5 py-3 text-[13px] text-muted">Enter the rows and columns to see the seating.</p>;
   return (
     <div className="overflow-x-auto px-3.5 py-3">
       <p className="mb-2 text-[12.5px] text-muted">
         {hall.name || 'Hall'}: {hall.rowCount} × {hall.columnCount}, {hall.numberingOrder.toLowerCase()} numbering, {hall.direction.toLowerCase()}, {hall.occupants} occupants. Front of the hall is at the top.
       </p>
-      <table className="border-separate border-spacing-1" aria-label="Seating arrangement preview">
+      <p className="mb-2 text-[12.5px]" aria-live="polite" data-testid="seat-capacity">
+        <span>Total seats: <b>{hall.occupants}</b></span>
+        <span className="ml-4 text-bad">Damaged: <b>{damagedCount}</b></span>
+        <span className="ml-4">Available capacity: <b>{availableSeatCount(hall)}</b></span>
+        {canMark && <span className="ml-4 text-muted">Click a seat to mark it damaged; click it again to restore it.</span>}
+      </p>
+      <table className="border-separate border-spacing-2" aria-label="Seating arrangement preview">
         <tbody>
           {grid.map((row, r) => (
             <tr key={r}>
-              {row.map((seat, c) => (
-                <td
-                  key={c}
-                  className={`size-9 rounded border text-center text-xs ${seat === null ? 'border-dashed border-line text-transparent' : 'border-brand bg-tint font-medium text-tint-fg'}`}
-                >
-                  {seat ?? '·'}
-                </td>
-              ))}
+              {row.map((seat, c) => {
+                if (seat === null) return <td key={c} className="h-14 min-w-14 rounded-md border border-dashed border-line text-center text-base text-transparent">·</td>;
+                const broken = isSeatDamaged(hall.damagedSeats, r + 1, c + 1);
+                return (
+                  <td key={c} className="p-0">
+                    <button
+                      type="button"
+                      disabled={!canMark}
+                      aria-pressed={broken}
+                      aria-label={`Seat ${seat}${broken ? ', damaged' : ''}`}
+                      title={broken ? `Seat ${seat} is damaged` : `Seat ${seat}`}
+                      data-damaged={broken}
+                      data-row={r + 1}
+                      data-column={c + 1}
+                      onClick={() => onToggle(r + 1, c + 1)}
+                      className={`h-14 min-w-14 w-full rounded-md border-2 text-center text-base font-semibold disabled:cursor-default ${broken ? 'border-bad bg-bad-bg text-bad line-through' : 'border-brand bg-tint text-tint-fg'} ${canMark ? 'cursor-pointer hover:border-brand-2' : ''}`}
+                    >
+                      {seat}
+                    </button>
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
@@ -74,7 +95,7 @@ export default function ExamHallsPage() {
   const initial = useMemo<ExamHallInput | null>(() => {
     if (isNew) return blank;
     if (!record) return null;
-    return { name: record.name, rowCount: record.rowCount, columnCount: record.columnCount, numberingOrder: record.numberingOrder, direction: record.direction, occupants: record.occupants };
+    return { name: record.name, rowCount: record.rowCount, columnCount: record.columnCount, numberingOrder: record.numberingOrder, direction: record.direction, occupants: record.occupants, damagedSeats: record.damagedSeats };
   }, [isNew, record]);
   const initialKey = isNew ? 'new' : record ? `${record.id}:${JSON.stringify(record)}` : 'none';
 
@@ -117,6 +138,14 @@ export default function ExamHallsPage() {
     setSaved(false);
   };
 
+  /** A seat is identified by its row and column, so its damaged mark follows the physical seat whatever its number. */
+  const toggleSeat = (row: number, column: number) =>
+    change({
+      damagedSeats: isSeatDamaged(form.damagedSeats, row, column)
+        ? form.damagedSeats.filter((d) => d.row !== row || d.column !== column)
+        : [...form.damagedSeats, { row, column }].sort((a, b) => a.row - b.row || a.column - b.column),
+    });
+
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
 
@@ -144,6 +173,7 @@ export default function ExamHallsPage() {
               <tr>
                 <th className="px-3 py-1.5 font-bold">Hall name</th>
                 <th className="px-3 py-1.5 text-right font-bold">Seats</th>
+                <th className="px-3 py-1.5 text-right font-bold">Available</th>
               </tr>
             </thead>
             <tbody>
@@ -158,6 +188,7 @@ export default function ExamHallsPage() {
                     <button type="button" onClick={() => confirmDiscard() && reset({ type: 'hall', id: h.id })} className="text-left">{h.name}</button>
                   </td>
                   <td className="px-3 py-1.5 text-right">{h.occupants}</td>
+                  <td className="px-3 py-1.5 text-right">{availableSeatCount(h)}</td>
                 </tr>
               ))}
             </tbody>
@@ -223,8 +254,8 @@ export default function ExamHallsPage() {
               <ChoiceBoxes legend="Direction" options={SEAT_DIRECTIONS} value={form.direction} onChange={(direction) => change({ direction })} />
             </div>
           </fieldset>
-          <SectionBar aside="Updates as you type">Seating arrangement preview</SectionBar>
-          <SeatPreview hall={form} />
+          <SectionBar aside={canEdit ? "Updates as you type. Click seats to mark them damaged" : "Updates as you type"}>Seating arrangement preview</SectionBar>
+          <SeatPreview hall={form} canMark={canEdit} onToggle={toggleSeat} />
         </>
       )}
     </MasterDetail>

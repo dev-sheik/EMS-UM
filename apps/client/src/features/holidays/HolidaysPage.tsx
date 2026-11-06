@@ -5,6 +5,7 @@ import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
+import { printHolidays } from './printHolidays';
 
 type Selection = { type: 'holiday'; id: number } | { type: 'new' };
 
@@ -111,7 +112,11 @@ export default function HolidaysPage() {
       listTitle="List of holidays"
       listCount={list.length}
       listActions={
-        canEdit && (
+        <>
+          <button type="button" disabled={list.length === 0} onClick={() => printHolidays(year, list)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
+            Print
+          </button>
+          {canEdit && (
           <>
             <button type="button" disabled={busy} onClick={() => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate()} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
               Add Sundays
@@ -120,7 +125,8 @@ export default function HolidaysPage() {
               New holiday
             </button>
           </>
-        )
+          )}
+        </>
       }
       list={
         <>
