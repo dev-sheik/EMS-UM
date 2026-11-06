@@ -5,7 +5,7 @@ import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { errorLines } from '../../lib/errors';gg
 
 type Selection = { type: 'hall'; id: number } | { type: 'new' };
 
