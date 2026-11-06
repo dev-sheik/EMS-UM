@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DEFAULT_MARK_LABELS,
   emptySubject,
   type LookupOption,
   type SubjectsScreen,
@@ -15,6 +16,7 @@ import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
 import { subjectsApi } from './api';
 import { SubjectForm } from './SubjectForm';
+import { SubjectImportDialog } from './SubjectImportDialog';
 import { SubjectList } from './SubjectList';
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
@@ -37,6 +39,7 @@ export default function SubjectsPage() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   // One call for the first view: filter choices and the subjects for the starting filter.
   const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
@@ -159,15 +162,17 @@ export default function SubjectsPage() {
       listTitle="Subjects"
       listCount={subjects.length}
       listActions={
-        canEdit &&
-        branchId !== null && (
-          <button
-            type="button"
-            onClick={() => confirmDiscard() && reset({ type: 'new' })}
-            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
-          >
-            New subject
-          </button>
+        canEdit && (
+          <span className="flex gap-1.5">
+            <button type="button" onClick={() => confirmDiscard() && setImporting(true)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2" title="Add many subjects from an Excel course list">
+              Import Excel
+            </button>
+            {branchId !== null && (
+              <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+                New subject
+              </button>
+            )}
+          </span>
         )
       }
       list={
@@ -236,9 +241,11 @@ export default function SubjectsPage() {
           <SubjectForm key={initialKey} form={form} onChange={(next) => { setForm(next); setSaved(false); }} context={context}
             boards={boards} departments={departments} staff={staff}
             onAddBoard={addToList('boards', subjectsApi.addBoard)}
-            onAddDepartment={addToList('departments', subjectsApi.addDepartment)} />
+            onAddDepartment={addToList('departments', subjectsApi.addDepartment)}
+            markLabels={list?.markLabels ?? DEFAULT_MARK_LABELS} />
         </fieldset>
       )}
+      <SubjectImportDialog open={importing} onClose={() => setImporting(false)} />
     </MasterDetail>
   );
 }

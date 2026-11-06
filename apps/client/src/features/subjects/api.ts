@@ -1,6 +1,7 @@
 import type {
   LookupOption,
   SubjectCreateInput,
+  SubjectImportResult,
   SubjectRecord,
   SubjectsList,
   SubjectsScreen,
@@ -19,6 +20,13 @@ export const subjectsApi = {
   create: async (body: SubjectCreateInput) => (await api.post<SubjectRecord>('/subjects', body)).data,
   update: async (id: number, body: SubjectUpdateInput) => (await api.put<SubjectRecord>(`/subjects/${id}`, body)).data,
   clone: async (id: number) => (await api.post<SubjectRecord>(`/subjects/${id}/clone`)).data,
+  /** Checks (dryRun) or saves an uploaded course list. Nothing is saved when any row has an error. */
+  importFile: async (file: File, dryRun: boolean) => {
+    const body = new FormData();
+    body.append('file', file);
+    return (await api.post<SubjectImportResult>('/subjects/import', body, { params: { dryRun } })).data;
+  },
+  importTemplate: async () => (await api.get<Blob>('/subjects/import/template', { responseType: 'blob' })).data,
   remove: async (id: number) => {
     await api.delete(`/subjects/${id}`);
   },

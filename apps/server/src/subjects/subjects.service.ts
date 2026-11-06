@@ -1,6 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  DEFAULT_MARK_LABELS,
+  formatLtpc,
   SUBJECT_COMPONENTS,
+  type MarkLabels,
   type LevelConfig,
   type SchemeDefaults,
   type SubjectComponent,
@@ -50,6 +53,8 @@ const toRecord = (row: SubjectRow): SubjectRecord => ({
   totalMin: row.totalMin,
   externalValuationMax: row.externalValuationMax,
   onlineExamMax: row.onlineExamMax,
+  valuationMode: row.valuationMode,
+  ignoreInSemester: row.ignoreInSemester,
   lectureHours: row.lectureHours,
   tutorialHours: row.tutorialHours,
   practicalHours: row.practicalHours,
@@ -64,11 +69,11 @@ const toRecord = (row: SubjectRow): SubjectRecord => ({
   updatedAt: row.updatedAt.toISOString(),
 });
 
-const staffRows = (f: SubjectFields) => f.handlingStaff.map((r) => ({ staffId: r.staffId as number, section: r.section }));
+export const staffRows = (f: SubjectFields) => f.handlingStaff.map((r) => ({ staffId: r.staffId as number, section: r.section }));
 
-const outcomeRows = (f: SubjectFields) => f.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel }));
+export const outcomeRows = (f: SubjectFields) => f.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel }));
 
-const fieldsData = (f: SubjectFields) => ({
+export const fieldsData = (f: SubjectFields) => ({
   semesterNo: f.semesterNo as number,
   partNo: f.partNo,
   serialNo: f.serialNo,
@@ -90,10 +95,13 @@ const fieldsData = (f: SubjectFields) => ({
   totalMin: f.totalMin,
   externalValuationMax: f.externalValuationMax,
   onlineExamMax: f.onlineExamMax,
+  valuationMode: f.valuationMode,
+  ignoreInSemester: f.ignoreInSemester,
   lectureHours: f.lectureHours,
   tutorialHours: f.tutorialHours,
   practicalHours: f.practicalHours,
   credits: f.credits,
+  ltpc: formatLtpc(f.lectureHours, f.tutorialHours, f.practicalHours, f.credits),
   examFee: f.examFee,
   arrearFee: f.arrearFee,
   reattempt: f.reattempt,
@@ -135,16 +143,16 @@ export class SubjectsService {
 
   async list(year?: number, branchId?: number): Promise<SubjectsList> {
     const academicYear = year ?? new Date().getFullYear();
-    if (branchId === undefined) return { academicYear, branchId: null, subjects: [], defaults: noDefaults() };
-    const [rows, defaults] = await Promise.all([
+    if (branchId === undefined) return { academicYear, branchId: null, subjects: [], defaults: noDefaults(), markLabels: DEFAULT_MARK_LABELS };
+    const [rows, scheme] = await Promise.all([
       this.prisma.subject.findMany({
         where: { academicYear, branchId },
         orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
         include: withStaff,
       }),
-      this.defaultsFor(branchId),
+      this.schemeFor(branchId),
     ]);
-    return { academicYear, branchId, subjects: rows.map(toRecord), defaults };
+    return { academicYear, branchId, subjects: rows.map(toRecord), ...scheme };
   }
 
   async create(input: SubjectCreateInput, actorId: number): Promise<SubjectRecord> {
@@ -272,26 +280,32 @@ export class SubjectsService {
     }
   }
 
-  /** The valuation scheme nearest the branch (its own, then its category's, then its level's) that has marks set. */
-  private async defaultsFor(branchId: number): Promise<SchemeDefaults> {
-    let v: Partial<LevelConfig['valuation']> | null = null;
+  /**
+   * The marks offered for a new subject and the names this institution uses for the marks columns.
+   * Both come from the nearest programme (the branch, then its category, then its level) that sets them.
+   */
+  private async schemeFor(branchId: number): Promise<{ defaults: SchemeDefaults; markLabels: MarkLabels }> {
+    const chain: Partial<LevelConfig['valuation']>[] = [];
     let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
     while (node) {
-      const candidate = (node.valuation ?? null) as Partial<LevelConfig['valuation']> | null;
-      if (candidate && Object.values(candidate).some((c) => c && (c.max != null || c.min != null))) {
-        v = candidate;
-        break;
-      }
+      if (node.valuation) chain.push(node.valuation as Partial<LevelConfig['valuation']>);
       node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
     }
-    if (!v) return noDefaults();
+    const v = chain.find((c) => Object.values(c).some((x) => x && (x.max != null || x.min != null)));
+    const caption = (key: keyof MarkLabels) =>
+      chain.map((c) => c[key]?.caption?.trim()).find((x) => x) || DEFAULT_MARK_LABELS[key];
+    const markLabels: MarkLabels = { internal: caption('internal'), external: caption('external'), total: caption('total') };
+    if (!v) return { defaults: noDefaults(), markLabels };
     return {
-      internalMax: v.internal?.max ?? null,
-      internalMin: v.internal?.min ?? null,
-      externalMax: v.external?.max ?? null,
-      externalMin: v.external?.min ?? null,
-      totalMax: v.total?.max ?? null,
-      totalMin: v.total?.min ?? null,
+      defaults: {
+        internalMax: v.internal?.max ?? null,
+        internalMin: v.internal?.min ?? null,
+        externalMax: v.external?.max ?? null,
+        externalMin: v.external?.min ?? null,
+        totalMax: v.total?.max ?? null,
+        totalMin: v.total?.min ?? null,
+      },
+      markLabels,
     };
   }
 }

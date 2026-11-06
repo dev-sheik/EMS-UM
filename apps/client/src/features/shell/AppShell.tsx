@@ -7,7 +7,7 @@ export function AppShell() {
     <div className="flex h-screen flex-col bg-bg text-fg">
       <TopBar />
       <MenuBar />
-      <main className="min-h-0 flex-1 overflow-y-auto p-3">
+      <main className="relative min-h-0 flex-1 overflow-y-auto p-3">
         <Outlet />
       </main>
     </div>

@@ -39,7 +39,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
         onChange={(e) => setSearch(e.target.value)}
         className="m-2 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
       />
-      <div className="max-h-[620px] overflow-auto pb-1.5">
+      <div className="pb-1.5">
         {nodes.length === 0 && (
           <p className="p-3 text-muted">No programmes yet. Use "New level" to add the first one, for example Under Graduate.</p>
         )}
