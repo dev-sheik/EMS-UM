@@ -76,18 +76,30 @@ export default function ProgrammesPage() {
     return detail?.path.map((p) => p.name).join(' › ') ?? '';
   }, [isNew, parentNode, nodes, detail]);
 
-  const initial = useMemo<FormState | null>(
-    () => (isNew ? emptyForm() : detail ? fromDetail(detail) : null),
-    [isNew, detail],
-  );
+  // A new category or branch starts from its parent's configuration, so only the differences need editing.
+  const newParentId = isNew ? active.parentId : null;
+  const parentDetail = useQuery({
+    queryKey: ['programmes', 'detail', newParentId],
+    queryFn: () => programmesApi.detail(newParentId as number),
+    enabled: newParentId !== null,
+    staleTime: 30_000,
+  }).data;
+
+  const initial = useMemo<FormState | null>(() => {
+    if (isNew) {
+      if (newParentId === null) return emptyForm();
+      return parentDetail ? { ...emptyForm(), config: structuredClone(parentDetail.config) } : null;
+    }
+    return detail ? fromDetail(detail) : null;
+  }, [isNew, newParentId, parentDetail, detail]);
   const initialKey = isNew ? `new:${active.parentId}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
 
   // Reload the form whenever a different node (or a freshly saved version) arrives.
   const [loadedKey, setLoadedKey] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
-  if (loadedKey !== initialKey) {
+  if (loadedKey !== initialKey && initial) {
     setLoadedKey(initialKey);
-    if (initial) setForm(initial);
+    setForm(initial);
   }
   const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
 
@@ -99,7 +111,7 @@ export default function ProgrammesPage() {
 
   const save = useMutation({
     mutationFn: () => {
-      const payload = toPayload(form, kind ?? 'BRANCH');
+      const payload = toPayload(form);
       return isNew
         ? programmesApi.create({ ...payload, parentId: active.parentId } as ProgrammeCreateInput)
         : programmesApi.update(activeId as number, payload as ProgrammeUpdateInput);

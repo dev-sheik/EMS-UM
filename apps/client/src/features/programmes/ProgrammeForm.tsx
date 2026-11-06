@@ -78,13 +78,7 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
         </Field>
       </div>
 
-      {kind !== 'LEVEL' && (
-        <p className="px-3.5 pb-3 text-[12.5px] text-muted">
-          Duration, fees, the valuation scheme and term captions are set on the level and apply to everything under it.
-        </p>
-      )}
-
-      {kind === 'LEVEL' && (
+      {(
         <>
           <SectionBar>Academic details</SectionBar>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">

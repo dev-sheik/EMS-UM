@@ -272,13 +272,18 @@ export class SubjectsService {
     }
   }
 
-  /** The valuation scheme of the branch's level, offered as starting marks for a new subject. */
+  /** The valuation scheme nearest the branch (its own, then its category's, then its level's) that has marks set. */
   private async defaultsFor(branchId: number): Promise<SchemeDefaults> {
+    let v: Partial<LevelConfig['valuation']> | null = null;
     let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
-    while (node && node.kind !== 'LEVEL') {
+    while (node) {
+      const candidate = (node.valuation ?? null) as Partial<LevelConfig['valuation']> | null;
+      if (candidate && Object.values(candidate).some((c) => c && (c.max != null || c.min != null))) {
+        v = candidate;
+        break;
+      }
       node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
     }
-    const v = (node?.valuation ?? null) as Partial<LevelConfig['valuation']> | null;
     if (!v) return noDefaults();
     return {
       internalMax: v.internal?.max ?? null,

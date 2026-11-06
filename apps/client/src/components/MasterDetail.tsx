@@ -88,13 +88,13 @@ export function MasterDetail({
 
   return (
     <div
-      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none ${
+      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none lg:h-full lg:grid-rows-[minmax(0,1fr)] ${
         collapsed ? 'lg:grid-cols-[46px_minmax(0,1fr)]' : 'lg:grid-cols-[340px_minmax(0,1fr)]'
       }`}
     >
       <aside
         aria-label={listTitle}
-        className="min-w-0 rounded border border-line bg-surface"
+        className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full"
       >
         <div className={`${head} ${collapsed ? 'lg:flex-col lg:px-1 lg:py-2' : ''} rounded-t`}>
           <button
@@ -115,17 +115,17 @@ export function MasterDetail({
             {listActions}
           </span>
         </div>
-        <div className={collapsed ? 'lg:hidden' : ''}>{list}</div>
+        <div className={`min-h-0 lg:overflow-y-auto ${collapsed ? 'lg:hidden' : ''}`}>{list}</div>
       </aside>
 
-      <section aria-label={detailTitle} className="min-w-0 rounded border border-line bg-surface">
+      <section aria-label={detailTitle} className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
         <div className={`${head} rounded-t`}>
           <span>{detailTitle}</span>
           <span className="flex-1" />
           {detailStatus && <StatusBadge>{detailStatus}</StatusBadge>}
           <span className="flex gap-2 normal-case tracking-normal">{detailActions}</span>
         </div>
-        <div ref={detailBody} className="pb-2">{children}</div>
+        <div ref={detailBody} className="min-h-0 pb-2 lg:overflow-y-auto">{children}</div>
       </section>
     </div>
   );
