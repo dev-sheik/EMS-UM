@@ -6,6 +6,8 @@ import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
 import { studentsApi } from './api';
 import { StudentForm } from './StudentForm';
+import { StudentImportDialog } from './StudentImportDialog';
+import { StudentPhoto } from './StudentPhoto';
 import { StudentList } from './StudentList';
 
 type Selection = { type: 'student'; id: number } | { type: 'new' };
@@ -16,6 +18,7 @@ const asFields = (d: StudentDetail): StudentFields => {
   delete fields.academicYear;
   delete fields.branchId;
   delete fields.sensitiveHidden;
+  delete fields.photoUpdatedAt;
   delete fields.updatedAt;
   return fields as StudentFields;
 };
@@ -28,6 +31,9 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState<{ year?: number; branchId?: number }>({});
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  // A photo picked for a student that is not saved yet; it is uploaded right after the first save.
+  const [pendingPhoto, setPendingPhoto] = useState<Blob | null>(null);
   const [saved, setSaved] = useState(false);
 
   // One call for the first view: filter choices, the students and the first student's detail.
@@ -110,9 +116,19 @@ export default function StudentsPage() {
       isNew
         ? studentsApi.create({ ...form, academicYear: year as number, branchId: branchId as number } as StudentCreateInput)
         : studentsApi.update(activeId as number, form as StudentUpdateInput),
-    onSuccess: (result) => {
-      queryClient.setQueryData(['students', 'detail', result.id], result);
-      afterChange(result.id);
+    onSuccess: async (result) => {
+      let current = result;
+      if (isNew && pendingPhoto) {
+        try {
+          await studentsApi.setPhoto(result.id, pendingPhoto);
+          current = await studentsApi.detail(result.id);
+        } catch {
+          setErrors(['The student was saved, but the photo could not be uploaded. Choose it again.']);
+        }
+        setPendingPhoto(null);
+      }
+      queryClient.setQueryData(['students', 'detail', current.id], current);
+      afterChange(current.id);
       setSaved(true);
     },
     onError: (error) => setErrors(errorLines(error)),
@@ -132,6 +148,7 @@ export default function StudentsPage() {
     setSelection(next);
     setErrors([]);
     setSaved(false);
+    setPendingPhoto(null);
   };
   const changeFilter = (change: Partial<typeof filter>) => {
     if (!confirmDiscard()) return;
@@ -155,11 +172,17 @@ export default function StudentsPage() {
       listTitle="Students"
       listCount={students.length}
       listActions={
-        canEdit &&
-        branchId !== null && (
-          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
-            New student
-          </button>
+        canEdit && (
+          <span className="flex gap-1.5">
+            <button type="button" onClick={() => confirmDiscard() && setImporting(true)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2" title="Add many students from an Excel list">
+              Import Excel
+            </button>
+            {branchId !== null && (
+              <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+                New student
+              </button>
+            )}
+          </span>
         )
       }
       list={
@@ -228,9 +251,19 @@ export default function StudentsPage() {
             sensitiveHidden={detail?.sensitiveHidden ?? false}
             partOneOptions={partOneOptions}
             onAddPartOne={addPartOne}
+            photo={
+              <StudentPhoto
+                studentId={isNew ? null : activeId}
+                photoUpdatedAt={isNew ? null : (detail?.photoUpdatedAt ?? null)}
+                pending={pendingPhoto}
+                onPending={setPendingPhoto}
+                disabled={!canEdit}
+              />
+            }
           />
         </fieldset>
       )}
+      <StudentImportDialog open={importing} onClose={() => setImporting(false)} />
     </MasterDetail>
   );
 }

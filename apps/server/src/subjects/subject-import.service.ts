@@ -12,13 +12,11 @@ import {
   type SubjectImportResult,
   type SubjectImportRowResult,
 } from '@ems/shared';
+import { cellText, norm, resolveBranch, type ImportBranch } from '../common/import-helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { fieldsData, outcomeRows, staffRows } from './subjects.service.js';
 
 /* ---------- column names ---------- */
-
-/** "CIA Maximum", "cia_max" and "CIAMaximum" are the same column. Text after "(" is a remark and is dropped. */
-const norm = (header: string) => header.replace(/\(.*$/s, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
 type Field =
   | 'year' | 'major' | 'semesterNo' | 'serialNo' | 'partNo' | 'paperNo' | 'component' | 'code' | 'name' | 'aliasName'
@@ -129,18 +127,6 @@ function mapColumns(headers: string[], index: Map<string, Field>): ColumnMap {
 
 /* ---------- cell values ---------- */
 
-function cellText(value: ExcelJS.CellValue): string {
-  if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value === 'object') {
-    if ('richText' in value) return value.richText.map((r) => r.text).join('').trim();
-    if ('result' in value) return cellText(value.result as ExcelJS.CellValue);
-    if ('text' in value) return String(value.text).trim();
-    return '';
-  }
-  return String(value).trim();
-}
-
 const CATEGORY_NAMES: Record<string, SubjectCategory> = {
   theory: 'THEORY',
   practical: 'PRACTICAL',
@@ -175,7 +161,7 @@ const NO = new Set(['', '0', 'n', 'no', 'false']);
 /* ---------- the service ---------- */
 
 interface Lookups {
-  branches: { id: number; code: string; name: string; path: string }[];
+  branches: ImportBranch[];
   boards: Map<string, number>;
   departments: Map<string, number>;
   staff: Map<string, number>;
@@ -193,8 +179,11 @@ interface Parsed {
 export class SubjectImportService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Reads the workbook, checks every row and, unless dryRun, saves all of them together. Nothing is saved if any row has an error. */
-  async run(file: Buffer, dryRun: boolean, actorId: number): Promise<SubjectImportResult> {
+  /**
+   * Reads the workbook, checks every row and, unless dryRun, saves them together. By default nothing is saved when any row
+   * has an error; with skipInvalid the correct rows are saved and the others are left out.
+   */
+  async run(file: Buffer, dryRun: boolean, actorId: number, skipInvalid = false): Promise<SubjectImportResult> {
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(file as unknown as ArrayBuffer);
@@ -241,10 +230,13 @@ export class SubjectImportService {
     const rows = parsed.map((p) => p.result);
     const valid = rows.filter((r) => r.errors.length === 0).length;
     const base = { dryRun, total: rows.length, valid, ignoredColumns: columns.ignored, rows };
-    if (dryRun || valid !== rows.length) return { ...base, imported: 0 };
+    if (dryRun || valid === 0 || (valid !== rows.length && !skipInvalid)) return { ...base, imported: 0 };
 
-    await this.save(parsed, actorId);
-    return { ...base, imported: rows.length };
+    await this.save(
+      parsed.filter((p) => p.input),
+      actorId,
+    );
+    return { ...base, imported: valid };
   }
 
   /* ---------- one row ---------- */
@@ -278,20 +270,12 @@ export class SubjectImportService {
     if (get('year') === '') fail('Year is empty.');
 
     // Branch: the Major column holds the branch code (or, failing that, its name).
-    const majorText = get('major');
     let branchId: number | null = null;
-    if (majorText === '') fail('Major (the branch code) is empty.');
+    const major = resolveBranch(lookups.branches, get('major'));
+    if ('error' in major) fail(major.error);
     else {
-      const wanted = majorText.toLowerCase();
-      let found = lookups.branches.filter((b) => b.code.toLowerCase() === wanted);
-      if (found.length === 0) found = lookups.branches.filter((b) => b.name.toLowerCase() === wanted);
-      if (found.length === 0) fail(`Major "${majorText}" is not a branch code. Create the branch under Programmes & Branches first.`);
-      else if (found.length > 1) {
-        fail(`Major "${majorText}" matches more than one branch (${found.map((b) => b.path).join('; ')}). Give each branch its own code.`);
-      } else {
-        branchId = found[0]!.id;
-        result.target = `${year ?? '?'} · ${found[0]!.name} (${found[0]!.code})`;
-      }
+      branchId = major.branch.id;
+      result.target = `${year ?? '?'} · ${major.branch.name} (${major.branch.code})`;
     }
 
     const input = emptySubject();

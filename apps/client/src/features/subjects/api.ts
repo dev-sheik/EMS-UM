@@ -20,11 +20,11 @@ export const subjectsApi = {
   create: async (body: SubjectCreateInput) => (await api.post<SubjectRecord>('/subjects', body)).data,
   update: async (id: number, body: SubjectUpdateInput) => (await api.put<SubjectRecord>(`/subjects/${id}`, body)).data,
   clone: async (id: number) => (await api.post<SubjectRecord>(`/subjects/${id}/clone`)).data,
-  /** Checks (dryRun) or saves an uploaded course list. Nothing is saved when any row has an error. */
-  importFile: async (file: File, dryRun: boolean) => {
+  /** Checks (dryRun) or saves an uploaded course list. Nothing is saved when any row has an error, unless skipInvalid is set. */
+  importFile: async (file: File, dryRun: boolean, skipInvalid = false) => {
     const body = new FormData();
     body.append('file', file);
-    return (await api.post<SubjectImportResult>('/subjects/import', body, { params: { dryRun } })).data;
+    return (await api.post<SubjectImportResult>('/subjects/import', body, { params: { dryRun, skipInvalid } })).data;
   },
   importTemplate: async () => (await api.get<Blob>('/subjects/import/template', { responseType: 'blob' })).data,
   remove: async (id: number) => {

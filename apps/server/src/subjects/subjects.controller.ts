@@ -64,10 +64,11 @@ export class SubjectsController {
   importSubjects(
     @UploadedFile() file: { buffer: Buffer } | undefined,
     @Query('dryRun') dryRun: string | undefined,
+    @Query('skipInvalid') skipInvalid: string | undefined,
     @CurrentUser() actor: AuthUser,
   ): Promise<SubjectImportResult> {
     if (!file) throw new BadRequestException('Choose an Excel file to upload.');
-    return this.importer.run(file.buffer, dryRun === 'true', actor.id);
+    return this.importer.run(file.buffer, dryRun === 'true', actor.id, skipInvalid === 'true');
   }
 
   @Post('boards')

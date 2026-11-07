@@ -48,6 +48,10 @@ export const NCRF_ELIGIBILITIES = [
 ] as const;
 export type NcrfEligibility = (typeof NCRF_ELIGIBILITIES)[number]['value'];
 
+/** The photo is a passport-size picture: small, and one of these formats. */
+export const STUDENT_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+export const STUDENT_PHOTO_MAX_BYTES = 1024 * 1024;
+
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
 /**
@@ -55,7 +59,7 @@ export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] a
  * Students see or change these.
  */
 export const SENSITIVE_STUDENT_FIELDS = [
-  'guardianName', 'doorNoStreet', 'townTaluk', 'cityDistrict', 'state', 'country', 'pinCode', 'phone', 'email',
+  'guardianName', 'guardianRelation', 'doorNoStreet', 'townTaluk', 'cityDistrict', 'state', 'country', 'pinCode', 'phone', 'email',
   'aadhaarNo', 'nameInAadhaar', 'emisNo', 'umisNo', 'nadAbcId',
 ] as const;
 
@@ -69,6 +73,7 @@ export interface StudentFields {
   section: string;
   registerNo: string;
   name: string;
+  initial: string;
   nameInTamil: string;
   nameInUnicode: string;
   gender: Gender | null;
@@ -81,6 +86,7 @@ export interface StudentFields {
   community: string;
   caste: string;
   guardianName: string;
+  guardianRelation: string;
   doorNoStreet: string;
   townTaluk: string;
   cityDistrict: string;
@@ -114,6 +120,7 @@ export function emptyStudent(): StudentFields {
     section: '',
     registerNo: '',
     name: '',
+    initial: '',
     nameInTamil: '',
     nameInUnicode: '',
     gender: null,
@@ -126,6 +133,7 @@ export function emptyStudent(): StudentFields {
     community: '',
     caste: '',
     guardianName: '',
+    guardianRelation: '',
     doorNoStreet: '',
     townTaluk: '',
     cityDistrict: '',
@@ -174,6 +182,7 @@ export const studentFieldsSchema = z
     section: text('The section', 10),
     registerNo: text('The register number', 30),
     name: z.string().trim().min(1, { error: 'Enter the student name' }).max(120, { error: 'The name can be up to 120 characters' }),
+    initial: text('The initial', 20),
     nameInTamil: text('The name in Tamil', 200),
     nameInUnicode: text('The name in Unicode', 200),
     gender: z.enum(['MALE', 'FEMALE']).nullable(),
@@ -186,6 +195,7 @@ export const studentFieldsSchema = z
     community: text('Community', 60),
     caste: text('Caste', 60),
     guardianName: text('The parent / guardian name', 120),
+    guardianRelation: text('The parent relation', 30),
     doorNoStreet: text('The door number and street', 200),
     townTaluk: text('The town / taluk', 120),
     cityDistrict: text('The city / district', 120),
@@ -247,6 +257,8 @@ export interface StudentDetail extends StudentFields {
   id: number;
   academicYear: number;
   branchId: number;
+  /** When the photo was last set; null when the student has none. Changes whenever the photo does, so it can key a cache. */
+  photoUpdatedAt: string | null;
   /** True when parent contact and identification numbers were left out (Read access only). */
   sensitiveHidden: boolean;
   updatedAt: string;

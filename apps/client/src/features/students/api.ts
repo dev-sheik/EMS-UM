@@ -1,4 +1,4 @@
-import type { LookupOption, StudentCreateInput, StudentDetail, StudentsList, StudentsScreen, StudentUpdateInput } from '@ems/shared';
+import type { LookupOption, StudentCreateInput, StudentImportResult, StudentDetail, StudentsList, StudentsScreen, StudentUpdateInput } from '@ems/shared';
 import { api } from '../../lib/api';
 
 export const studentsApi = {
@@ -12,6 +12,23 @@ export const studentsApi = {
   addPartOne: async (name: string) => (await api.post<LookupOption>('/students/part-one', { name })).data,
   create: async (body: StudentCreateInput) => (await api.post<StudentDetail>('/students', body)).data,
   update: async (id: number, body: StudentUpdateInput) => (await api.put<StudentDetail>(`/students/${id}`, body)).data,
+  /** Checks (dryRun) or saves an uploaded student list. Nothing is saved when any row has an error, unless skipInvalid is set. */
+  importFile: async (file: File, dryRun: boolean, skipInvalid = false) => {
+    const body = new FormData();
+    body.append('file', file);
+    return (await api.post<StudentImportResult>('/students/import', body, { params: { dryRun, skipInvalid } })).data;
+  },
+  importTemplate: async () => (await api.get<Blob>('/students/import/template', { responseType: 'blob' })).data,
+  /** The photo as a picture; rejects (404) when the student has none. */
+  photo: async (id: number) => (await api.get<Blob>(`/students/${id}/photo`, { responseType: 'blob' })).data,
+  setPhoto: async (id: number, photo: Blob) => {
+    const body = new FormData();
+    body.append('file', photo, 'photo.jpg');
+    await api.put(`/students/${id}/photo`, body);
+  },
+  removePhoto: async (id: number) => {
+    await api.delete(`/students/${id}/photo`);
+  },
   remove: async (id: number) => {
     await api.delete(`/students/${id}`);
   },

@@ -23,10 +23,14 @@ interface Props {
   sensitiveHidden: boolean;
   partOneOptions: LookupOption[];
   onAddPartOne: (name: string) => Promise<LookupOption>;
+  /** The student photo box, shown beside the personal information. */
+  photo?: React.ReactNode;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
+/** A closer grid for the top blocks. */
+const tightGrid = 'grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-end gap-x-4 gap-y-2.5';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
 function Field({ label, htmlFor, children, wide }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean }) {
@@ -39,12 +43,12 @@ function Field({ label, htmlFor, children, wide }: { label: string; htmlFor: str
 }
 
 type TextKey =
-  | 'admissionNo' | 'admissionDate' | 'rollNo' | 'section' | 'registerNo' | 'name' | 'nameInTamil' | 'nameInUnicode'
-  | 'dateOfBirth' | 'nationality' | 'religion' | 'community' | 'caste' | 'guardianName'
+  | 'admissionNo' | 'admissionDate' | 'rollNo' | 'section' | 'registerNo' | 'name' | 'initial' | 'nameInTamil' | 'nameInUnicode'
+  | 'dateOfBirth' | 'nationality' | 'religion' | 'community' | 'caste' | 'guardianName' | 'guardianRelation'
   | 'doorNoStreet' | 'townTaluk' | 'cityDistrict' | 'state' | 'country' | 'pinCode' | 'phone' | 'email'
   | 'aadhaarNo' | 'nameInAadhaar' | 'emisNo' | 'umisNo' | 'nadAbcId' | 'regulation' | 'remarks' | 'specialization';
 
-export function StudentForm({ form, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne }: Readonly<Props>) {
+export function StudentForm({ form, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, photo }: Readonly<Props>) {
   const set = (change: Partial<StudentFields>) => onChange({ ...form, ...change });
 
   const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
@@ -64,30 +68,35 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
 
   return (
     <>
-      <SectionBar aside={context}>Admission and academic identification</SectionBar>
-      <div className={grid}>
+      {/* The first block: who the student is, with the photo beside the fields so no space is left empty. */}
+      <SectionBar aside={context}>Name and personal information</SectionBar>
+      <div className="flex flex-wrap items-start gap-x-5 px-3.5 py-2.5">
+        <div className={`${tightGrid} min-w-[300px] flex-1`}>
+          {text('name', 'Full name', 120)}
+          {text('initial', 'Initial', 20)}
+          <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} onChange={(gender) => set({ gender })} />
+          {text('nameInTamil', 'Name in Tamil', 200)}
+          {text('nameInUnicode', 'Name in Unicode', 200)}
+          <Field label="Blood group" htmlFor="stu-bloodGroup">
+            <select id="stu-bloodGroup" className={inputCls} value={form.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
+              <option value="">Select…</option>
+              {BLOOD_GROUPS.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </Field>
+          {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
+        </div>
+        {photo}
+      </div>
+
+      <SectionBar>Admission and academic identification</SectionBar>
+      <div className={tightGrid + ' px-3.5 py-2.5'}>
         {text('admissionNo', 'Admission no.', 30)}
         {text('admissionDate', 'Admission date', 10, { type: 'date' })}
         {text('rollNo', 'Roll number', 30)}
         {text('section', 'Section', 10)}
         {text('registerNo', 'Register number', 30)}
-        {text('name', 'Full name', 120)}
-      </div>
-
-      <SectionBar aside="Student photo: to be added with file uploads">Name and personal information</SectionBar>
-      <div className={grid}>
-        {text('nameInTamil', 'Name in Tamil', 200)}
-        {text('nameInUnicode', 'Name in Unicode', 200)}
-        <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} onChange={(gender) => set({ gender })} />
-        <Field label="Blood group" htmlFor="stu-bloodGroup">
-          <select id="stu-bloodGroup" className={inputCls} value={form.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
-            <option value="">Select…</option>
-            {BLOOD_GROUPS.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-        </Field>
-        {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
       </div>
 
       <SectionBar>Educational background</SectionBar>
@@ -109,6 +118,7 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
       {hiddenNote}
       <div className={grid}>
         {text('guardianName', 'Parent / guardian name', 120)}
+        {text('guardianRelation', 'Parent relation (Father / Mother / Guardian)', 30)}
         {/* Starts the address fields on a new line. */}
         <div aria-hidden className="col-span-full -my-1.5" />
         {text('doorNoStreet', 'Door number and street', 200)}

@@ -588,6 +588,7 @@ model Student {
   branchId         Int
   branch           Programme         @relation(fields: [branchId], references: [id], onDelete: Restrict)
   movements        StudentMovement[]
+  photo            StudentPhoto?
   admissionNo      String            @unique
   admissionDate    DateTime?         @db.Date
   rollNo           String            @default("")
@@ -595,6 +596,8 @@ model Student {
   /// University / college register number; empty for students without one yet.
   registerNo       String?           @unique
   name             String
+  /// The initial(s), kept apart from the name as in the admission register.
+  initial          String            @default("")
   nameInTamil      String            @default("")
   nameInUnicode    String            @default("")
   gender           Gender?
@@ -608,6 +611,8 @@ model Student {
   community        String            @default("")
   caste            String            @default("")
   guardianName     String            @default("")
+  /// Father, Mother or Guardian.
+  guardianRelation String            @default("")
   doorNoStreet     String            @default("")
   townTaluk        String            @default("")
   cityDistrict     String            @default("")
@@ -636,6 +641,18 @@ model Student {
 
   @@index([branchId, academicYear])
   @@map("students")
+}
+
+/// The passport-size photo of a student, kept in the database itself. A separate table so that listing students never loads image bytes.
+model StudentPhoto {
+  studentId   Int      @id
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  contentType String
+  data        Bytes
+  size        Int
+  updatedAt   DateTime @updatedAt
+
+  @@map("student_photos")
 }
 
 enum NumberingOrder {
