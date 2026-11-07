@@ -55,6 +55,21 @@ export const SUBJECT_COMPONENTS = [
 ] as const;
 export type SubjectComponent = (typeof SUBJECT_COMPONENTS)[number];
 
+/* ---------- L-T-P-C ---------- */
+
+/** Lecture, tutorial, practical hours and credits as one code, for example "3-0-2-4". Null until all four are known. */
+export function formatLtpc(l: number | null, t: number | null, p: number | null, c: number | null): string | null {
+  return l === null || t === null || p === null || c === null ? null : [l, t, p, c].join('-');
+}
+
+/** Reads "3-0-2-4", "3 0 2 4", "3,0,2,4", "3/0/2/4" or "3:0:2:4" (decimals allowed, like 1.5). Returns null when it is not four numbers. */
+export function parseLtpc(text: string): { l: number; t: number; p: number; c: number } | null {
+  const parts = text.trim().split(/[\s,;:/|-]+/).filter(Boolean);
+  if (parts.length !== 4 || !parts.every((x) => /^\d+(\.\d+)?$/.test(x))) return null;
+  const [l, t, p, c] = parts.map(Number) as [number, number, number, number];
+  return { l, t, p, c };
+}
+
 /* ---------- the subject record, as the form edits it ---------- */
 
 export interface SubjectFields {
@@ -80,6 +95,8 @@ export interface SubjectFields {
   /** null = "Ext. max." */
   externalValuationMax: number | null;
   onlineExamMax: number;
+  valuationMode: number;
+  ignoreInSemester: boolean;
   lectureHours: number | null;
   tutorialHours: number | null;
   practicalHours: number | null;
@@ -116,6 +133,8 @@ export function emptySubject(): SubjectFields {
     totalMin: null,
     externalValuationMax: null,
     onlineExamMax: 0,
+    valuationMode: 1,
+    ignoreInSemester: false,
     lectureHours: null,
     tutorialHours: null,
     practicalHours: null,
@@ -182,6 +201,8 @@ export const subjectFieldsSchema = z
       .int({ error: 'Online exam marks must be a whole number' })
       .min(0, { error: 'Online exam marks cannot be negative' })
       .max(1000, { error: 'Online exam marks cannot be more than 1000' }),
+    valuationMode: z.number({ error: 'Enter the valuation as a number' }).int({ error: 'The valuation must be a whole number' }).min(0, { error: 'The valuation cannot be negative' }).max(99, { error: 'The valuation cannot be more than 99' }),
+    ignoreInSemester: z.boolean(),
     lectureHours: decimal('Lecture hours', 100),
     tutorialHours: decimal('Tutorial hours', 100),
     practicalHours: decimal('Practical hours', 100),
@@ -278,11 +299,24 @@ export type SchemeDefaults = Pick<
   'internalMax' | 'internalMin' | 'externalMax' | 'externalMin' | 'totalMax' | 'totalMin'
 >;
 
+/**
+ * What this institution calls the marks columns. The database always stores them as internal / external / total;
+ * the names come from the captions on the programme (for example "CIA", "CA" or "ESE").
+ */
+export interface MarkLabels {
+  internal: string;
+  external: string;
+  total: string;
+}
+
+export const DEFAULT_MARK_LABELS: MarkLabels = { internal: 'Internal', external: 'External', total: 'Total' };
+
 export interface SubjectsList {
   academicYear: number;
   branchId: number | null;
   subjects: SubjectRecord[];
   defaults: SchemeDefaults;
+  markLabels: MarkLabels;
 }
 
 /** First view: the filter choices and the subjects for the starting filter, in one response. */

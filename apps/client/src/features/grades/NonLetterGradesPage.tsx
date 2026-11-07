@@ -106,7 +106,7 @@ export default function NonLetterGradesPage() {
         )
       }
       list={
-        <div className="max-h-[620px] overflow-auto">
+        <div className="">
           <table className="w-full border-collapse text-[13px]">
             <thead className="sticky top-0 bg-surface-2 text-left text-xs text-fg">
               <tr>

@@ -323,10 +323,16 @@ model Subject {
   externalValuationMax Int?
   /// Marks taken off the external valuation for the online exam part.
   onlineExamMax        Int              @default(0)
-  lectureHours         Float?
+  /// Valuation mode from the course list ("Valuation", default 1). Stored as given; its meaning is the college's.
+  valuationMode        Int              @default(1)
+  /// "Ignore in this semester": the subject is left out of the semester's results.
+  ignoreInSemester     Boolean          @default(false)
+  lectureHours        Float?
   tutorialHours        Float?
   practicalHours       Float?
   credits              Float?
+  /// L-T-P-C as one code, for example "3-0-2-4"; kept in step with the four numbers above, null until all four are known.
+  ltpc                 String?
   examFee              Decimal?         @db.Decimal(12, 2)
   arrearFee            Decimal?         @db.Decimal(12, 2)
   reattempt            ReattemptRule    @default(EVERY_SEMESTER)

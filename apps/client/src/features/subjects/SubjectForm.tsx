@@ -6,6 +6,7 @@ import {
   SUBJECT_TYPES,
   type ReattemptRule,
   type SubjectCategory,
+  type MarkLabels,
   type SubjectFields,
   type LookupOption,
   type StaffOption,
@@ -28,6 +29,8 @@ interface Props {
   /** Add a new value to the list; resolves to the saved option. */
   onAddBoard: (name: string) => Promise<LookupOption>;
   onAddDepartment: (name: string) => Promise<LookupOption>;
+  /** What this institution calls the marks columns (for example CIA / ESE); stored as internal / external. */
+  markLabels: MarkLabels;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
@@ -45,7 +48,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-export function SubjectForm({ form, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment }: Props) {
+export function SubjectForm({ form, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment, markLabels }: Props) {
   const set = (change: Partial<SubjectFields>) => onChange({ ...form, ...change });
 
   const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number) => (
@@ -134,15 +137,15 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
         </fieldset>
       </div>
 
-      <SectionBar aside="Total maximum = internal + external">Scheme of examination</SectionBar>
+      <SectionBar aside={`${markLabels.total} maximum = ${markLabels.internal} + ${markLabels.external}`}>Scheme of examination</SectionBar>
       <div className="overflow-x-auto px-3.5 py-3">
         <table className="w-full min-w-[480px] border-collapse">
           <thead>
             <tr className="text-left text-xs text-fg">
               <th className="w-28 px-2 py-1 font-bold" />
-              <th className="px-2 py-1 font-bold">Internal</th>
-              <th className="px-2 py-1 font-bold">External</th>
-              <th className="px-2 py-1 font-bold">Total</th>
+              <th className="px-2 py-1 font-bold">{markLabels.internal}</th>
+              <th className="px-2 py-1 font-bold">{markLabels.external}</th>
+              <th className="px-2 py-1 font-bold">{markLabels.total}</th>
             </tr>
           </thead>
           <tbody>
@@ -157,7 +160,7 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
                 {[internal, external, total].map((key) => (
                   <td key={key} className="px-2 py-1">
                     <input
-                      aria-label={`${label} ${key.replace(/Max|Min/, '')} marks`}
+                      aria-label={`${label} ${markLabels[key.startsWith('internal') ? 'internal' : key.startsWith('external') ? 'external' : 'total']} marks`}
                       type="number"
                       min={0}
                       className={inputCls}
@@ -189,6 +192,10 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
             ))}
           </div>
         </fieldset>
+        <Field label="Valuation mode" htmlFor="s-valuationMode">
+          <input id="s-valuationMode" type="number" min={0} max={99} className={inputCls} value={form.valuationMode}
+            onChange={(e) => set({ valuationMode: Number(e.target.value) || 0 })} />
+        </Field>
         <Field label="Less: online exam, max. mark of" htmlFor="s-onlineExamMax">
           <input id="s-onlineExamMax" type="number" min={0} className={inputCls} value={form.onlineExamMax}
             onChange={(e) => set({ onlineExamMax: Number(e.target.value) || 0 })} />
@@ -220,6 +227,10 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
             </label>
           ))}
         </div>
+        <label className="mt-2 inline-flex items-center gap-2">
+          <input type="checkbox" checked={form.ignoreInSemester} onChange={(e) => set({ ignoreInSemester: e.target.checked })} />
+          Ignore in this semester
+        </label>
       </fieldset>
 
       <SectionBar>Board and department</SectionBar>

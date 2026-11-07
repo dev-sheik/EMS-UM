@@ -51,7 +51,7 @@ function toDetail(row: Row): ProgrammeDetail {
     ...toNode(row),
     path,
     childCount: row._count.children,
-    config: row.kind === 'LEVEL' ? readConfig(row) : null,
+    config: readConfig(row),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -99,9 +99,6 @@ export class ProgrammesService {
       if (!child) throw new BadRequestException('A branch cannot have anything under it');
       kind = child;
     }
-    if (kind !== 'LEVEL' && input.config) {
-      throw new BadRequestException('Only a level has fees, a valuation scheme and term captions');
-    }
     await this.assertCodeFree(input.parentId, input.code);
 
     const last = await this.prisma.programme.findFirst({
@@ -118,7 +115,7 @@ export class ProgrammesService {
           name: input.name,
           shortName: input.shortName,
           sortOrder: (last?.sortOrder ?? 0) + 1,
-          ...configData(kind === 'LEVEL' ? (input.config ?? emptyLevelConfig()) : null),
+          ...configData(input.config ?? emptyLevelConfig()),
         },
       });
       await tx.auditLog.create({
@@ -132,9 +129,6 @@ export class ProgrammesService {
   async update(id: number, input: ProgrammeUpdateInput, actorId: number): Promise<ProgrammeDetail> {
     const existing = await this.prisma.programme.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Programme not found');
-    if (existing.kind !== 'LEVEL' && input.config) {
-      throw new BadRequestException('Only a level has fees, a valuation scheme and term captions');
-    }
     if (existing.code !== input.code) await this.assertCodeFree(existing.parentId, input.code);
 
     await this.prisma.$transaction(async (tx) => {
@@ -144,7 +138,7 @@ export class ProgrammesService {
           code: input.code,
           name: input.name,
           shortName: input.shortName,
-          ...(existing.kind === 'LEVEL' ? configData(input.config ?? emptyLevelConfig()) : {}),
+          ...configData(input.config ?? emptyLevelConfig()),
         },
       });
       await tx.auditLog.create({
@@ -156,7 +150,7 @@ export class ProgrammesService {
           details: {
             before: { code: existing.code, name: existing.name, shortName: existing.shortName },
             after: { code: input.code, name: input.name, shortName: input.shortName },
-            configChanged: existing.kind === 'LEVEL',
+            configChanged: true,
           },
         },
       });

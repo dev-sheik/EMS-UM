@@ -13,3 +13,4 @@ export * from './holidays.js';
 export * from './internal-tests.js';
 export * from './movements.js';
 export * from './results.js';
+export * from './subject-import.js';

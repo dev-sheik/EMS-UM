@@ -99,7 +99,7 @@ export default function UsersPage() {
         onChange={(e) => setSearch(e.target.value)}
         className="m-2 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
       />
-      <ul className="max-h-[620px] overflow-auto pb-1.5">
+      <ul className="pb-1.5">
         {screen.isLoading && <li className="p-3 text-muted">Loading…</li>}
         {screen.isError && <li className="p-3 text-bad">Could not load users.</li>}
         {users.map((u: UserListItem) => (
