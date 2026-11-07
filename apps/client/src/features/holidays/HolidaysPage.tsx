@@ -159,7 +159,7 @@ export default function HolidaysPage() {
                   >
                     <td className="px-2 py-1.5">{i + 1}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
-                      <button type="button" onClick={() => confirmDiscard() && reset({ type: 'holiday', id: h.id })} className="text-left">{displayDate(h.date)}</button>
+                      <button type="button" className="text-left">{displayDate(h.date)}</button>
                     </td>
                     <td className="px-2 py-1.5">{h.day}</td>
                     <td className="px-2 py-1.5">{h.nature}</td>
