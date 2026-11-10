@@ -24,6 +24,7 @@
     "@prisma/client": "7.10.1",
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.2.0",
+    "exceljs": "^4.4.0",
     "jose": "^6.2.15",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",

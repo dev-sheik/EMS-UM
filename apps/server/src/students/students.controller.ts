@@ -1,5 +1,8 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, NotFoundException, Param, ParseIntPipe, Post, Put, Query, Res, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
 import {
+  STUDENT_PHOTO_MAX_BYTES,
   lookupCreateSchema,
   studentCreateSchema,
   type LookupCreateInput,
@@ -7,6 +10,7 @@ import {
   studentUpdateSchema,
   type StudentCreateInput,
   type StudentDetail,
+  type StudentImportResult,
   type StudentsList,
   type StudentsScreen,
   type StudentUpdateInput,
@@ -16,6 +20,8 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LookupsService } from '../lookups/lookups.service.js';
+import { StudentExportService } from './student-export.service.js';
+import { StudentImportService } from './student-import.service.js';
 import { StudentsService } from './students.service.js';
 
 const positiveInt = (value?: string) => {
@@ -29,6 +35,8 @@ export class StudentsController {
   constructor(
     private readonly students: StudentsService,
     private readonly lookups: LookupsService,
+    private readonly importer: StudentImportService,
+    private readonly exporter: StudentExportService,
   ) {}
 
   @Get('screen')
@@ -49,10 +57,76 @@ export class StudentsController {
     return this.lookups.addPartOne(body.name, actor.id);
   }
 
+  /**
+   * Students of a year as an Excel workbook, for one branch or (without branchId) every branch. Same columns as the import.
+   * It includes parent contact and identification numbers, so it needs Full access. Declared before ':id'.
+   */
+  @Get('export')
+  @RequireAccess('students', 'FULL')
+  @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  @Header('Content-Disposition', 'attachment; filename="students.xlsx"')
+  async exportStudents(@Query('year') year?: string, @Query('branchId') branchId?: string): Promise<StreamableFile> {
+    return new StreamableFile(await this.exporter.build(positiveInt(year), positiveInt(branchId)));
+  }
+
+  /** A blank workbook with the column names and a sheet explaining each one. Declared before ':id' so it is not read as an id. */
+  @Get('import/template')
+  @RequireAccess('students', 'FULL')
+  @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  @Header('Content-Disposition', 'attachment; filename="student-import-template.xlsx"')
+  async importTemplate(): Promise<StreamableFile> {
+    return new StreamableFile(await this.importer.template());
+  }
+
+  /** Upload a student list. dryRun=true only checks it; otherwise every row is saved, or none if any row has an error. */
+  @Post('import')
+  @HttpCode(200)
+  @RequireAccess('students', 'FULL')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  importStudents(
+    @UploadedFile() file: { buffer: Buffer } | undefined,
+    @Query('dryRun') dryRun: string | undefined,
+    @Query('skipInvalid') skipInvalid: string | undefined,
+    @CurrentUser() actor: AuthUser,
+  ): Promise<StudentImportResult> {
+    if (!file) throw new BadRequestException('Choose an Excel file to upload.');
+    return this.importer.run(file.buffer, dryRun === 'true', actor.id, skipInvalid === 'true');
+  }
+
   @Get(':id')
   @RequireAccess('students', 'READ')
   detail(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<StudentDetail> {
     return this.students.detail(id, actor.id);
+  }
+
+  /** The passport-size photo, as stored. Not cached: it changes when a new one is uploaded. */
+  @Get(':id/photo')
+  @RequireAccess('students', 'READ')
+  async photo(@Param('id', ParseIntPipe) id: number, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const photo = await this.students.getPhoto(id);
+    if (!photo) throw new NotFoundException('This student has no photo');
+    res.set({ 'Content-Type': photo.contentType, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    return new StreamableFile(photo.data);
+  }
+
+  @Put(':id/photo')
+  @HttpCode(204)
+  @RequireAccess('students', 'FULL')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: STUDENT_PHOTO_MAX_BYTES + 1, files: 1 } }))
+  async setPhoto(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: { buffer: Buffer } | undefined,
+    @CurrentUser() actor: AuthUser,
+  ): Promise<void> {
+    if (!file) throw new BadRequestException('Choose a photo to upload.');
+    await this.students.setPhoto(id, file.buffer, actor.id);
+  }
+
+  @Delete(':id/photo')
+  @HttpCode(204)
+  @RequireAccess('students', 'FULL')
+  removePhoto(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<void> {
+    return this.students.removePhoto(id, actor.id);
   }
 
   @Post()

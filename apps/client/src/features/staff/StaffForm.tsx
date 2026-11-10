@@ -5,7 +5,7 @@ import {
   PREFERRED_CONTACTS,
   STAFF_CATEGORIES,
   STAFF_STATUSES,
-  type HandledSubject,
+  type BranchOption,
   type LookupOption,
   type PreferenceField,
   type StaffFields,
@@ -14,6 +14,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { LookupField } from '../../components/LookupField';
 import { SectionBar } from '../../components/MasterDetail';
+import { HandlingSubjects } from './HandlingSubjects';
 
 interface Props {
   form: StaffFields;
@@ -23,8 +24,9 @@ interface Props {
   boards: LookupOption[];
   onAddDepartment: (name: string) => Promise<LookupOption>;
   onAddBoard: (name: string) => Promise<LookupOption>;
-  /** Subjects this person handles (set from the Subjects screen). */
-  subjects: HandledSubject[];
+  /** For giving this person subjects to handle: the years that have subjects, and the courses. */
+  subjectYears: number[];
+  branches: BranchOption[];
   /** Contact and bank details were left out because the user has Read access only. */
   sensitiveHidden: boolean;
 }
@@ -50,7 +52,7 @@ type TextKey =
   | 'bankAccountNumber' | 'bankAccountName' | 'bankName' | 'bankBranch' | 'ifscCode' | 'loginId'
   | 'dateOfBirth' | 'dateOfRetirement';
 
-export function StaffForm({ form, onChange, context, departments, boards, onAddDepartment, onAddBoard, subjects, sensitiveHidden }: Readonly<Props>) {
+export function StaffForm({ form, onChange, context, departments, boards, onAddDepartment, onAddBoard, subjectYears, branches, sensitiveHidden }: Readonly<Props>) {
   const set = (change: Partial<StaffFields>) => onChange({ ...form, ...change });
 
   const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
@@ -145,35 +147,8 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
         </table>
       </div>
 
-      <SectionBar aside="Set on the Subjects screen">Subjects handling</SectionBar>
-      <div className="px-3.5 py-3">
-        {subjects.length === 0 ? (
-          <p className="text-[13px] text-muted">No subjects assigned. Assign staff under Handling staff details on the Subjects screen.</p>
-        ) : (
-          <table className="w-full min-w-[420px] border-collapse text-[13px]">
-            <thead>
-              <tr className="text-left text-xs text-fg">
-                <th className="px-2 py-1 font-bold">Year</th>
-                <th className="px-2 py-1 font-bold">Branch</th>
-                <th className="px-2 py-1 font-bold">Code</th>
-                <th className="px-2 py-1 font-bold">Subject</th>
-                <th className="px-2 py-1 font-bold">Sec.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {subjects.map((s) => (
-                <tr key={`${s.subjectId}:${s.section}`} className="border-t border-line">
-                  <td className="px-2 py-1">{s.academicYear}</td>
-                  <td className="px-2 py-1">{s.branch}</td>
-                  <td className="px-2 py-1 font-mono text-xs">{s.code}</td>
-                  <td className="px-2 py-1">{s.name}</td>
-                  <td className="px-2 py-1">{s.section}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <SectionBar aside={`${form.handling.length} assigned`}>Subjects handling</SectionBar>
+      <HandlingSubjects rows={form.handling} onChange={(handling) => set({ handling })} years={subjectYears} branches={branches} />
 
       <SectionBar aside="Visible to users with Full access">Bank information</SectionBar>
       {hiddenNote}

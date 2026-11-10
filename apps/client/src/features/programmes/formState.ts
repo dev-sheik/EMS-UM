@@ -2,7 +2,6 @@ import {
   emptyLevelConfig,
   type LevelConfig,
   type ProgrammeDetail,
-  type ProgrammeKind,
 } from '@ems/shared';
 
 /** The editable copy of a programme node. The configuration is only used for levels. */
@@ -19,12 +18,12 @@ export const fromDetail = (d: ProgrammeDetail): ProgrammeForm => ({
   code: d.code,
   name: d.name,
   shortName: d.shortName,
-  config: d.config ?? emptyLevelConfig(),
+  config: d.config,
 });
 
-export const toPayload = (form: ProgrammeForm, kind: ProgrammeKind) => ({
+export const toPayload = (form: ProgrammeForm) => ({
   code: form.code.trim(),
   name: form.name.trim(),
   shortName: form.shortName.trim(),
-  config: kind === 'LEVEL' ? form.config : null,
+  config: form.config,
 });

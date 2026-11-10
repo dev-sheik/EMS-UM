@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   SENSITIVE_STUDENT_FIELDS,
+  STUDENT_PHOTO_MAX_BYTES,
   emptyStudent,
   type StudentCreateInput,
   type StudentDetail,
@@ -15,11 +16,19 @@ import { AccessService } from '../access/access.service.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
+/** JPEG, PNG or WebP by the first bytes of the file. */
+function sniffImage(b: Buffer): string | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (b.length > 12 && b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+
 const toDate = (value: string): Date | null => (value === '' ? null : new Date(`${value}T00:00:00.000Z`));
 const fromDate = (value: Date | null): string => (value === null ? '' : value.toISOString().slice(0, 10));
 
 /** The columns a form can edit, in database form. */
-function fieldsData(f: StudentFields) {
+export function fieldsData(f: StudentFields) {
   return {
     admissionNo: f.admissionNo,
     admissionDate: toDate(f.admissionDate),
@@ -27,6 +36,7 @@ function fieldsData(f: StudentFields) {
     section: f.section,
     registerNo: f.registerNo === '' ? null : f.registerNo,
     name: f.name,
+    initial: f.initial,
     nameInTamil: f.nameInTamil,
     nameInUnicode: f.nameInUnicode,
     gender: f.gender,
@@ -39,6 +49,7 @@ function fieldsData(f: StudentFields) {
     community: f.community,
     caste: f.caste,
     guardianName: f.guardianName,
+    guardianRelation: f.guardianRelation,
     doorNoStreet: f.doorNoStreet,
     townTaluk: f.townTaluk,
     cityDistrict: f.cityDistrict,
@@ -73,6 +84,7 @@ function toFields(row: Student): StudentFields {
     section: row.section,
     registerNo: row.registerNo ?? '',
     name: row.name,
+    initial: row.initial,
     nameInTamil: row.nameInTamil,
     nameInUnicode: row.nameInUnicode,
     gender: row.gender,
@@ -85,6 +97,7 @@ function toFields(row: Student): StudentFields {
     community: row.community,
     caste: row.caste,
     guardianName: row.guardianName,
+    guardianRelation: row.guardianRelation,
     doorNoStreet: row.doorNoStreet,
     townTaluk: row.townTaluk,
     cityDistrict: row.cityDistrict,
@@ -225,6 +238,40 @@ export class StudentsService {
 
   /* ---------- helpers ---------- */
 
+  /** The photo bytes, or null when the student has none. */
+  async getPhoto(id: number): Promise<{ data: Buffer; contentType: string; updatedAt: Date } | null> {
+    const photo = await this.prisma.studentPhoto.findUnique({ where: { studentId: id } });
+    return photo ? { data: Buffer.from(photo.data), contentType: photo.contentType, updatedAt: photo.updatedAt } : null;
+  }
+
+  /** Saves (or replaces) the photo. The type is read from the bytes, not trusted from the upload. */
+  async setPhoto(id: number, data: Buffer, actorId: number): Promise<void> {
+    if (data.length === 0) throw new BadRequestException('The photo file is empty.');
+    if (data.length > STUDENT_PHOTO_MAX_BYTES) throw new BadRequestException('The photo is too large. Use a passport-size picture under 1 MB.');
+    const contentType = sniffImage(data);
+    if (!contentType) throw new BadRequestException('The photo must be a JPEG, PNG or WebP picture.');
+    const exists = await this.prisma.student.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) throw new NotFoundException('Student not found');
+    const bytes = new Uint8Array(data);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.studentPhoto.upsert({
+        where: { studentId: id },
+        create: { studentId: id, contentType, data: bytes, size: bytes.length },
+        update: { contentType, data: bytes, size: bytes.length },
+      });
+      await tx.auditLog.create({ data: { userId: actorId, action: 'STUDENT_PHOTO_SET', entity: 'student', entityId: String(id), details: { size: data.length } } });
+    });
+  }
+
+  async removePhoto(id: number, actorId: number): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const gone = await tx.studentPhoto.deleteMany({ where: { studentId: id } });
+      if (gone.count > 0) {
+        await tx.auditLog.create({ data: { userId: actorId, action: 'STUDENT_PHOTO_REMOVED', entity: 'student', entityId: String(id), details: {} } });
+      }
+    });
+  }
+
   private async toDetail(row: Student, userId: number): Promise<StudentDetail> {
     const map = await this.access.getAccessMap(userId);
     const fields = toFields(row);
@@ -233,7 +280,16 @@ export class StudentsService {
       const blank = emptyStudent();
       for (const key of SENSITIVE_STUDENT_FIELDS) fields[key] = blank[key];
     }
-    return { ...fields, id: row.id, academicYear: row.academicYear, branchId: row.branchId, sensitiveHidden, updatedAt: row.updatedAt.toISOString() };
+    const photo = await this.prisma.studentPhoto.findUnique({ where: { studentId: row.id }, select: { updatedAt: true } });
+    return {
+      ...fields,
+      id: row.id,
+      academicYear: row.academicYear,
+      branchId: row.branchId,
+      photoUpdatedAt: photo ? photo.updatedAt.toISOString() : null,
+      sensitiveHidden,
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   /** Admission numbers are always unique; register numbers are unique when one is given. */

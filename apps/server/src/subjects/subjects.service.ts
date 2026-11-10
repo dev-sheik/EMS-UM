@@ -1,11 +1,17 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  DEFAULT_MARK_LABELS,
+  formatLtpc,
   SUBJECT_COMPONENTS,
+  type MarkLabels,
   type LevelConfig,
   type SchemeDefaults,
   type SubjectComponent,
   type SubjectCreateInput,
   type SubjectFields,
+  type SubjectMigrateInput,
+  type SubjectMigrateResult,
+  type SubjectMigrateRowResult,
   type SubjectRecord,
   type SubjectsList,
   type SubjectsScreen,
@@ -50,6 +56,8 @@ const toRecord = (row: SubjectRow): SubjectRecord => ({
   totalMin: row.totalMin,
   externalValuationMax: row.externalValuationMax,
   onlineExamMax: row.onlineExamMax,
+  valuationMode: row.valuationMode,
+  ignoreInSemester: row.ignoreInSemester,
   lectureHours: row.lectureHours,
   tutorialHours: row.tutorialHours,
   practicalHours: row.practicalHours,
@@ -64,11 +72,11 @@ const toRecord = (row: SubjectRow): SubjectRecord => ({
   updatedAt: row.updatedAt.toISOString(),
 });
 
-const staffRows = (f: SubjectFields) => f.handlingStaff.map((r) => ({ staffId: r.staffId as number, section: r.section }));
+export const staffRows = (f: SubjectFields) => f.handlingStaff.map((r) => ({ staffId: r.staffId as number, section: r.section }));
 
-const outcomeRows = (f: SubjectFields) => f.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel }));
+export const outcomeRows = (f: SubjectFields) => f.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel }));
 
-const fieldsData = (f: SubjectFields) => ({
+export const fieldsData = (f: SubjectFields) => ({
   semesterNo: f.semesterNo as number,
   partNo: f.partNo,
   serialNo: f.serialNo,
@@ -90,10 +98,13 @@ const fieldsData = (f: SubjectFields) => ({
   totalMin: f.totalMin,
   externalValuationMax: f.externalValuationMax,
   onlineExamMax: f.onlineExamMax,
+  valuationMode: f.valuationMode,
+  ignoreInSemester: f.ignoreInSemester,
   lectureHours: f.lectureHours,
   tutorialHours: f.tutorialHours,
   practicalHours: f.practicalHours,
   credits: f.credits,
+  ltpc: formatLtpc(f.lectureHours, f.tutorialHours, f.practicalHours, f.credits),
   examFee: f.examFee,
   arrearFee: f.arrearFee,
   reattempt: f.reattempt,
@@ -135,16 +146,16 @@ export class SubjectsService {
 
   async list(year?: number, branchId?: number): Promise<SubjectsList> {
     const academicYear = year ?? new Date().getFullYear();
-    if (branchId === undefined) return { academicYear, branchId: null, subjects: [], defaults: noDefaults() };
-    const [rows, defaults] = await Promise.all([
+    if (branchId === undefined) return { academicYear, branchId: null, subjects: [], defaults: noDefaults(), markLabels: DEFAULT_MARK_LABELS };
+    const [rows, scheme] = await Promise.all([
       this.prisma.subject.findMany({
         where: { academicYear, branchId },
         orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
         include: withStaff,
       }),
-      this.defaultsFor(branchId),
+      this.schemeFor(branchId),
     ]);
-    return { academicYear, branchId, subjects: rows.map(toRecord), defaults };
+    return { academicYear, branchId, subjects: rows.map(toRecord), ...scheme };
   }
 
   async create(input: SubjectCreateInput, actorId: number): Promise<SubjectRecord> {
@@ -200,6 +211,70 @@ export class SubjectsService {
       }),
     );
     return toRecord(row);
+  }
+
+  /**
+   * Carries subjects over to another academic year and/or branch, each under the code it was given. Marks, fees, classification
+   * and course outcomes come along; handling staff only when asked. Every row is checked first and nothing is saved if any
+   * row has a problem, so a migration is never half done.
+   */
+  async migrate(input: SubjectMigrateInput, actorId: number): Promise<SubjectMigrateResult> {
+    const target = await this.prisma.programme.findUnique({ where: { id: input.toBranchId }, select: { kind: true } });
+    if (target?.kind !== 'BRANCH') throw new BadRequestException('Choose the course to migrate to.');
+
+    const sources = await this.prisma.subject.findMany({ where: { id: { in: input.items.map((i) => i.subjectId) } }, include: withStaff });
+    const byId = new Map(sources.map((s) => [s.id, s]));
+    const taken = new Set(
+      (
+        await this.prisma.subject.findMany({
+          where: { academicYear: input.toYear, branchId: input.toBranchId, code: { in: input.items.map((i) => i.newCode) } },
+          select: { code: true },
+        })
+      ).map((s) => s.code),
+    );
+
+    const seen = new Set<string>();
+    const rows: SubjectMigrateRowResult[] = input.items.map((item) => {
+      const source = byId.get(item.subjectId);
+      let error: string | null = null;
+      if (!source) error = 'This subject no longer exists.';
+      else if (seen.has(item.newCode)) error = `The new code ${item.newCode} is used twice in this migration.`;
+      else if (taken.has(item.newCode)) error = `The code ${item.newCode} already exists in the course and year you are migrating to.`;
+      seen.add(item.newCode);
+      return { subjectId: item.subjectId, code: source?.code ?? '', newCode: item.newCode, error };
+    });
+    if (rows.some((r) => r.error !== null)) return { migrated: 0, rows };
+
+    await this.write(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          for (const item of input.items) {
+            const source = byId.get(item.subjectId)!;
+            await tx.subject.create({
+              data: {
+                academicYear: input.toYear,
+                branchId: input.toBranchId,
+                ...fieldsData(toRecord(source)),
+                code: item.newCode,
+                handlingStaff: { create: input.copyStaff ? source.handlingStaff.map((r) => ({ staffId: r.staffId, section: r.section })) : [] },
+                outcomes: { create: source.outcomes.map((o, i) => ({ coNo: i + 1, poMapping: o.poMapping, btLevel: o.btLevel })) },
+              },
+            });
+          }
+          await tx.auditLog.create({
+            data: {
+              userId: actorId,
+              action: 'SUBJECTS_MIGRATED',
+              entity: 'subject',
+              entityId: 'migrate',
+              details: { count: input.items.length, toYear: input.toYear, toBranchId: input.toBranchId, copyStaff: input.copyStaff },
+            },
+          });
+        },
+        { timeout: 60_000, maxWait: 10_000 },
+      ),
+    );
+    return { migrated: rows.length, rows };
   }
 
   /** Copies a subject within the same year and branch, with a new code. */
@@ -272,21 +347,32 @@ export class SubjectsService {
     }
   }
 
-  /** The valuation scheme of the branch's level, offered as starting marks for a new subject. */
-  private async defaultsFor(branchId: number): Promise<SchemeDefaults> {
+  /**
+   * The marks offered for a new subject and the names this institution uses for the marks columns.
+   * Both come from the nearest programme (the branch, then its category, then its level) that sets them.
+   */
+  private async schemeFor(branchId: number): Promise<{ defaults: SchemeDefaults; markLabels: MarkLabels }> {
+    const chain: Partial<LevelConfig['valuation']>[] = [];
     let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
-    while (node && node.kind !== 'LEVEL') {
+    while (node) {
+      if (node.valuation) chain.push(node.valuation as Partial<LevelConfig['valuation']>);
       node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
     }
-    const v = (node?.valuation ?? null) as Partial<LevelConfig['valuation']> | null;
-    if (!v) return noDefaults();
+    const v = chain.find((c) => Object.values(c).some((x) => x && (x.max != null || x.min != null)));
+    const caption = (key: keyof MarkLabels) =>
+      chain.map((c) => c[key]?.caption?.trim()).find((x) => x) || DEFAULT_MARK_LABELS[key];
+    const markLabels: MarkLabels = { internal: caption('internal'), external: caption('external'), total: caption('total') };
+    if (!v) return { defaults: noDefaults(), markLabels };
     return {
-      internalMax: v.internal?.max ?? null,
-      internalMin: v.internal?.min ?? null,
-      externalMax: v.external?.max ?? null,
-      externalMin: v.external?.min ?? null,
-      totalMax: v.total?.max ?? null,
-      totalMin: v.total?.min ?? null,
+      defaults: {
+        internalMax: v.internal?.max ?? null,
+        internalMin: v.internal?.min ?? null,
+        externalMax: v.external?.max ?? null,
+        externalMin: v.external?.min ?? null,
+        totalMax: v.total?.max ?? null,
+        totalMin: v.total?.min ?? null,
+      },
+      markLabels,
     };
   }
 }

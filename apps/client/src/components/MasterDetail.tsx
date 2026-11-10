@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActionRail, type RailAction } from './ActionRail';
 
 interface Props {
   /** Remembers the collapsed state per screen in the browser. */
@@ -16,6 +17,8 @@ interface Props {
   detailActions?: ReactNode;
   /** Moves the cursor to the first field of the detail form each time this value changes (ignored when null). Pass the "new record" selection. */
   focusFirstOn?: unknown;
+  /** Buttons for the slim panel on the left edge (Excel import / export and the like). Leave out for none. */
+  rail?: RailAction[];
   /** The detail form shown in the right panel. */
   children: ReactNode;
 }
@@ -58,6 +61,7 @@ export function MasterDetail({
   detailStatus,
   detailActions,
   focusFirstOn = null,
+  rail = [],
   children,
 }: Props) {
   const [collapsed, setCollapsed] = useState(() => readCollapsed(storageKey));
@@ -88,13 +92,13 @@ export function MasterDetail({
 
   return (
     <div
-      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none ${
-        collapsed ? 'lg:grid-cols-[46px_minmax(0,1fr)]' : 'lg:grid-cols-[340px_minmax(0,1fr)]'
+      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none lg:h-full lg:grid-rows-[minmax(0,1fr)] ${rail.length > 0 ? 'lg:pl-12' : ''} ${
+        collapsed ? 'lg:grid-cols-[46px_minmax(0,1fr)]' : 'lg:grid-cols-[380px_minmax(0,1fr)]'
       }`}
     >
       <aside
         aria-label={listTitle}
-        className="min-w-0 rounded border border-line bg-surface"
+        className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full"
       >
         <div className={`${head} ${collapsed ? 'lg:flex-col lg:px-1 lg:py-2' : ''} rounded-t`}>
           <button
@@ -115,18 +119,19 @@ export function MasterDetail({
             {listActions}
           </span>
         </div>
-        <div className={collapsed ? 'lg:hidden' : ''}>{list}</div>
+        <div className={`relative min-h-0 lg:overflow-y-auto ${collapsed ? 'lg:hidden' : ''}`}>{list}</div>
       </aside>
 
-      <section aria-label={detailTitle} className="min-w-0 rounded border border-line bg-surface">
+      <section aria-label={detailTitle} className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
         <div className={`${head} rounded-t`}>
           <span>{detailTitle}</span>
           <span className="flex-1" />
           {detailStatus && <StatusBadge>{detailStatus}</StatusBadge>}
           <span className="flex gap-2 normal-case tracking-normal">{detailActions}</span>
         </div>
-        <div ref={detailBody} className="pb-2">{children}</div>
+        <div ref={detailBody} className="relative min-h-0 pb-2 lg:overflow-y-auto">{children}</div>
       </section>
+      <ActionRail actions={rail} />
     </div>
   );
 }

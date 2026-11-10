@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  DEFAULT_MARK_LABELS,
   emptySubject,
   type LookupOption,
   type SubjectsScreen,
@@ -10,11 +11,15 @@ import {
   type SubjectsList,
   type SubjectUpdateInput,
 } from '@ems/shared';
+import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines } from '../../lib/errors';
 import { subjectsApi } from './api';
 import { SubjectForm } from './SubjectForm';
+import { SubjectImportDialog } from './SubjectImportDialog';
+import { SubjectMigrationDialog } from './SubjectMigrationDialog';
 import { SubjectList } from './SubjectList';
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
@@ -37,6 +42,8 @@ export default function SubjectsPage() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [migrating, setMigrating] = useState(false);
 
   // One call for the first view: filter choices and the subjects for the starting filter.
   const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
@@ -145,6 +152,30 @@ export default function SubjectsPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  // The slim panel on the left edge. Add a feature button by adding an entry here.
+  const [exporting, setExporting] = useState(false);
+  const runExport = async (allBranches: boolean) => {
+    if (year === undefined) return;
+    setExporting(true);
+    try {
+      const blob = await subjectsApi.exportFile(year, allBranches ? undefined : (branchId ?? undefined));
+      downloadBlob(blob, `subjects-${year}-${allBranches ? 'all-branches' : fileSlug(branch?.name ?? 'branch')}.xlsx`);
+    } catch (error) {
+      setErrors(errorLines(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const railActions: RailAction[] = [
+    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
+    // Reading subjects needs only Read access, so anyone who can open the screen can export.
+    ...(branchId !== null
+      ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
+      : []),
+    { key: 'export-all', label: 'Export all branches to Excel', icon: ExportAllIcon, disabled: exporting, onClick: () => void runExport(true) },
+  ];
+
   const context = year !== undefined && branch ? `${year} · ${branch.name}` : undefined;
 
   let emptyText = 'Choose a subject on the left.';
@@ -170,6 +201,7 @@ export default function SubjectsPage() {
           </button>
         )
       }
+      rail={railActions}
       list={
         <SubjectList
           years={years}
@@ -236,9 +268,19 @@ export default function SubjectsPage() {
           <SubjectForm key={initialKey} form={form} onChange={(next) => { setForm(next); setSaved(false); }} context={context}
             boards={boards} departments={departments} staff={staff}
             onAddBoard={addToList('boards', subjectsApi.addBoard)}
-            onAddDepartment={addToList('departments', subjectsApi.addDepartment)} />
+            onAddDepartment={addToList('departments', subjectsApi.addDepartment)}
+            markLabels={list?.markLabels ?? DEFAULT_MARK_LABELS} />
         </fieldset>
       )}
+      <SubjectImportDialog open={importing} onClose={() => setImporting(false)} />
+      <SubjectMigrationDialog
+        open={migrating}
+        onClose={() => setMigrating(false)}
+        years={years}
+        branches={branches}
+        defaultYear={year ?? new Date().getFullYear()}
+        defaultBranchId={branchId}
+      />
     </MasterDetail>
   );
 }

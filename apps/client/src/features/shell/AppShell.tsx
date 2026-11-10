@@ -4,10 +4,10 @@ import { TopBar } from './TopBar';
 
 export function AppShell() {
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-fg">
+    <div className="flex h-screen flex-col bg-bg text-fg">
       <TopBar />
       <MenuBar />
-      <main className="flex-1 p-3">
+      <main className="relative min-h-0 flex-1 overflow-y-auto p-3">
         <Outlet />
       </main>
     </div>

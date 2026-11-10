@@ -166,7 +166,7 @@ const baseSchema = z.object({
   code: z.string().trim().min(1, { error: 'Enter a code' }).max(20, { error: 'The code can be up to 20 characters' }),
   name: z.string().trim().min(1, { error: 'Enter the full name' }).max(200, { error: 'The name can be up to 200 characters' }),
   shortName: z.string().trim().max(40, { error: 'The short name can be up to 40 characters' }),
-  /** Only levels have a configuration; send null for categories and branches. */
+  /** Every level, category and branch has its own configuration (fees differ by category and branch). */
   config: levelConfigSchema.nullable(),
 });
 
@@ -191,8 +191,7 @@ export interface ProgrammeDetail extends ProgrammeNode {
   /** Ancestors from the top, not including this node. */
   path: { id: number; name: string }[];
   childCount: number;
-  /** Present for levels only. */
-  config: LevelConfig | null;
+  config: LevelConfig;
   updatedAt: string;
 }
 
