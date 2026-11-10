@@ -15,3 +15,4 @@ export * from './movements.js';
 export * from './results.js';
 export * from './subject-import.js';
 export * from './student-import.js';
+export * from './subject-migration.js';

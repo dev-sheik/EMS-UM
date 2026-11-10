@@ -2,6 +2,8 @@ import type {
   LookupOption,
   SubjectCreateInput,
   SubjectImportResult,
+  SubjectMigrateInput,
+  SubjectMigrateResult,
   SubjectRecord,
   SubjectsList,
   SubjectsScreen,
@@ -26,6 +28,8 @@ export const subjectsApi = {
     body.append('file', file);
     return (await api.post<SubjectImportResult>('/subjects/import', body, { params: { dryRun, skipInvalid } })).data;
   },
+  /** Carries chosen subjects over to another year / course under new codes. Nothing is saved if any row has a problem. */
+  migrate: async (body: SubjectMigrateInput) => (await api.post<SubjectMigrateResult>('/subjects/migrate', body)).data,
   /** Subjects of a year as an Excel workbook: one branch, or (no branchId) every branch. */
   exportFile: async (year: number, branchId?: number) =>
     (await api.get<Blob>('/subjects/export', { params: { year, branchId }, responseType: 'blob' })).data,

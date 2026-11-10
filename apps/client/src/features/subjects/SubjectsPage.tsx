@@ -11,7 +11,7 @@ import {
   type SubjectsList,
   type SubjectUpdateInput,
 } from '@ems/shared';
-import { ExportAllIcon, ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
+import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { downloadBlob, fileSlug } from '../../lib/download';
@@ -19,6 +19,7 @@ import { errorLines } from '../../lib/errors';
 import { subjectsApi } from './api';
 import { SubjectForm } from './SubjectForm';
 import { SubjectImportDialog } from './SubjectImportDialog';
+import { SubjectMigrationDialog } from './SubjectMigrationDialog';
 import { SubjectList } from './SubjectList';
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
@@ -42,6 +43,7 @@ export default function SubjectsPage() {
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [migrating, setMigrating] = useState(false);
 
   // One call for the first view: filter choices and the subjects for the starting filter.
   const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
@@ -166,6 +168,7 @@ export default function SubjectsPage() {
   };
   const railActions: RailAction[] = [
     ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
     // Reading subjects needs only Read access, so anyone who can open the screen can export.
     ...(branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
@@ -270,6 +273,14 @@ export default function SubjectsPage() {
         </fieldset>
       )}
       <SubjectImportDialog open={importing} onClose={() => setImporting(false)} />
+      <SubjectMigrationDialog
+        open={migrating}
+        onClose={() => setMigrating(false)}
+        years={years}
+        branches={branches}
+        defaultYear={year ?? new Date().getFullYear()}
+        defaultBranchId={branchId}
+      />
     </MasterDetail>
   );
 }

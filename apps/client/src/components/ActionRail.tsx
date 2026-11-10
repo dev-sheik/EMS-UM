@@ -33,6 +33,16 @@ export const ExportIcon = (
   </svg>
 );
 
+/** Two arrows passing over: move records to another year or course (migration). */
+export const MigrateIcon = (
+  <svg {...svg}>
+    <path d="M4 8h13" />
+    <path d="m13 4 4 4-4 4" />
+    <path d="M20 16H7" />
+    <path d="m11 12-4 4 4 4" />
+  </svg>
+);
+
 /** Sheets stacked: export everything, not only what is on screen. */
 export const ExportAllIcon = (
   <svg {...svg}>

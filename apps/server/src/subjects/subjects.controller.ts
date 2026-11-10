@@ -3,11 +3,14 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import {
   lookupCreateSchema,
   subjectCreateSchema,
+  subjectMigrateSchema,
   type LookupCreateInput,
   type LookupOption,
   subjectUpdateSchema,
   type SubjectCreateInput,
   type SubjectImportResult,
+  type SubjectMigrateInput,
+  type SubjectMigrateResult,
   type SubjectRecord,
   type SubjectsList,
   type SubjectsScreen,
@@ -108,6 +111,14 @@ export class SubjectsController {
     @CurrentUser() actor: AuthUser,
   ): Promise<SubjectRecord> {
     return this.subjects.update(id, body, actor.id);
+  }
+
+  /** Carries chosen subjects over to another year / course under new codes. All or nothing. */
+  @Post('migrate')
+  @HttpCode(200)
+  @RequireAccess('subjects', 'FULL')
+  migrate(@Body(new ZodPipe(subjectMigrateSchema)) body: SubjectMigrateInput, @CurrentUser() actor: AuthUser): Promise<SubjectMigrateResult> {
+    return this.subjects.migrate(body, actor.id);
   }
 
   @Post(':id/clone')
