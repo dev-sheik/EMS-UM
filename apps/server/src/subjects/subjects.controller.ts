@@ -18,6 +18,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LookupsService } from '../lookups/lookups.service.js';
+import { SubjectExportService } from './subject-export.service.js';
 import { SubjectImportService } from './subject-import.service.js';
 import { SubjectsService } from './subjects.service.js';
 
@@ -33,6 +34,7 @@ export class SubjectsController {
     private readonly subjects: SubjectsService,
     private readonly lookups: LookupsService,
     private readonly importer: SubjectImportService,
+    private readonly exporter: SubjectExportService,
   ) {}
 
   @Get('screen')
@@ -45,6 +47,15 @@ export class SubjectsController {
   @RequireAccess('subjects', 'READ')
   list(@Query('year') year?: string, @Query('branchId') branchId?: string): Promise<SubjectsList> {
     return this.subjects.list(positiveInt(year), positiveInt(branchId));
+  }
+
+  /** Subjects of a year as an Excel workbook, for one branch or (without branchId) every branch. Same columns as the import. */
+  @Get('export')
+  @RequireAccess('subjects', 'READ')
+  @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  @Header('Content-Disposition', 'attachment; filename="subjects.xlsx"')
+  async exportSubjects(@Query('year') year?: string, @Query('branchId') branchId?: string): Promise<StreamableFile> {
+    return new StreamableFile(await this.exporter.build(positiveInt(year), positiveInt(branchId)));
   }
 
   /** A blank workbook with the column names and a sheet explaining each one. */

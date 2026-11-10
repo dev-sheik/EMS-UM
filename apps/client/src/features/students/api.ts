@@ -18,6 +18,9 @@ export const studentsApi = {
     body.append('file', file);
     return (await api.post<StudentImportResult>('/students/import', body, { params: { dryRun, skipInvalid } })).data;
   },
+  /** Students of a year as an Excel workbook: one branch, or (no branchId) every branch. */
+  exportFile: async (year: number, branchId?: number) =>
+    (await api.get<Blob>('/students/export', { params: { year, branchId }, responseType: 'blob' })).data,
   importTemplate: async () => (await api.get<Blob>('/students/import/template', { responseType: 'blob' })).data,
   /** The photo as a picture; rejects (404) when the student has none. */
   photo: async (id: number) => (await api.get<Blob>(`/students/${id}/photo`, { responseType: 'blob' })).data,

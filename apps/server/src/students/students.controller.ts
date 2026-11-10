@@ -20,6 +20,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LookupsService } from '../lookups/lookups.service.js';
+import { StudentExportService } from './student-export.service.js';
 import { StudentImportService } from './student-import.service.js';
 import { StudentsService } from './students.service.js';
 
@@ -35,6 +36,7 @@ export class StudentsController {
     private readonly students: StudentsService,
     private readonly lookups: LookupsService,
     private readonly importer: StudentImportService,
+    private readonly exporter: StudentExportService,
   ) {}
 
   @Get('screen')
@@ -53,6 +55,18 @@ export class StudentsController {
   @RequireAccess('students', 'FULL')
   addPartOne(@Body(new ZodPipe(lookupCreateSchema)) body: LookupCreateInput, @CurrentUser() actor: AuthUser): Promise<LookupOption> {
     return this.lookups.addPartOne(body.name, actor.id);
+  }
+
+  /**
+   * Students of a year as an Excel workbook, for one branch or (without branchId) every branch. Same columns as the import.
+   * It includes parent contact and identification numbers, so it needs Full access. Declared before ':id'.
+   */
+  @Get('export')
+  @RequireAccess('students', 'FULL')
+  @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  @Header('Content-Disposition', 'attachment; filename="students.xlsx"')
+  async exportStudents(@Query('year') year?: string, @Query('branchId') branchId?: string): Promise<StreamableFile> {
+    return new StreamableFile(await this.exporter.build(positiveInt(year), positiveInt(branchId)));
   }
 
   /** A blank workbook with the column names and a sheet explaining each one. Declared before ':id' so it is not read as an id. */

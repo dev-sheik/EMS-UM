@@ -26,6 +26,9 @@ export const subjectsApi = {
     body.append('file', file);
     return (await api.post<SubjectImportResult>('/subjects/import', body, { params: { dryRun, skipInvalid } })).data;
   },
+  /** Subjects of a year as an Excel workbook: one branch, or (no branchId) every branch. */
+  exportFile: async (year: number, branchId?: number) =>
+    (await api.get<Blob>('/subjects/export', { params: { year, branchId }, responseType: 'blob' })).data,
   importTemplate: async () => (await api.get<Blob>('/subjects/import/template', { responseType: 'blob' })).data,
   remove: async (id: number) => {
     await api.delete(`/subjects/${id}`);
