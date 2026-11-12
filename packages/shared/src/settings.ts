@@ -243,10 +243,10 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           flag('switch.student.login', 'Student login'),
           flag('switch.student.revaluation', 'Revaluation and retotal apply link'),
           flag('switch.student.quickResult', 'Quick result link'),
-          flag('switch.student.hallTicketCurrent', 'Hall ticket for current students'),
+          flag('switch.student.hallTicketCurrent', 'Hall ticket link for current students'),
           flag('switch.student.hallTicketOutgone', 'Hall ticket for outgone students'),
-          flag('switch.student.applicationCurrent', 'Exam application for current students'),
-          flag('switch.student.applicationOutgone', 'Exam application for outgone students'),
+          flag('switch.student.applicationCurrent', 'Exam application link for current students'),
+          flag('switch.student.applicationOutgone', 'Exam application link for outgone students'),
         ],
       },
       {
