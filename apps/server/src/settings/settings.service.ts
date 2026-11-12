@@ -81,9 +81,17 @@ export class SettingsService {
     }
 
     const current = await this.loadAll();
+    const imageKeys = new Set(groupFields(group).filter((f) => f.type === 'image').map((f) => f.key));
+    // Pictures are large, so the audit log records only that one was set, replaced or removed.
+    const forLog = (key: string, v: SettingValue): SettingValue =>
+      imageKeys.has(key) ? (v ? '[picture]' : '') : v;
     const changes: Record<string, { before: SettingValue; after: SettingValue }> = {};
+    const logged: Record<string, { before: SettingValue; after: SettingValue }> = {};
     for (const [key, after] of Object.entries(values)) {
-      if (current[key] !== after) changes[key] = { before: current[key] ?? null, after };
+      if (current[key] !== after) {
+        changes[key] = { before: current[key] ?? null, after };
+        logged[key] = { before: forLog(key, current[key] ?? null), after: forLog(key, after) };
+      }
     }
 
     if (Object.keys(changes).length > 0) {
@@ -101,7 +109,7 @@ export class SettingsService {
             action: 'SETTINGS_UPDATED',
             entity: 'settings',
             entityId: `${scope}/${groupId}`,
-            details: changes as unknown as Prisma.InputJsonValue,
+            details: logged as unknown as Prisma.InputJsonValue,
           },
         }),
       ]);

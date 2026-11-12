@@ -1,5 +1,7 @@
+import { useRef, useState } from 'react';
 import type { SettingDef, SettingGroup, SettingValue } from '@ems/shared';
 import { SectionBar } from '../../components/MasterDetail';
+import { toPngDataUrl } from '../../lib/image';
 
 interface Props {
   group: SettingGroup;
@@ -9,8 +11,61 @@ interface Props {
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 
+const buttonCls = 'rounded border border-line bg-surface px-3 py-1 text-xs font-medium text-fg hover:bg-surface-2';
+
+/** Shows the current picture with buttons to choose a new one or remove it. */
+function ImageControl({ def, value, onChange }: { def: SettingDef; value: SettingValue; onChange: (v: SettingValue) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+  const src = typeof value === 'string' && value ? value : '';
+  return (
+    <div>
+      <div className="flex items-center gap-3">
+        <div className="flex h-16 w-32 items-center justify-center overflow-hidden rounded border border-line bg-surface-2">
+          {src ? (
+            <img src={src} alt={def.label} className="max-h-full max-w-full object-contain" />
+          ) : (
+            <span className="text-xs text-muted">No picture</span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className={buttonCls} onClick={() => input.current?.click()}>
+            {src ? 'Change' : 'Upload'}
+          </button>
+          {src && (
+            <button type="button" className={buttonCls} onClick={() => { setError(''); onChange(''); }}>
+              Remove
+            </button>
+          )}
+        </div>
+        <input
+          ref={input}
+          id={def.key}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="hidden"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (!file) return;
+            try {
+              onChange(await toPngDataUrl(file));
+              setError('');
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'That picture could not be used.');
+            }
+          }}
+        />
+      </div>
+      {error && <p role="alert" className="mt-0.5 text-xs text-bad">{error}</p>}
+    </div>
+  );
+}
+
 function Control({ def, value, onChange }: { def: SettingDef; value: SettingValue; onChange: (v: SettingValue) => void }) {
   switch (def.type) {
+    case 'image':
+      return <ImageControl def={def} value={value} onChange={onChange} />;
     case 'boolean':
       return (
         <div className="inline-flex items-center gap-2.5">

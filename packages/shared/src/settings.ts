@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
 export type SettingValue = string | number | boolean | null;
-export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date';
+export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date' | 'image';
+
+/** Pictures (logos, signatures) are kept as small data URLs; this is the longest one accepted. */
+export const MAX_IMAGE_DATA_URL_LENGTH = 400_000;
+export const IMAGE_DATA_URL_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export interface SettingDef {
   key: string;
@@ -52,6 +56,10 @@ const pick = (key: string, label: string, options: SettingDef['options'], def: s
   key, label, type: 'select', default: def, options,
 });
 const day = (key: string, label: string): SettingDef => ({ key, label, type: 'date', default: '' });
+/** A picture; empty until one is uploaded. */
+const picture = (key: string, label: string, help?: string): SettingDef => ({
+  key, label, type: 'image', default: '', help,
+});
 
 const SEMESTERS = [
   { value: 'ODD', label: 'Odd' },
@@ -111,6 +119,26 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           num('institution.admissionStartMonth', 'Admission starting month (1 to 12)', 1, 12, null),
           text('institution.principalName', 'Name of the Principal'),
           text('institution.coeName', 'Name of the Controller of Examinations'),
+        ],
+      },
+      {
+        title: 'Institution logos',
+        fields: [
+          picture('institution.logoLeft', 'Institution logo (left side)'),
+          num('institution.logoLeftWidth', 'Left logo width (px)', 1, 1000, 80),
+          num('institution.logoLeftHeight', 'Left logo height (px)', 1, 1000, 80),
+          picture('institution.logoRight', 'Institution logo (right side)'),
+          num('institution.logoRightWidth', 'Right logo width (px)', 1, 1000, 80),
+          num('institution.logoRightHeight', 'Right logo height (px)', 1, 1000, 80),
+        ],
+      },
+      {
+        title: 'Signatures',
+        fields: [
+          picture('institution.principalSignature', "Principal's signature"),
+          flag('institution.principalSignatureOnMarkStatement', "Use the Principal's signature in mark statement printing"),
+          picture('institution.coeSignature', "Controller of Examinations' signature"),
+          flag('institution.coeSignatureOnMarkStatement', "Use the Controller's signature in mark statement printing", true),
         ],
       },
     ],
@@ -345,6 +373,15 @@ export function groupSchema(group: SettingGroup) {
         break;
       case 'select':
         schema = z.enum((def.options ?? []).map((o) => o.value) as [string, ...string[]]);
+        break;
+      case 'image':
+        schema = z.union([
+          z.literal(''),
+          z
+            .string()
+            .max(MAX_IMAGE_DATA_URL_LENGTH, 'That picture is too large')
+            .regex(IMAGE_DATA_URL_PATTERN, 'Use a PNG, JPEG or WebP picture'),
+        ]);
         break;
       case 'date':
         schema = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid date')]);
