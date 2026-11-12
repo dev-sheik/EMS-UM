@@ -62,8 +62,32 @@ function ImageControl({ def, value, onChange }: { def: SettingDef; value: Settin
   );
 }
 
+/** A password box with a show/hide button. A saved password appears as dots and is replaced when you type. */
+function PasswordControl({ def, value, onChange }: { def: SettingDef; value: SettingValue; onChange: (v: SettingValue) => void }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        id={def.key}
+        type={shown ? 'text' : 'password'}
+        autoComplete="new-password"
+        className={inputCls}
+        maxLength={def.maxLength ?? 100}
+        value={String(value ?? '')}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <button type="button" className={buttonCls} aria-pressed={shown} onClick={() => setShown(!shown)}>
+        {shown ? 'Hide' : 'Show'}
+      </button>
+    </div>
+  );
+}
+
 function Control({ def, value, onChange }: { def: SettingDef; value: SettingValue; onChange: (v: SettingValue) => void }) {
   switch (def.type) {
+    case 'password':
+      return <PasswordControl def={def} value={value} onChange={onChange} />;
     case 'image':
       return <ImageControl def={def} value={value} onChange={onChange} />;
     case 'boolean':
@@ -117,7 +141,9 @@ function Control({ def, value, onChange }: { def: SettingDef; value: SettingValu
     default:
       return (
         <input id={def.key} type="text" className={inputCls} maxLength={def.maxLength ?? 200} value={String(value ?? '')}
-          onChange={(e) => onChange(e.target.value)} />
+          inputMode={def.numeric ? 'numeric' : undefined}
+          // Digit-only fields drop anything else as it is typed or pasted.
+          onChange={(e) => onChange(def.numeric ? e.target.value.replace(/\D/g, '') : e.target.value)} />
       );
   }
 }

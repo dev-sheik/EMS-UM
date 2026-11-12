@@ -1,7 +1,10 @@
 import { z } from 'zod';
 
 export type SettingValue = string | number | boolean | null;
-export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date' | 'image';
+export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date' | 'image' | 'password';
+
+/** Stands in for a saved password: the real value is never sent to the browser. */
+export const SECRET_MASK = '••••••••';
 
 /** Pictures (logos, signatures) are kept as small data URLs; this is the longest one accepted. */
 export const MAX_IMAGE_DATA_URL_LENGTH = 400_000;
@@ -16,6 +19,11 @@ export interface SettingDef {
   min?: number;
   max?: number;
   maxLength?: number;
+  /** Text must match this expression (an empty value is always allowed). */
+  pattern?: string;
+  patternMessage?: string;
+  /** Show a numeric keypad on phones. */
+  numeric?: boolean;
   /** A number or amount that may be left empty. */
   optional?: boolean;
   help?: string;
@@ -56,6 +64,9 @@ const pick = (key: string, label: string, options: SettingDef['options'], def: s
   key, label, type: 'select', default: def, options,
 });
 const day = (key: string, label: string): SettingDef => ({ key, label, type: 'date', default: '' });
+const secret = (key: string, label: string, help?: string): SettingDef => ({
+  key, label, type: 'password', default: '', maxLength: 100, help,
+});
 /** A picture; empty until one is uploaded. */
 const picture = (key: string, label: string, help?: string): SettingDef => ({
   key, label, type: 'image', default: '', help,
@@ -64,6 +75,13 @@ const picture = (key: string, label: string, help?: string): SettingDef => ({
 const SEMESTERS = [
   { value: 'ODD', label: 'Odd' },
   { value: 'EVEN', label: 'Even' },
+] as const;
+const DAY_ORDERS = [
+  { value: '1', label: 'I' },
+  { value: '2', label: 'II' },
+  { value: '3', label: 'III' },
+  { value: '4', label: 'IV' },
+  { value: '5', label: 'V' },
 ] as const;
 const ORDER = [
   { value: 'DESC', label: 'Descending' },
@@ -89,13 +107,18 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           text('institution.address', 'Address', { maxLength: 300 }),
           text('institution.location', 'Location'),
           text('institution.state', 'State'),
-          text('institution.pincode', 'Pincode', { maxLength: 12 }),
-          text('institution.phone', 'Phone numbers'),
+          text('institution.pincode', 'Pincode', {
+            maxLength: 6, pattern: '^\\d{6}$', patternMessage: 'Enter exactly 6 digits', numeric: true,
+          }),
+          text('institution.phone', 'Phone number'),
+          text('institution.phoneAlternate', 'Alternate phone number'),
           text('institution.fax', 'Fax number'),
           text('institution.website', 'Website'),
           text('institution.email', 'Email address'),
+          secret('institution.emailPassword', 'Email password', 'Used to send mail from the address above. Saved passwords are never shown.'),
           num('institution.yearEstablished', 'Year of establishment', 1800, 2100, null),
-          text('institution.registration', 'Registration number and date'),
+          text('institution.registration', 'Registration number'),
+          day('institution.registrationDate', 'Registration date'),
         ],
       },
       {
@@ -155,6 +178,8 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           pick('attendance.semester', 'Semester', SEMESTERS, 'ODD'),
           day('attendance.from', 'From'),
           day('attendance.to', 'To'),
+          day('attendance.date', 'Attendance date'),
+          pick('attendance.dayOrder', 'Day order', DAY_ORDERS, '1'),
           num('attendance.workingDaysPerWeek', 'Working days per week', 1, 7, null),
           num('attendance.hoursPerDay', 'Hours per day', 1, 12, null),
           num('attendance.permitDays', 'Days allowed for entering attendance', 0, 60, null),
@@ -347,7 +372,15 @@ export function groupSchema(group: SettingGroup) {
     let schema: z.ZodType;
     switch (def.type) {
       case 'text':
-        schema = z.string().trim().max(def.maxLength ?? 200);
+        schema = def.pattern
+          ? z.union([
+              z.literal(''),
+              z.string().trim().max(def.maxLength ?? 200).regex(new RegExp(def.pattern), def.patternMessage ?? 'Check the format'),
+            ])
+          : z.string().trim().max(def.maxLength ?? 200);
+        break;
+      case 'password':
+        schema = z.string().max(def.maxLength ?? 100);
         break;
       case 'number': {
         const min = def.min ?? 0;

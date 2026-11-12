@@ -4,6 +4,8 @@ import {
   groupFields,
   groupSchema,
   scopeDefaults,
+  SECRET_MASK,
+  SETTING_GROUPS,
   type CycleCreateInput,
   type CycleRow,
   type RateRow,
@@ -15,7 +17,13 @@ import {
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-const asNumber = (value: { toString(): string } | null): number | null =>
+const SECRET_KEYS = new Set(
+  (['institution', 'exam'] as const).flatMap((scope) =>
+    SETTING_GROUPS[scope].flatMap((g) => groupFields(g).filter((f) => f.type === 'password').map((f) => f.key)),
+  ),
+);
+
+const asNumber =(value: { toString(): string } | null): number | null =>
   value === null ? null : Number(value.toString());
 
 @Injectable()
@@ -40,10 +48,17 @@ export class SettingsService {
     return (await this.loadAll())[key];
   }
 
+  /** Replaces every saved password with a mask so it never reaches the browser. */
+  private masked(values: Record<string, SettingValue>): Record<string, SettingValue> {
+    const out = { ...values };
+    for (const key of SECRET_KEYS) if (out[key]) out[key] = SECRET_MASK;
+    return out;
+  }
+
   /** First view of a settings screen: every group's values, plus the rates or cycles table. */
   async screen(scope: SettingsScope): Promise<SettingsScreenResponse> {
     const all = await this.loadAll();
-    const values = Object.fromEntries(Object.keys(scopeDefaults(scope)).map((key) => [key, all[key] ?? null]));
+    const values = this.masked(Object.fromEntries(Object.keys(scopeDefaults(scope)).map((key) => [key, all[key] ?? null])));
     return scope === 'institution'
       ? { values, rates: await this.rates() }
       : { values, cycles: await this.cycles() };
@@ -71,6 +86,7 @@ export class SettingsService {
       });
     }
     const values = parsed.data.values as Record<string, SettingValue>;
+    const current = await this.loadAll();
 
     if (groupId === 'attendance' && values['attendance.from'] && values['attendance.to'] &&
         (values['attendance.to'] as string) < (values['attendance.from'] as string)) {
@@ -80,11 +96,12 @@ export class SettingsService {
       });
     }
 
-    const current = await this.loadAll();
+    // A password sent back as the mask means "unchanged".
+    for (const key of SECRET_KEYS) if (values[key] === SECRET_MASK) values[key] = current[key] ?? '';
     const imageKeys = new Set(groupFields(group).filter((f) => f.type === 'image').map((f) => f.key));
-    // Pictures are large, so the audit log records only that one was set, replaced or removed.
+    // Pictures are large and passwords are secret, so the audit log records only that they were set or removed.
     const forLog = (key: string, v: SettingValue): SettingValue =>
-      imageKeys.has(key) ? (v ? '[picture]' : '') : v;
+      imageKeys.has(key) ? (v ? '[picture]' : '') : SECRET_KEYS.has(key) ? (v ? '[secret]' : '') : v;
     const changes: Record<string, { before: SettingValue; after: SettingValue }> = {};
     const logged: Record<string, { before: SettingValue; after: SettingValue }> = {};
     for (const [key, after] of Object.entries(values)) {
@@ -115,7 +132,7 @@ export class SettingsService {
       ]);
       this.cache = null;
     }
-    return Object.fromEntries(Object.keys(values).map((key) => [key, values[key] ?? null]));
+    return this.masked(Object.fromEntries(Object.keys(values).map((key) => [key, values[key] ?? null])));
   }
 
   /* ---------- remuneration rates ---------- */
