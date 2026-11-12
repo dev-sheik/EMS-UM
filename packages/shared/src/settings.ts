@@ -34,7 +34,7 @@ export interface SettingSection {
   fields: readonly SettingDef[];
 }
 
-export type GroupKind = 'form' | 'rates' | 'cycles';
+export type GroupKind = 'form' | 'rates' | 'currentExam';
 
 export interface SettingGroup {
   id: string;
@@ -261,10 +261,10 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
 
 export const EXAM_GROUPS: readonly SettingGroup[] = [
   {
-    id: 'cycles',
-    name: 'Exam cycles',
-    sub: 'Year, semester and term; choose the current one',
-    kind: 'cycles',
+    id: 'currentExam',
+    name: 'Current exam',
+    sub: 'Exam name, year, semester and term',
+    kind: 'currentExam',
     sections: [],
   },
   {
@@ -425,7 +425,7 @@ export function groupSchema(group: SettingGroup) {
   return z.object({ values: z.object(shape).strict() });
 }
 
-/* ---------- remuneration rates and exam cycles ---------- */
+/* ---------- remuneration rates and the current exam ---------- */
 
 export type RateUnit = 'DAY' | 'PER_SCRIPT' | 'PER_BATCH' | 'PER_SCHEME' | 'PER_PAPER' | 'FIXED';
 
@@ -436,8 +436,8 @@ export interface RateRow {
   claimHalfDay: number | null;
   claimFullDay: number | null;
   claimPerUnit: number | null;
-  daLocal: number | null;
-  daOutstation: number | null;
+  daHalfDay: number | null;
+  daFullDay: number | null;
 }
 
 const money = z.number().min(0).max(100_000_000).nullable();
@@ -450,24 +450,17 @@ export const ratesSaveSchema = z.object({
         claimHalfDay: money,
         claimFullDay: money,
         claimPerUnit: money,
-        daLocal: money,
-        daOutstation: money,
+        daHalfDay: money,
+        daFullDay: money,
       }),
     )
     .max(100),
 });
 export type RatesSaveInput = z.infer<typeof ratesSaveSchema>;
 
-export interface CycleRow {
-  id: number;
-  year: number;
-  semester: 'ODD' | 'EVEN';
-  term: 'END_SEMESTER' | 'SUPPLEMENTARY';
-  name: string;
-  isCurrent: boolean;
-}
-
-export const cycleCreateSchema = z.object({
+/** The exam the college is working on now. Saving it creates or reuses the matching exam cycle and makes it current. */
+export const currentExamSchema = z.object({
+  name: z.string().trim().min(1, 'Enter the exam name').max(60),
   year: z
     .number({ error: 'Enter the year' })
     .int({ error: 'Use a whole number for the year' })
@@ -475,14 +468,13 @@ export const cycleCreateSchema = z.object({
     .max(2100, { error: 'The year must be 2100 or earlier' }),
   semester: z.enum(['ODD', 'EVEN']),
   term: z.enum(['END_SEMESTER', 'SUPPLEMENTARY']),
-  name: z.string().trim().min(1, 'Enter a name for the cycle').max(60),
-  makeCurrent: z.boolean(),
 });
-export type CycleCreateInput = z.infer<typeof cycleCreateSchema>;
+export type CurrentExam = z.infer<typeof currentExamSchema>;
 
 /** One response carries everything a settings screen needs for its first view. */
 export interface SettingsScreenResponse {
   values: Record<string, SettingValue>;
   rates?: RateRow[];
-  cycles?: CycleRow[];
+  /** Exam settings only: the current exam, or null when none has been set yet. */
+  currentExam?: CurrentExam | null;
 }

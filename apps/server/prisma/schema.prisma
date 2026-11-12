@@ -186,8 +186,8 @@ model RemunerationRate {
   claimHalfDay Decimal? @db.Decimal(12, 2)
   claimFullDay Decimal? @db.Decimal(12, 2)
   claimPerUnit Decimal? @db.Decimal(12, 2)
-  daLocal      Decimal? @db.Decimal(12, 2)
-  daOutstation Decimal? @db.Decimal(12, 2)
+  daHalfDay    Decimal? @db.Decimal(12, 2)
+  daFullDay    Decimal? @db.Decimal(12, 2)
   sortOrder    Int
 
   @@map("remuneration_rates")

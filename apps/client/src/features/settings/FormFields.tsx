@@ -122,18 +122,30 @@ function Control({ def, value, onChange }: { def: SettingDef; value: SettingValu
         </select>
       );
     case 'number':
-    case 'amount':
+    case 'amount': {
+      const whole = def.type === 'number';
       return (
         <input
           id={def.key}
           type="number"
-          inputMode="decimal"
-          step={def.type === 'amount' ? '0.01' : '1'}
+          inputMode={whole ? 'numeric' : 'decimal'}
+          step={whole ? '1' : '0.01'}
+          min={whole ? def.min : 0}
+          max={whole ? def.max : undefined}
           className={inputCls}
           value={value === null || value === undefined ? '' : String(value)}
-          onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
+          onChange={(e) => {
+            if (e.target.value === '') return onChange(null);
+            const n = Number(e.target.value);
+            if (Number.isNaN(n)) return;
+            // Typing a value above the maximum, a negative, or a fraction in a whole-number field is ignored.
+            if (whole && (n !== Math.trunc(n) || (def.max !== undefined && n > def.max))) return;
+            if (n < 0 && (!whole || (def.min ?? 0) >= 0)) return;
+            onChange(n);
+          }}
         />
       );
+    }
     case 'date':
       return (
         <input id={def.key} type="date" className={inputCls} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
