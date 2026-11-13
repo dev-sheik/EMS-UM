@@ -182,6 +182,7 @@ model ExamCycle {
   dummyNumbers         DummyNumber[]
   attendance           ExamAttendance[]
   testAttendance       InternalTestAttendance[]
+  internalMarks        InternalMark[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -364,6 +365,7 @@ model Subject {
   practicalSchedules   PracticalSchedule[]
   dutyAllotments       DutyAllotment[]
   testAttendance       InternalTestAttendance[]
+  internalMarks        InternalMark[]
   internalTimetable    ExamInternalTimetableEntry[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
@@ -621,6 +623,7 @@ model Student {
   dummyNumbers     DummyNumber[]
   examAttendance   ExamAttendance[]
   testAttendance   InternalTestAttendance[]
+  internalMarks    InternalMark[]
   subjectChanges   StudentSubjectChange[]
   admissionNo      String                   @unique
   admissionDate    DateTime?                @db.Date
@@ -1122,4 +1125,31 @@ model InternalTestAttendance {
 
   @@unique([cycleId, testId, subjectId, studentId])
   @@map("internal_test_attendance")
+}
+
+enum InternalMarkStatus {
+  MARK
+  /// AB: absent in the internal assessment.
+  ABSENT
+  /// AS: shortage of attendance.
+  SHORTAGE
+}
+
+/// A student's internal mark for one subject in an exam cycle.
+model InternalMark {
+  id          Int                @id @default(autoincrement())
+  cycleId     Int
+  cycle       ExamCycle          @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  studentId   Int
+  student     Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  subjectId   Int
+  subject     Subject            @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  status      InternalMarkStatus @default(MARK)
+  /// Empty unless the status is MARK.
+  mark        Decimal?           @db.Decimal(6, 2)
+  updatedAt   DateTime           @updatedAt
+  updatedById Int?
+
+  @@unique([cycleId, studentId, subjectId])
+  @@map("internal_marks")
 }
