@@ -23,6 +23,7 @@ const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = 
   'examiner-appointments': lazy(() => import('../examiner-appointments/ExaminerAppointmentsPage')),
   'internal-test-timetable': lazy(() => import('../internal-test-timetable/InternalTestTimetablePage')),
   'practical-schedules': lazy(() => import('../practical-schedules/PracticalSchedulesPage')),
+  'duty-allotments': lazy(() => import('../duty-allotments/DutyAllotmentsPage')),
   'nominal-roll': lazy(() => import('../nominal-roll/NominalRollPage')),
   students: lazy(() => import('../students/StudentsPage')),
   staff: lazy(() => import('../staff/StaffPage')),
