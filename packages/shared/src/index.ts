@@ -29,3 +29,4 @@ export * from './dummy-numbering.js';
 export * from './exam-attendance.js';
 export * from './test-attendance.js';
 export * from './internal-marks.js';
+export * from './student-results.js';

@@ -183,6 +183,7 @@ model ExamCycle {
   attendance           ExamAttendance[]
   testAttendance       InternalTestAttendance[]
   internalMarks        InternalMark[]
+  externalMarks        ExternalMark[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -366,6 +367,7 @@ model Subject {
   dutyAllotments       DutyAllotment[]
   testAttendance       InternalTestAttendance[]
   internalMarks        InternalMark[]
+  externalMarks        ExternalMark[]
   internalTimetable    ExamInternalTimetableEntry[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
@@ -624,6 +626,7 @@ model Student {
   examAttendance   ExamAttendance[]
   testAttendance   InternalTestAttendance[]
   internalMarks    InternalMark[]
+  externalMarks    ExternalMark[]
   subjectChanges   StudentSubjectChange[]
   admissionNo      String                   @unique
   admissionDate    DateTime?                @db.Date
@@ -1152,4 +1155,33 @@ model InternalMark {
 
   @@unique([cycleId, studentId, subjectId])
   @@map("internal_marks")
+}
+
+enum ExternalMarkStatus {
+  MARK
+  /// UA: absent in the end semester exam.
+  ABSENT
+  /// WH: result withheld.
+  WITHHELD
+}
+
+/// A student's end semester (external) mark for one subject in an exam cycle, and any moderation marks added to it.
+model ExternalMark {
+  id              Int                @id @default(autoincrement())
+  cycleId         Int
+  cycle           ExamCycle          @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  studentId       Int
+  student         Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  subjectId       Int
+  subject         Subject            @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  status          ExternalMarkStatus @default(MARK)
+  /// Empty unless the status is MARK.
+  mark            Decimal?           @db.Decimal(6, 2)
+  /// Marks added by moderation; they count towards the total.
+  moderationMarks Decimal            @default(0) @db.Decimal(6, 2)
+  updatedAt       DateTime           @updatedAt
+  updatedById     Int?
+
+  @@unique([cycleId, studentId, subjectId])
+  @@map("external_marks")
 }
