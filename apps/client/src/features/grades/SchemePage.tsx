@@ -156,7 +156,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                   className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                 >
                   <td className="px-3 py-2">
-                    <button type="button" onClick={() => confirmDiscard() && reset({ type: 'scheme', id: s.id })} className="text-left font-medium">
+                    <button type="button" className="text-left font-medium">
                       {s.effectiveFrom} batch onwards
                     </button>
                   </td>

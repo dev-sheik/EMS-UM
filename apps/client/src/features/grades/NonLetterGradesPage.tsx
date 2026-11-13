@@ -124,7 +124,7 @@ export default function NonLetterGradesPage() {
                   className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                 >
                   <td className="px-3 py-1.5 font-mono text-xs">
-                    <button type="button" onClick={() => confirmDiscard() && reset({ type: 'class', id: c.id })} className="text-left">{c.code}</button>
+                    <button type="button" className="text-left">{c.code}</button>
                   </td>
                   <td className="px-3 py-1.5">{c.description}</td>
                   <td className="px-3 py-1.5">{resultOf(c)}</td>

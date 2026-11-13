@@ -674,6 +674,8 @@ model ExamHall {
   numberingOrder NumberingOrder @default(VERTICAL)
   direction      SeatDirection  @default(STRAIGHT)
   occupants      Int
+  /// Damaged seats as [{ row, column }] (1-based grid position): the position, not the seat number, so they survive any change of numbering.
+  damagedSeats   Json           @default("[]")
 
   @@map("exam_halls")
 }
