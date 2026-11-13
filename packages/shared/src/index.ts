@@ -27,3 +27,4 @@ export * from './practical-schedules.js';
 export * from './duty-allotments.js';
 export * from './dummy-numbering.js';
 export * from './exam-attendance.js';
+export * from './test-attendance.js';

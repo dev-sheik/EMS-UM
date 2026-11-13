@@ -181,6 +181,7 @@ model ExamCycle {
   dutyAllotments       DutyAllotment[]
   dummyNumbers         DummyNumber[]
   attendance           ExamAttendance[]
+  testAttendance       InternalTestAttendance[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -362,6 +363,7 @@ model Subject {
   examinerAppointments ExaminerAppointment[]
   practicalSchedules   PracticalSchedule[]
   dutyAllotments       DutyAllotment[]
+  testAttendance       InternalTestAttendance[]
   internalTimetable    ExamInternalTimetableEntry[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
@@ -609,65 +611,66 @@ enum NcrfEligibility {
 
 /// A student admitted to a branch in an academic year.
 model Student {
-  id               Int                    @id @default(autoincrement())
+  id               Int                      @id @default(autoincrement())
   academicYear     Int
   branchId         Int
-  branch           Programme              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch           Programme                @relation(fields: [branchId], references: [id], onDelete: Restrict)
   movements        StudentMovement[]
   photo            StudentPhoto?
   rollEntries      NominalRollStudent[]
   dummyNumbers     DummyNumber[]
   examAttendance   ExamAttendance[]
+  testAttendance   InternalTestAttendance[]
   subjectChanges   StudentSubjectChange[]
-  admissionNo      String                 @unique
-  admissionDate    DateTime?              @db.Date
-  rollNo           String                 @default("")
-  section          String                 @default("")
+  admissionNo      String                   @unique
+  admissionDate    DateTime?                @db.Date
+  rollNo           String                   @default("")
+  section          String                   @default("")
   /// University / college register number; empty for students without one yet.
-  registerNo       String?                @unique
+  registerNo       String?                  @unique
   name             String
   /// The initial(s), kept apart from the name as in the admission register.
-  initial          String                 @default("")
-  nameInTamil      String                 @default("")
-  nameInUnicode    String                 @default("")
+  initial          String                   @default("")
+  nameInTamil      String                   @default("")
+  nameInUnicode    String                   @default("")
   gender           Gender?
-  bloodGroup       String                 @default("")
-  dateOfBirth      DateTime?              @db.Date
+  bloodGroup       String                   @default("")
+  dateOfBirth      DateTime?                @db.Date
   hscMedium        HscMedium?
   partISelectedId  Int?
-  partISelected    PartOneOption?         @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
-  nationality      String                 @default("")
-  religion         String                 @default("")
-  community        String                 @default("")
-  caste            String                 @default("")
-  guardianName     String                 @default("")
+  partISelected    PartOneOption?           @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
+  nationality      String                   @default("")
+  religion         String                   @default("")
+  community        String                   @default("")
+  caste            String                   @default("")
+  guardianName     String                   @default("")
   /// Father, Mother or Guardian.
-  guardianRelation String                 @default("")
-  doorNoStreet     String                 @default("")
-  townTaluk        String                 @default("")
-  cityDistrict     String                 @default("")
-  state            String                 @default("")
-  country          String                 @default("")
-  pinCode          String                 @default("")
-  phone            String                 @default("")
-  email            String                 @default("")
-  aadhaarNo        String                 @default("")
-  nameInAadhaar    String                 @default("")
-  emisNo           String                 @default("")
-  umisNo           String                 @default("")
-  nadAbcId         String                 @default("")
+  guardianRelation String                   @default("")
+  doorNoStreet     String                   @default("")
+  townTaluk        String                   @default("")
+  cityDistrict     String                   @default("")
+  state            String                   @default("")
+  country          String                   @default("")
+  pinCode          String                   @default("")
+  phone            String                   @default("")
+  email            String                   @default("")
+  aadhaarNo        String                   @default("")
+  nameInAadhaar    String                   @default("")
+  emisNo           String                   @default("")
+  umisNo           String                   @default("")
+  nadAbcId         String                   @default("")
   boardingStatus   BoardingStatus?
   admissionQuota   AdmissionQuota?
-  admissionMode    AdmissionMode          @default(REGULAR)
+  admissionMode    AdmissionMode            @default(REGULAR)
   semesterAdmitted Int?
-  regulation       String                 @default("")
-  status           StudentStatus          @default(ALIVE)
+  regulation       String                   @default("")
+  status           StudentStatus            @default(ALIVE)
   statusSemester   Int?
   ncrfEligibility  NcrfEligibility?
-  remarks          String                 @default("")
-  specialization   String                 @default("")
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
+  remarks          String                   @default("")
+  specialization   String                   @default("")
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
 
   @@index([branchId, academicYear])
   @@map("students")
@@ -746,6 +749,7 @@ model InternalTest {
   generalCode               String                       @default("")
   generalName               String                       @default("")
   timetable                 ExamInternalTimetableEntry[]
+  attendance                InternalTestAttendance[]
   createdAt                 DateTime                     @default(now())
   updatedAt                 DateTime                     @updatedAt
 
@@ -1099,4 +1103,23 @@ model ExamAttendance {
 
   @@unique([cycleId, qpCode, studentId])
   @@map("exam_attendance")
+}
+
+/// A student's attendance at one subject of an internal test. A subject with rows here has had its attendance taken.
+model InternalTestAttendance {
+  id         Int          @id @default(autoincrement())
+  cycleId    Int
+  cycle      ExamCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  testId     Int
+  test       InternalTest @relation(fields: [testId], references: [id], onDelete: Restrict)
+  subjectId  Int
+  subject    Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  studentId  Int
+  student    Student      @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  present    Boolean
+  markedAt   DateTime     @default(now())
+  markedById Int?
+
+  @@unique([cycleId, testId, subjectId, studentId])
+  @@map("internal_test_attendance")
 }
