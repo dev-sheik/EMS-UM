@@ -190,7 +190,7 @@ export class ExamApplicationsService {
   }
 
   /** The institution's name, approvals, address, logos and signatures from Setup → Institution Settings. */
-  private async institution(): Promise<ApplicationInstitution> {
+  async institution(): Promise<ApplicationInstitution> {
     const get = async (key: string) => asText(await this.settings.get(key));
     const picture = async (key: string): Promise<ApplicationPicture | null> => {
       const src = await get(`institution.${key}`);

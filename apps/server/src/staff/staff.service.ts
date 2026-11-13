@@ -220,7 +220,7 @@ export class StaffService {
       });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2003') {
-        throw new ConflictException('This person handles subjects, so cannot be deleted. Set the status to Relieved or Retired instead.');
+        throw new ConflictException('This person handles subjects or has question paper or examiner appointments, so cannot be deleted. Set the status to Relieved or Retired instead.');
       }
       throw error;
     }

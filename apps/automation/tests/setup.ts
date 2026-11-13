@@ -28,6 +28,7 @@ setup('create a read-only user', async ({ request }) => {
         { module: 'qp-code-assignment', level: 'READ', expiresAt: null, reason: null },
         { module: 'exam-timetable', level: 'READ', expiresAt: null, reason: null },
         { module: 'exam-application-forms', level: 'READ', expiresAt: null, reason: null },
+        { module: 'qp-setting-receipts', level: 'READ', expiresAt: null, reason: null },
       ],
       password: READER_PASSWORD,
     },

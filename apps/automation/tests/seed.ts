@@ -24,6 +24,10 @@ export async function adminApi() {
     },
     post: <T>(path: string, data: unknown) => send<T>('post', path, data),
     put: <T>(path: string, data: unknown) => send<T>('put', path, data),
+    delete: async (path: string): Promise<void> => {
+      const response = await context.delete(`${API}${path}`, { headers });
+      if (!response.ok()) throw new Error(`DELETE ${path} failed (${response.status()}): ${await response.text()}`);
+    },
     close: () => context.dispose(),
   };
 }

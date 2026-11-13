@@ -9,5 +9,6 @@ import { ExamApplicationsService } from './exam-applications.service.js';
   imports: [AccessModule, LookupsModule, SettingsModule],
   controllers: [ExamApplicationsController],
   providers: [ExamApplicationsService],
+  exports: [ExamApplicationsService],
 })
 export class ExamApplicationsModule {}

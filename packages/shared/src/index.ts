@@ -20,3 +20,4 @@ export * from './staff-import.js';
 export * from './nominal-roll.js';
 export * from './exam-schedule.js';
 export * from './exam-applications.js';
+export * from './qp-setting.js';
