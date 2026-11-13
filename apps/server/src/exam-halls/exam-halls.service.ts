@@ -1,8 +1,13 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { ExamHallInput, ExamHallRecord } from '@ems/shared';
+import { normalizeDamagedSeats, type ExamHallInput, type ExamHallRecord, type SeatPosition } from '@ems/shared';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-const toRecord = (r: ExamHallRecord): ExamHallRecord => ({
+/** The database keeps damaged seats as JSON; read it back as grid positions. */
+const positionsOf = (value: unknown): SeatPosition[] => (Array.isArray(value) ? (value as SeatPosition[]) : []);
+
+type HallRow = Omit<ExamHallRecord, 'damagedSeats'> & { damagedSeats: unknown };
+
+const toRecord = (r: HallRow): ExamHallRecord => ({
   id: r.id,
   name: r.name,
   rowCount: r.rowCount,
@@ -10,6 +15,7 @@ const toRecord = (r: ExamHallRecord): ExamHallRecord => ({
   numberingOrder: r.numberingOrder,
   direction: r.direction,
   occupants: r.occupants,
+  damagedSeats: normalizeDamagedSeats(positionsOf(r.damagedSeats), r),
 });
 
 @Injectable()

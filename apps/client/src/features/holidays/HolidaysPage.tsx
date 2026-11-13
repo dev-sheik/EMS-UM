@@ -5,6 +5,7 @@ import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
+import { printHolidays } from './printHolidays';
 
 type Selection = { type: 'holiday'; id: number } | { type: 'new' };
 
@@ -111,7 +112,11 @@ export default function HolidaysPage() {
       listTitle="List of holidays"
       listCount={list.length}
       listActions={
-        canEdit && (
+        <>
+          <button type="button" disabled={list.length === 0} onClick={() => printHolidays(year, list)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
+            Print
+          </button>
+          {canEdit && (
           <>
             <button type="button" disabled={busy} onClick={() => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate()} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
               Add Sundays
@@ -120,7 +125,8 @@ export default function HolidaysPage() {
               New holiday
             </button>
           </>
-        )
+          )}
+        </>
       }
       list={
         <>
@@ -153,7 +159,7 @@ export default function HolidaysPage() {
                   >
                     <td className="px-2 py-1.5">{i + 1}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
-                      <button type="button" onClick={() => confirmDiscard() && reset({ type: 'holiday', id: h.id })} className="text-left">{displayDate(h.date)}</button>
+                      <button type="button" className="text-left">{displayDate(h.date)}</button>
                     </td>
                     <td className="px-2 py-1.5">{h.day}</td>
                     <td className="px-2 py-1.5">{h.nature}</td>
