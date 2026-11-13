@@ -43,7 +43,14 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
   const api = await adminApi();
   try {
     const node = { shortName: '' };
-    const level = await api.post<{ id: number }>('/programmes', { ...node, parentId: null, code: 'RL', name: 'Roll Level', config: { ...emptyLevelConfig(), years: 4, semesters: 8 } });
+    const level = await api.post<{ id: number }>('/programmes', { ...node, parentId: null, code: 'RL', name: 'Roll Level', config: {
+        ...emptyLevelConfig(),
+        years: 4,
+        semesters: 8,
+        // Fees for the examination application forms: 100 to apply, 150 for a theory paper, 50 more for an arrear paper.
+        fees: { ...emptyLevelConfig().fees, applicationFee: 100, theoryFee: 150, arrearPerPaperFee: 50, improvementFee: 300 },
+      },
+    });
     const category = await api.post<{ id: number }>('/programmes', { ...node, parentId: level.id, code: 'RC', name: 'Roll Category', config: null });
     const branch = await api.post<{ id: number }>('/programmes', { ...node, parentId: category.id, code: 'RB', name: 'Roll Branch', config: null });
 
@@ -57,7 +64,7 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
     await subject('RS4', 'Roll Elective Subject', 'COMMON', 4, year - 1);
 
     const student = (admissionNo: string, name: string) =>
-      api.post<{ id: number }>('/students', { ...emptyStudent(), admissionNo, name, academicYear: year, branchId: branch.id } satisfies Partial<StudentFields> & Record<string, unknown>);
+      api.post<{ id: number }>('/students', { ...emptyStudent(), admissionNo, name, doorNoStreet: '1 Test Street', phone: '9999999999', academicYear: year, branchId: branch.id } satisfies Partial<StudentFields> & Record<string, unknown>);
     const a = await student('RA001', 'Roll Student A');
     const b = await student('RB001', 'Roll Student B');
     return { branchId: branch.id, year, studentIds: { a: a.id, b: b.id } };

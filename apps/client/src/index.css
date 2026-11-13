@@ -172,3 +172,18 @@ body {
     margin: 12mm;
   }
 }
+
+/* Examination application forms are A4 portrait, one student to a page. */
+@page application {
+  size: A4 portrait;
+  margin: 10mm;
+}
+.page-application {
+  page: application;
+}
+.application-sheet {
+  break-after: page;
+}
+.application-sheet:last-child {
+  break-after: auto;
+}
