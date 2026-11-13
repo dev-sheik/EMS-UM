@@ -21,7 +21,10 @@ setup('create a read-only user', async ({ request }) => {
       mustChangePassword: false,
       roleIds: [],
       restrictions: [],
-      overrides: [{ module: 'programmes-branches', level: 'READ', expiresAt: null, reason: null }],
+      overrides: [
+        { module: 'programmes-branches', level: 'READ', expiresAt: null, reason: null },
+        { module: 'nominal-roll', level: 'READ', expiresAt: null, reason: null },
+      ],
       password: READER_PASSWORD,
     },
   });

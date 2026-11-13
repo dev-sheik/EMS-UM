@@ -24,7 +24,7 @@ interface Props {
 }
 
 /** EDITING (unsaved changes) shows in amber so it is noticed; SAVED shows in green. */
-function StatusBadge({ children }: Readonly<{ children: ReactNode }>) {
+export function StatusBadge({ children }: Readonly<{ children: ReactNode }>) {
   const tone =
     children === 'EDITING'
       ? 'border-warn bg-warn-bg text-warn'

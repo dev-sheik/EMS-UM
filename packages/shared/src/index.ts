@@ -17,3 +17,4 @@ export * from './subject-import.js';
 export * from './student-import.js';
 export * from './subject-migration.js';
 export * from './staff-import.js';
+export * from './nominal-roll.js';
