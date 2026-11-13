@@ -184,6 +184,7 @@ model ExamCycle {
   testAttendance       InternalTestAttendance[]
   internalMarks        InternalMark[]
   externalMarks        ExternalMark[]
+  moderationRuns       ModerationRun[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -217,6 +218,7 @@ enum ProgrammeKind {
 /// Duration, fees, valuation scheme and term captions are set on levels and apply below them.
 model Programme {
   id             Int               @id @default(autoincrement())
+  moderationRuns ModerationRun[]
   parentId       Int?
   parent         Programme?        @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
   children       Programme[]       @relation("ProgrammeTree")
@@ -1179,9 +1181,40 @@ model ExternalMark {
   mark            Decimal?           @db.Decimal(6, 2)
   /// Marks added by moderation; they count towards the total.
   moderationMarks Decimal            @default(0) @db.Decimal(6, 2)
+  moderationRunId Int?
+  moderationRun   ModerationRun?     @relation(fields: [moderationRunId], references: [id], onDelete: SetNull)
   updatedAt       DateTime           @updatedAt
   updatedById     Int?
 
   @@unique([cycleId, studentId, subjectId])
   @@map("external_marks")
+}
+
+enum ModerationRunStatus {
+  APPLIED
+  REVERSED
+}
+
+/// One application of moderation marks to a batch, degree and semester of an exam cycle.
+model ModerationRun {
+  id             Int                 @id @default(autoincrement())
+  cycleId        Int
+  cycle          ExamCycle           @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  batchYear      Int
+  levelId        Int
+  level          Programme           @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  semesterNo     Int
+  maxPerSemester Int
+  maxPerSubject  Int?
+  status         ModerationRunStatus @default(APPLIED)
+  studentsCount  Int
+  marksGiven     Decimal             @db.Decimal(8, 2)
+  appliedAt      DateTime            @default(now())
+  appliedById    Int?
+  reversedAt     DateTime?
+  reversedById   Int?
+  marks          ExternalMark[]
+
+  @@index([cycleId, batchYear, levelId, semesterNo])
+  @@map("moderation_runs")
 }
