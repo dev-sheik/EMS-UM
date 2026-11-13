@@ -115,7 +115,7 @@ export function MasterDetail({
             {listCount === undefined ? '' : ` (${listCount})`}
           </span>
           <span className={`flex-1 ${collapsed ? 'lg:hidden' : ''}`} />
-          <span className={`normal-case tracking-normal ${collapsed ? 'lg:hidden' : ''}`}>
+          <span className={`flex shrink-0 items-center gap-1.5 normal-case tracking-normal ${collapsed ? 'lg:hidden' : ''}`}>
             {listActions}
           </span>
         </div>

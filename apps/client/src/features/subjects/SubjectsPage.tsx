@@ -11,6 +11,7 @@ import {
   type SubjectsList,
   type SubjectUpdateInput,
 } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
 import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
@@ -166,7 +167,7 @@ export default function SubjectsPage() {
       setExporting(false);
     }
   };
-  const railActions: RailAction[] = [
+  const menuActions: RailAction[] = [
     ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
     ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
     // Reading subjects needs only Read access, so anyone who can open the screen can export.
@@ -190,18 +191,19 @@ export default function SubjectsPage() {
       listTitle="Subjects"
       listCount={subjects.length}
       listActions={
-        canEdit &&
-        branchId !== null && (
-          <button
-            type="button"
-            onClick={() => confirmDiscard() && reset({ type: 'new' })}
-            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
-          >
-            New subject
-          </button>
-        )
+        <>
+          {canEdit && branchId !== null && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New subject
+            </button>
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
-      rail={railActions}
       list={
         <SubjectList
           years={years}

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emptyStaff, type LookupOption, type StaffDetail, type StaffFields, type StaffInput, type StaffScreen } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
 import { ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
@@ -127,7 +128,7 @@ export default function StaffPage() {
       setExporting(false);
     }
   };
-  const railActions: RailAction[] = canEdit
+  const menuActions: RailAction[] = canEdit
     ? [
         { key: 'import', label: 'Import staff from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) },
         { key: 'export', label: 'Export staff to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport() },
@@ -145,17 +146,19 @@ export default function StaffPage() {
       storageKey="staff"
       listTitle="Staff"
       listCount={staff.length}
-      rail={railActions}
       listActions={
-        canEdit && (
-          <button
-            type="button"
-            onClick={() => confirmDiscard() && reset({ type: 'new' })}
-            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
-          >
-            New staff
-          </button>
-        )
+        <>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New staff
+            </button>
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
       list={
         <StaffList

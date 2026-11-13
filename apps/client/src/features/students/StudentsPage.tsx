@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emptyStudent, type LookupOption, type StudentCreateInput, type StudentDetail, type StudentFields, type StudentsList, type StudentsScreen, type StudentUpdateInput } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
 import { ExportAllIcon, ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
@@ -160,7 +161,7 @@ export default function StudentsPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
-  // The slim panel on the left edge. Add a feature button by adding an entry here.
+  // The three-dots menu in the list header. Add a feature button by adding an entry here.
   // The export carries parent contact and identification numbers, so it needs Full access (the same as the import).
   const [exporting, setExporting] = useState(false);
   const runExport = async (allBranches: boolean) => {
@@ -175,7 +176,7 @@ export default function StudentsPage() {
       setExporting(false);
     }
   };
-  const railActions: RailAction[] = [
+  const menuActions: RailAction[] = [
     ...(canEdit ? [{ key: 'import', label: 'Import students from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
     ...(canEdit && branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
@@ -199,18 +200,19 @@ export default function StudentsPage() {
       listTitle="Students"
       listCount={students.length}
       listActions={
-        canEdit &&
-        branchId !== null && (
-          <button
-            type="button"
-            onClick={() => confirmDiscard() && reset({ type: 'new' })}
-            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
-          >
-            New student
-          </button>
-        )
+        <>
+          {canEdit && branchId !== null && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New student
+            </button>
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
-      rail={railActions}
       list={
         <StudentList
           years={years}
