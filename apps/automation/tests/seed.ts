@@ -1,5 +1,5 @@
 import { request as playwrightRequest, type APIRequestContext } from '@playwright/test';
-import { emptyLevelConfig, emptyStudent, emptySubject, type StudentFields, type SubjectFields } from '@ems/shared';
+import { emptyLevelConfig, emptyStudent, emptySubject, type NominalRollData, type StudentFields, type SubjectFields } from '@ems/shared';
 import { ADMIN_LOGIN, ADMIN_PASSWORD, SERVER_PORT } from '../env.js';
 
 const API = `http://localhost:${SERVER_PORT}/api`;
@@ -61,6 +61,38 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
     const a = await student('RA001', 'Roll Student A');
     const b = await student('RB001', 'Roll Student B');
     return { branchId: branch.id, year, studentIds: { a: a.id, b: b.id } };
+  } finally {
+    await api.close();
+  }
+}
+
+/**
+ * Saves a nominal roll for the seeded batch: Auto's ticks, the optional subject RS2 ticked for both students, and RS3 (an
+ * earlier-year subject) as an arrear for the first student. Run after seedNominalRollData.
+ */
+export async function saveNominalRoll(fixture: RollFixture): Promise<void> {
+  const api = await adminApi();
+  try {
+    const screen = await api.get<{ filter: { cycleId: number; batchYear: number; branchId: number } }>('/nominal-roll/screen');
+    const f = screen.filter;
+    const auto = await api.post<NominalRollData>(`/nominal-roll/auto?cycleId=${f.cycleId}&batchYear=${f.batchYear}&branchId=${f.branchId}`, {});
+    const idOf = (code: string) => auto.subjects.find((x) => x.code === code)?.id;
+    const optional = idOf('RS2');
+    const extras = await api.get<{ id: number; code: string }[]>(`/student-subjects/subject-search?cycleId=${f.cycleId}&studentId=${fixture.studentIds.a}&q=RS3`);
+    const arrear = extras.find((x) => x.code === 'RS3')?.id;
+    await api.put('/nominal-roll', {
+      ...f,
+      version: null,
+      students: auto.students.map((s) => ({
+        studentId: s.studentId,
+        semesterNo: s.semesterNo,
+        subjects: [
+          ...s.subjects,
+          ...(optional === undefined ? [] : [{ subjectId: optional, kind: 'REGULAR', origin: 'MANUAL' }]),
+          ...(arrear !== undefined && s.studentId === fixture.studentIds.a ? [{ subjectId: arrear, kind: 'ARREAR', origin: 'MANUAL' }] : []),
+        ],
+      })),
+    });
   } finally {
     await api.close();
   }

@@ -171,9 +171,10 @@ model ExamCycle {
   isCurrent Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  publication    ResultPublication?
-  nominalRolls   NominalRoll[]
-  subjectChanges StudentSubjectChange[]
+  publication      ResultPublication?
+  nominalRolls     NominalRoll[]
+  subjectChanges   StudentSubjectChange[]
+  timetableEntries ExamTimetableEntry[]
 
   @@unique([year, semester, term])
   @@map("exam_cycles")
@@ -348,6 +349,7 @@ model Subject {
   registrations        NominalRollSubject[]
   changesAsActual      StudentSubjectChange[] @relation("ChangeActual")
   changesAsChanged     StudentSubjectChange[] @relation("ChangeChanged")
+  timetableEntries     ExamTimetableEntry[]
   createdAt            DateTime               @default(now())
   updatedAt            DateTime               @updatedAt
 
@@ -866,4 +868,27 @@ model StudentSubjectChange {
   @@unique([studentId, cycleId, actualSubjectId])
   @@index([cycleId])
   @@map("student_subject_changes")
+}
+
+enum ExamSession {
+  FORENOON
+  AFTERNOON
+}
+
+/// The question paper code, exam date and session of one subject in one exam cycle. Subjects that share a code are one paper, so they share a date and session.
+model ExamTimetableEntry {
+  id        Int          @id @default(autoincrement())
+  cycleId   Int
+  cycle     ExamCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  subjectId Int
+  subject   Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  qpCode    String       @default("")
+  examDate  DateTime?    @db.Date
+  session   ExamSession?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([cycleId, subjectId])
+  @@index([cycleId, examDate])
+  @@map("exam_timetable_entries")
 }

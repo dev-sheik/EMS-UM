@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { AccessModule } from './access/access.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { ExamScheduleModule } from './exam-schedule/exam-schedule.module.js';
 import { ExamHallsModule } from './exam-halls/exam-halls.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
 import { InternalTestsModule } from './internal-tests/internal-tests.module.js';
@@ -18,7 +19,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule],
+  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule, ExamScheduleModule],
   controllers: [HealthController],
 })
 export class AppModule {}
