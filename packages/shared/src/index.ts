@@ -21,3 +21,4 @@ export * from './nominal-roll.js';
 export * from './exam-schedule.js';
 export * from './exam-applications.js';
 export * from './qp-setting.js';
+export * from './examiner-appointments.js';
