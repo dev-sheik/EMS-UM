@@ -25,3 +25,4 @@ export * from './examiner-appointments.js';
 export * from './internal-test-timetable.js';
 export * from './practical-schedules.js';
 export * from './duty-allotments.js';
+export * from './dummy-numbering.js';
