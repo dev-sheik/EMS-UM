@@ -14,6 +14,7 @@ import { InternalMarksModule } from './internal-marks/internal-marks.module.js';
 import { StudentResultsModule } from './student-results/student-results.module.js';
 import { ModerationModule } from './moderation/moderation.module.js';
 import { GradeSheetModule } from './grade-sheet/grade-sheet.module.js';
+import { StrengthReportModule } from './strength-report/strength-report.module.js';
 import { QpSettingModule } from './qp-setting/qp-setting.module.js';
 import { ExamApplicationsModule } from './exam-applications/exam-applications.module.js';
 import { ExamHallsModule } from './exam-halls/exam-halls.module.js';
@@ -32,7 +33,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule, ExamScheduleModule, ExamApplicationsModule, QpSettingModule, ExaminerAppointmentsModule, InternalTestTimetableModule, PracticalSchedulesModule, DutyAllotmentsModule, DummyNumberingModule, ExamAttendanceModule, TestAttendanceModule, InternalMarksModule, StudentResultsModule, ModerationModule, GradeSheetModule],
+  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule, ExamScheduleModule, ExamApplicationsModule, QpSettingModule, ExaminerAppointmentsModule, InternalTestTimetableModule, PracticalSchedulesModule, DutyAllotmentsModule, DummyNumberingModule, ExamAttendanceModule, TestAttendanceModule, InternalMarksModule, StudentResultsModule, ModerationModule, GradeSheetModule, StrengthReportModule],
   controllers: [HealthController],
 })
 export class AppModule {}
