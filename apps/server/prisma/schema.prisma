@@ -629,6 +629,7 @@ model Student {
   testAttendance   InternalTestAttendance[]
   internalMarks    InternalMark[]
   externalMarks    ExternalMark[]
+  gradeSheets      GradeSheetIssue[]
   subjectChanges   StudentSubjectChange[]
   admissionNo      String                   @unique
   admissionDate    DateTime?                @db.Date
@@ -1217,4 +1218,25 @@ model ModerationRun {
 
   @@index([cycleId, batchYear, levelId, semesterNo])
   @@map("moderation_runs")
+}
+
+/// One printed consolidated grade sheet. Issues are never edited or deleted, so the register stays traceable.
+model GradeSheetIssue {
+  id          Int               @id @default(autoincrement())
+  studentId   Int
+  student     Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  serialNo    String            @unique
+  folioNo     String            @default("")
+  isDuplicate Boolean           @default(false)
+  /// The original issue that a duplicate copies.
+  copyOfId    Int?
+  copyOf      GradeSheetIssue?  @relation("GradeSheetCopy", fields: [copyOfId], references: [id], onDelete: Restrict)
+  copies      GradeSheetIssue[] @relation("GradeSheetCopy")
+  cgpa        Decimal           @db.Decimal(5, 3)
+  credits     Decimal           @db.Decimal(7, 2)
+  printedAt   DateTime          @default(now())
+  printedById Int?
+
+  @@index([studentId])
+  @@map("grade_sheet_issues")
 }

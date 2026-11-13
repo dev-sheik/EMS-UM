@@ -357,6 +357,17 @@ export const EXAM_GROUPS: readonly SettingGroup[] = [
     ],
   },
   {
+    id: 'gradeSheets',
+    name: 'Grade sheets',
+    sub: 'Wording on the consolidated grade sheet',
+    kind: 'form',
+    sections: [
+      {
+        fields: [text('exam.gradeSheetMedium', 'Medium of instruction on grade sheets', { default: 'English', maxLength: 40 })],
+      },
+    ],
+  },
+  {
     id: 'specialGrades',
     name: 'Special result grades',
     sub: 'Letters shown for absent, re-appear and similar results',
