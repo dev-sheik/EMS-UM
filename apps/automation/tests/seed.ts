@@ -17,6 +17,11 @@ export async function adminApi() {
     return (await response.json()) as T;
   }
   return {
+    get: async <T>(path: string): Promise<T> => {
+      const response = await context.get(`${API}${path}`, { headers });
+      if (!response.ok()) throw new Error(`GET ${path} failed (${response.status()}): ${await response.text()}`);
+      return (await response.json()) as T;
+    },
     post: <T>(path: string, data: unknown) => send<T>('post', path, data),
     put: <T>(path: string, data: unknown) => send<T>('put', path, data),
     close: () => context.dispose(),
@@ -26,11 +31,13 @@ export async function adminApi() {
 export interface RollFixture {
   branchId: number;
   year: number;
+  studentIds: { a: number; b: number };
 }
 
 /**
  * One level, category and branch, the current exam (the given year, Odd semester, End semester), two subjects
- * of semester 1 (one common, one optional) and two active students of the batch that is in semester 1.
+ * of semester 1 (one common, one optional), two earlier-year subjects (to search for as arrears or swaps) and two
+ * active students of the batch that is in semester 1.
  */
 export async function seedNominalRollData(year: number): Promise<RollFixture> {
   const api = await adminApi();
@@ -42,16 +49,18 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
 
     await api.put('/settings/exam/current-exam', { name: 'END SEMESTER', year, semester: 'ODD', term: 'END_SEMESTER' });
 
-    const subject = (code: string, name: string, subjectType: SubjectFields['subjectType'], serialNo: number) =>
-      api.post('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, academicYear: year, branchId: branch.id });
+    const subject = (code: string, name: string, subjectType: SubjectFields['subjectType'], serialNo: number, subjectYear = year) =>
+      api.post('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, academicYear: subjectYear, branchId: branch.id });
     await subject('RS1', 'Roll Common Subject', 'COMMON', 1);
     await subject('RS2', 'Roll Optional Subject', 'OPTIONAL', 2);
+    await subject('RS3', 'Roll Arrear Subject', 'COMMON', 3, year - 1);
+    await subject('RS4', 'Roll Elective Subject', 'COMMON', 4, year - 1);
 
     const student = (admissionNo: string, name: string) =>
-      api.post('/students', { ...emptyStudent(), admissionNo, name, academicYear: year, branchId: branch.id } satisfies Partial<StudentFields> & Record<string, unknown>);
-    await student('RA001', 'Roll Student A');
-    await student('RB001', 'Roll Student B');
-    return { branchId: branch.id, year };
+      api.post<{ id: number }>('/students', { ...emptyStudent(), admissionNo, name, academicYear: year, branchId: branch.id } satisfies Partial<StudentFields> & Record<string, unknown>);
+    const a = await student('RA001', 'Roll Student A');
+    const b = await student('RB001', 'Roll Student B');
+    return { branchId: branch.id, year, studentIds: { a: a.id, b: b.id } };
   } finally {
     await api.close();
   }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CycleOption, NominalRollData, NominalRollFilter, RollStudent } from '@ems/shared';
+import type { CycleOption, NominalRollData, NominalRollFilter, RollImportResult, RollStudent } from '@ems/shared';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
@@ -106,6 +106,7 @@ export default function NominalRollPage() {
         cycleId: base?.filter.cycleId as number,
         batchYear: base?.filter.batchYear as number,
         branchId: base?.filter.branchId as number,
+        version: base?.version ?? null,
         students: students.map((s) => ({ studentId: s.studentId, semesterNo: s.semesterNo, subjects: s.subjects })),
       }),
     onSuccess: () => {
@@ -117,7 +118,50 @@ export default function NominalRollPage() {
     },
     onError: (error) => setErrors(errorLines(error)),
   });
-  const busy = auto.isPending || save.isPending;
+  const download = useMutation({
+    mutationFn: () => nominalRollApi.exportFile(base?.filter ?? filter),
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'nominal-roll.xlsx';
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+    onError: () => setErrors(['Could not export the roll. Save it first, then try again.']),
+  });
+  // Adding arrears and improvements from an Excel file.
+  const [importOpen, setImportOpen] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importResult, setImportResult] = useState<RollImportResult | null>(null);
+  const [skipInvalid, setSkipInvalid] = useState(false);
+  const runImport = useMutation({
+    mutationFn: (dryRun: boolean) => nominalRollApi.importFile(importFile as File, base?.filter ?? filter, dryRun, skipInvalid),
+    onSuccess: (result) => {
+      setImportResult(result);
+      setErrors([]);
+      if (result.committed) {
+        setDraft(null);
+        setEdits(null);
+        setSaved(false);
+        void queryClient.invalidateQueries({ queryKey: ['nominal-roll'] });
+      }
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const downloadTemplate = useMutation({
+    mutationFn: nominalRollApi.importTemplate,
+    onSuccess: (blob) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'arrears-import-template.xlsx';
+      link.click();
+      URL.revokeObjectURL(url);
+    },
+  });
+  const busy = auto.isPending || save.isPending || download.isPending || runImport.isPending;
+  const canExport = base?.exists === true && base.saved && !unsaved;
 
   const confirmDiscard = () => !unsaved || window.confirm('Discard your unsaved changes?');
   const change = (next: Partial<NominalRollFilter>) => {
@@ -142,15 +186,26 @@ export default function NominalRollPage() {
   }
 
   return (
-    <section aria-label="Nominal roll" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
+    <section aria-label="Nominal roll" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full print:max-h-none print:border-0">
       <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
         <span>Nominal roll</span>
         <span className="flex-1" />
         {status && <StatusBadge>{status}</StatusBadge>}
+        <span className="flex gap-2 normal-case tracking-normal print:hidden">
+          <button type="button" disabled={!canExport || busy} onClick={() => download.mutate()} className={`${btn} border-line bg-surface text-fg`} title={canExport ? 'Download the saved roll as an Excel file' : 'Save the roll first to export it'}>
+            Export
+          </button>
+          <button type="button" disabled={students.length === 0} onClick={() => window.print()} className={`${btn} border-line bg-surface text-fg`} title="Print the roll as shown">
+            Print
+          </button>
+        </span>
         {canEdit && (
-          <span className="flex gap-2 normal-case tracking-normal">
+          <span className="flex gap-2 normal-case tracking-normal print:hidden">
             <button type="button" disabled={busy || base?.filter.batchYear === null || base === undefined} onClick={() => confirmDiscard() && auto.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Build the roll from the students and subjects. Nothing is saved until you click Save.">
               {auto.isPending ? 'Working…' : 'Auto'}
+            </button>
+            <button type="button" disabled={busy || base?.filter.batchYear === null || base === undefined || unsaved} onClick={() => { setImportOpen(!importOpen); setImportResult(null); }} className={`${btn} border-line bg-surface text-fg`} title={unsaved ? 'Save or cancel your changes first' : 'Add arrear and improvement subjects from an Excel file'}>
+              Import arrears
             </button>
             <button type="button" disabled={!unsaved || busy} onClick={() => { setDraft(null); setEdits(null); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
@@ -162,8 +217,15 @@ export default function NominalRollPage() {
         )}
       </div>
 
-      <div className="min-h-0 pb-2 lg:overflow-y-auto">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-5 gap-y-3 border-b border-line px-3.5 py-3">
+      <div className="min-h-0 pb-2 lg:overflow-y-auto print:overflow-visible">
+        <div className="hidden px-3.5 pb-1 pt-3 print:block">
+          <h1 className="text-base font-semibold">Nominal roll</h1>
+          <p className="text-[13px]">
+            {cycle ? cycleLabel(cycle).replace(' (current)', '') : ''} · Batch {base?.filter.batchYear ?? ''} ·{' '}
+            {branches.find((b) => b.id === base?.filter.branchId)?.name ?? ''}
+          </p>
+        </div>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <div>
             <label htmlFor="nr-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
             <select id="nr-cycle" className={selectCls} value={filter.cycleId ?? ''} onChange={(e) => change({ cycleId: Number(e.target.value) })}>
@@ -192,6 +254,53 @@ export default function NominalRollPage() {
             </select>
           </div>
         </div>
+
+        {importOpen && canEdit && (
+          <div className="m-3 rounded border border-line bg-surface-2 px-3.5 py-3 text-[13px] print:hidden">
+            <p className="mb-2 text-xs text-muted">
+              Upload a workbook with the columns Register no, Subject code, Subject year and Kind (Arrear or Improvement). The subjects are added to the roll of the cycle, batch and branch chosen above.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="file"
+                aria-label="Excel file of arrear and improvement subjects"
+                accept=".xlsx"
+                onChange={(e) => {
+                  setImportFile(e.target.files?.[0] ?? null);
+                  setImportResult(null);
+                }}
+              />
+              <button type="button" disabled={busy} onClick={() => downloadTemplate.mutate()} className={`${btn} border-line bg-surface text-fg`}>
+                Download template
+              </button>
+              <button type="button" disabled={importFile === null || busy} onClick={() => runImport.mutate(true)} className={`${btn} border-line bg-surface text-fg`}>
+                Check file
+              </button>
+              <button type="button" disabled={importFile === null || busy || importResult === null || importResult.validRows === importResult.alreadyRegistered || (importResult.errors.length > 0 && !skipInvalid)} onClick={() => runImport.mutate(false)} className={`${btn} ${primary}`}>
+                {runImport.isPending ? 'Working…' : 'Add to roll'}
+              </button>
+              <label className="inline-flex items-center gap-2">
+                <input type="checkbox" checked={skipInvalid} onChange={(e) => setSkipInvalid(e.target.checked)} />
+                Skip rows with errors
+              </label>
+            </div>
+            {importResult && (
+              <div className="mt-3" role="status">
+                <p>
+                  {importResult.committed ? 'Added. ' : importResult.dryRun ? 'Checked. ' : 'Nothing was added. '}
+                  {importResult.totalRows} rows · {importResult.validRows} fine ({importResult.alreadyRegistered} already on the roll) · {importResult.errors.length} with errors
+                </p>
+                {importResult.errors.length > 0 && (
+                  <ul className="mt-1.5 max-h-40 list-disc overflow-auto pl-5 text-bad">
+                    {importResult.errors.map((e) => (
+                      <li key={`${e.row}:${e.message}`}>Row {e.row}: {e.message}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {errors.length > 0 && (
           <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">

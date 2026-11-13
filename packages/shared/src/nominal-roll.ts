@@ -31,6 +31,8 @@ export const nominalRollSaveSchema = z
     cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
     batchYear: z.number({ error: 'Choose the batch' }).int().min(2000, { error: 'Enter a valid batch' }).max(2100, { error: 'Enter a valid batch' }),
     branchId: z.number({ error: 'Choose the programme / branch' }).int().positive(),
+    /** The `version` of the roll when it was loaded; the save is refused when someone has changed it since. Null when no roll was stored. */
+    version: z.string().nullable(),
     students: z
       .array(
         z.object({
@@ -109,6 +111,8 @@ export interface NominalRollData {
   saved: boolean;
   /** True when a roll has been saved for this cycle, batch and branch (so "Auto" will keep its manual entries). */
   exists: boolean;
+  /** Identifies the stored roll as loaded (its last change), to be sent back on Save so that clashing edits are noticed. Null when no roll is stored. */
+  version: string | null;
   students: RollStudent[];
   /** Every subject mentioned by the students above (their candidates and anything extra, such as arrears). */
   subjects: RollSubject[];
@@ -117,4 +121,110 @@ export interface NominalRollData {
 export interface NominalRollScreen extends NominalRollData {
   cycles: CycleOption[];
   branches: BranchOption[];
+}
+
+/* ---------- student-level changes (Student Subject Changes screen) ---------- */
+
+const entry = z.object({
+  subjectId: z.number().int().positive(),
+  kind: z.enum(['REGULAR', 'ARREAR', 'IMPROVEMENT']),
+  origin: z.enum(['AUTO', 'MANUAL']),
+});
+
+/** Saves one student's registrations for a cycle. */
+export const studentSubjectsSaveSchema = z
+  .object({
+    cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
+    subjects: z.array(entry).max(40, { error: 'A student can register for up to 40 subjects' }),
+  })
+  .superRefine((v, ctx) => {
+    const seen = new Set<number>();
+    v.subjects.forEach((sub, i) => {
+      if (seen.has(sub.subjectId)) ctx.addIssue({ code: 'custom', path: ['subjects', i], message: 'A subject is listed twice' });
+      seen.add(sub.subjectId);
+    });
+  });
+export type StudentSubjectsSaveInput = z.infer<typeof studentSubjectsSaveSchema>;
+
+/** A student takes one subject in place of the one they were due to take. */
+export const subjectChangeSchema = z
+  .object({
+    cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
+    studentId: z.number().int().positive(),
+    actualSubjectId: z.number({ error: 'Choose the subject the student was due to take' }).int().positive(),
+    changedSubjectId: z.number({ error: 'Choose the subject taken instead' }).int().positive(),
+    remarks: z.string().trim().max(200, { error: 'The remarks can be up to 200 characters' }),
+  })
+  .refine((v) => v.actualSubjectId !== v.changedSubjectId, { error: 'Choose a different subject to take instead', path: ['changedSubjectId'] });
+export type SubjectChangeInput = z.infer<typeof subjectChangeSchema>;
+
+export interface StudentLite {
+  id: number;
+  registerNo: string;
+  admissionNo: string;
+  name: string;
+}
+
+export interface RegisteredSubject {
+  subject: RollSubject;
+  kind: RegistrationKind;
+  origin: RegistrationOrigin;
+}
+
+export interface SubjectChangeView {
+  id: number;
+  semesterNo: number;
+  actual: RollSubject;
+  changed: RollSubject;
+  status: 'ACTIVE' | 'CANCELLED';
+  remarks: string;
+  createdAt: string;
+  cancelledAt: string | null;
+}
+
+/** One student's whole view for an exam cycle: what they can register for, what they have, and their subject swaps. */
+export interface StudentSubjectsView {
+  student: StudentLite & { batchYear: number; branchId: number; branch: string; status: string };
+  cycleId: number;
+  semesterNo: number;
+  /** True when a roll has been saved for this student's cycle, batch and branch. */
+  rollExists: boolean;
+  /** Subjects the student can be registered for in this cycle (their semester and regulation), in paper order. */
+  candidates: RollSubject[];
+  registrations: RegisteredSubject[];
+  changes: SubjectChangeView[];
+}
+
+export interface StudentSubjectsList {
+  filter: NominalRollFilter;
+  batches: number[];
+  students: StudentLite[];
+  /** The first student of the list, so choosing a filter needs no second call. */
+  selected: StudentSubjectsView | null;
+}
+
+export interface StudentSubjectsScreen extends StudentSubjectsList {
+  cycles: CycleOption[];
+  branches: BranchOption[];
+}
+
+/* ---------- Excel upload of arrear and improvement subjects ---------- */
+
+export interface RollImportError {
+  /** The row in the workbook (the header is row 1). */
+  row: number;
+  message: string;
+}
+
+export interface RollImportResult {
+  /** True when the file was only checked. */
+  dryRun: boolean;
+  /** True when subjects were actually added to the roll. */
+  committed: boolean;
+  totalRows: number;
+  /** Rows that are fine and, unless the file was only checked, were added. */
+  validRows: number;
+  /** Valid rows whose subject the student already had on the roll: left as they were. */
+  alreadyRegistered: number;
+  errors: RollImportError[];
 }

@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "@ems/shared": "*",
+    "exceljs": "^4.4.0",
     "@playwright/test": "1.64.1",
     "@types/node": "^24.0.0",
     "@types/pg": "^8.15.0",

@@ -171,8 +171,9 @@ model ExamCycle {
   isCurrent Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  publication  ResultPublication?
-  nominalRolls NominalRoll[]
+  publication    ResultPublication?
+  nominalRolls   NominalRoll[]
+  subjectChanges StudentSubjectChange[]
 
   @@unique([year, semester, term])
   @@map("exam_cycles")
@@ -298,20 +299,20 @@ enum ReattemptRule {
 
 /// A subject offered for one branch in one academic year.
 model Subject {
-  id                   Int                  @id @default(autoincrement())
+  id                   Int                    @id @default(autoincrement())
   academicYear         Int
   branchId             Int
-  branch               Programme            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch               Programme              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   semesterNo           Int
   partNo               Int?
   serialNo             Int?
-  paperNo              String               @default("")
+  paperNo              String                 @default("")
   code                 String
-  aliasName            String               @default("")
+  aliasName            String                 @default("")
   name                 String
-  subjectType          SubjectType          @default(COMMON)
-  regulation           String               @default("")
-  category             SubjectCategory      @default(THEORY)
+  subjectType          SubjectType            @default(COMMON)
+  regulation           String                 @default("")
+  category             SubjectCategory        @default(THEORY)
   prescribedHours      Int?
   labExperiments       Int?
   components           String[]
@@ -324,29 +325,31 @@ model Subject {
   /// Marks the external paper is valued out of; null means the external maximum itself ("EXT. MAX.").
   externalValuationMax Int?
   /// Marks taken off the external valuation for the online exam part.
-  onlineExamMax        Int                  @default(0)
+  onlineExamMax        Int                    @default(0)
   /// Valuation mode from the course list ("Valuation", default 1). Stored as given; its meaning is the college's.
-  valuationMode        Int                  @default(1)
+  valuationMode        Int                    @default(1)
   /// "Ignore in this semester": the subject is left out of the semester's results.
-  ignoreInSemester     Boolean              @default(false)
+  ignoreInSemester     Boolean                @default(false)
   lectureHours         Float?
   tutorialHours        Float?
   practicalHours       Float?
   credits              Float?
   /// L-T-P-C as one code, for example "3-0-2-4"; kept in step with the four numbers above, null until all four are known.
   ltpc                 String?
-  examFee              Decimal?             @db.Decimal(12, 2)
-  arrearFee            Decimal?             @db.Decimal(12, 2)
-  reattempt            ReattemptRule        @default(EVERY_SEMESTER)
+  examFee              Decimal?               @db.Decimal(12, 2)
+  arrearFee            Decimal?               @db.Decimal(12, 2)
+  reattempt            ReattemptRule          @default(EVERY_SEMESTER)
   boardId              Int?
-  board                Board?               @relation(fields: [boardId], references: [id], onDelete: Restrict)
+  board                Board?                 @relation(fields: [boardId], references: [id], onDelete: Restrict)
   departmentId         Int?
-  department           Department?          @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department           Department?            @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   handlingStaff        SubjectStaff[]
   outcomes             SubjectOutcome[]
   registrations        NominalRollSubject[]
-  createdAt            DateTime             @default(now())
-  updatedAt            DateTime             @updatedAt
+  changesAsActual      StudentSubjectChange[] @relation("ChangeActual")
+  changesAsChanged     StudentSubjectChange[] @relation("ChangeChanged")
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
 
   @@unique([academicYear, branchId, code])
   @@index([branchId, academicYear, semesterNo])
@@ -586,62 +589,63 @@ enum NcrfEligibility {
 
 /// A student admitted to a branch in an academic year.
 model Student {
-  id               Int                  @id @default(autoincrement())
+  id               Int                    @id @default(autoincrement())
   academicYear     Int
   branchId         Int
-  branch           Programme            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch           Programme              @relation(fields: [branchId], references: [id], onDelete: Restrict)
   movements        StudentMovement[]
   photo            StudentPhoto?
   rollEntries      NominalRollStudent[]
-  admissionNo      String               @unique
-  admissionDate    DateTime?            @db.Date
-  rollNo           String               @default("")
-  section          String               @default("")
+  subjectChanges   StudentSubjectChange[]
+  admissionNo      String                 @unique
+  admissionDate    DateTime?              @db.Date
+  rollNo           String                 @default("")
+  section          String                 @default("")
   /// University / college register number; empty for students without one yet.
-  registerNo       String?              @unique
+  registerNo       String?                @unique
   name             String
   /// The initial(s), kept apart from the name as in the admission register.
-  initial          String               @default("")
-  nameInTamil      String               @default("")
-  nameInUnicode    String               @default("")
+  initial          String                 @default("")
+  nameInTamil      String                 @default("")
+  nameInUnicode    String                 @default("")
   gender           Gender?
-  bloodGroup       String               @default("")
-  dateOfBirth      DateTime?            @db.Date
+  bloodGroup       String                 @default("")
+  dateOfBirth      DateTime?              @db.Date
   hscMedium        HscMedium?
   partISelectedId  Int?
-  partISelected    PartOneOption?       @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
-  nationality      String               @default("")
-  religion         String               @default("")
-  community        String               @default("")
-  caste            String               @default("")
-  guardianName     String               @default("")
+  partISelected    PartOneOption?         @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
+  nationality      String                 @default("")
+  religion         String                 @default("")
+  community        String                 @default("")
+  caste            String                 @default("")
+  guardianName     String                 @default("")
   /// Father, Mother or Guardian.
-  guardianRelation String               @default("")
-  doorNoStreet     String               @default("")
-  townTaluk        String               @default("")
-  cityDistrict     String               @default("")
-  state            String               @default("")
-  country          String               @default("")
-  pinCode          String               @default("")
-  phone            String               @default("")
-  email            String               @default("")
-  aadhaarNo        String               @default("")
-  nameInAadhaar    String               @default("")
-  emisNo           String               @default("")
-  umisNo           String               @default("")
-  nadAbcId         String               @default("")
+  guardianRelation String                 @default("")
+  doorNoStreet     String                 @default("")
+  townTaluk        String                 @default("")
+  cityDistrict     String                 @default("")
+  state            String                 @default("")
+  country          String                 @default("")
+  pinCode          String                 @default("")
+  phone            String                 @default("")
+  email            String                 @default("")
+  aadhaarNo        String                 @default("")
+  nameInAadhaar    String                 @default("")
+  emisNo           String                 @default("")
+  umisNo           String                 @default("")
+  nadAbcId         String                 @default("")
   boardingStatus   BoardingStatus?
   admissionQuota   AdmissionQuota?
-  admissionMode    AdmissionMode        @default(REGULAR)
+  admissionMode    AdmissionMode          @default(REGULAR)
   semesterAdmitted Int?
-  regulation       String               @default("")
-  status           StudentStatus        @default(ALIVE)
+  regulation       String                 @default("")
+  status           StudentStatus          @default(ALIVE)
   statusSemester   Int?
   ncrfEligibility  NcrfEligibility?
-  remarks          String               @default("")
-  specialization   String               @default("")
-  createdAt        DateTime             @default(now())
-  updatedAt        DateTime             @updatedAt
+  remarks          String                 @default("")
+  specialization   String                 @default("")
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
 
   @@index([branchId, academicYear])
   @@map("students")
@@ -833,4 +837,33 @@ model NominalRollSubject {
   @@unique([rollStudentId, subjectId])
   @@index([subjectId])
   @@map("nominal_roll_subjects")
+}
+
+enum SubstitutionStatus {
+  ACTIVE
+  CANCELLED
+}
+
+/// A student takes one subject in place of the one they were due to take in an exam cycle.
+model StudentSubjectChange {
+  id               Int                @id @default(autoincrement())
+  studentId        Int
+  student          Student            @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  cycleId          Int
+  cycle            ExamCycle          @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  semesterNo       Int
+  actualSubjectId  Int
+  actualSubject    Subject            @relation("ChangeActual", fields: [actualSubjectId], references: [id], onDelete: Restrict)
+  changedSubjectId Int
+  changedSubject   Subject            @relation("ChangeChanged", fields: [changedSubjectId], references: [id], onDelete: Restrict)
+  status           SubstitutionStatus @default(ACTIVE)
+  remarks          String             @default("")
+  createdAt        DateTime           @default(now())
+  createdById      Int?
+  cancelledAt      DateTime?
+  cancelledById    Int?
+
+  @@unique([studentId, cycleId, actualSubjectId])
+  @@index([cycleId])
+  @@map("student_subject_changes")
 }

@@ -1,43 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   studentSemester,
-  type CycleOption,
   type NominalRollData,
   type NominalRollFilter,
   type NominalRollSaveInput,
   type NominalRollScreen,
   type RegistrationKind,
   type RollStudent,
-  type RollSubject,
 } from '@ems/shared';
-import type { ExamCycle, Student, Subject } from '../generated/prisma/client.js';
+import type { ExamCycle, Student } from '../generated/prisma/client.js';
+import { sameRegulation, toCycleOption, toRollSubject } from './nominal-roll.helpers.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-
-const toCycleOption = (c: ExamCycle): CycleOption => ({
-  id: c.id,
-  year: c.year,
-  semester: c.semester,
-  term: c.term,
-  name: c.name,
-  isCurrent: c.isCurrent,
-});
-
-const toRollSubject = (s: Subject): RollSubject => ({
-  id: s.id,
-  code: s.code,
-  name: s.name,
-  semesterNo: s.semesterNo,
-  academicYear: s.academicYear,
-  subjectType: s.subjectType,
-});
-
-/** Subjects with no regulation apply to everyone; otherwise it must match the student's (when the student has one). */
-const sameRegulation = (subject: string, student: string) => {
-  const a = subject.trim().toLowerCase();
-  const b = student.trim().toLowerCase();
-  return a === '' || b === '' || a === b;
-};
 
 type DraftEntry = { subjectId: number; kind: RegistrationKind; origin: 'AUTO' | 'MANUAL' };
 
@@ -65,7 +39,7 @@ export class NominalRollService {
     const batches = await this.batchesOf(filter.branchId);
     const batchYear = filter.batchYear ?? this.defaultBatch(batches, filter.cycleId, await this.cycleYear(filter.cycleId));
     const resolved: NominalRollFilter = { ...filter, batchYear };
-    const empty: NominalRollData = { filter: resolved, batches, saved: true, exists: false, students: [], subjects: [] };
+    const empty: NominalRollData = { filter: resolved, batches, saved: true, exists: false, version: null, students: [], subjects: [] };
     if (filter.cycleId === null || filter.branchId === null || batchYear === null) return empty;
 
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: filter.cycleId } });
@@ -83,7 +57,7 @@ export class NominalRollService {
       semesterNo: rs.semesterNo,
       subjects: rs.subjects.map((s) => ({ subjectId: s.subjectId, kind: s.kind, origin: s.origin })),
     }));
-    return { ...(await this.assemble(cycle, filter.branchId, students, resolved, batches)), saved: true, exists: true };
+    return { ...(await this.assemble(cycle, filter.branchId, students, resolved, batches)), saved: true, exists: true, version: roll.updatedAt.toISOString() };
   }
 
   /**
@@ -119,6 +93,11 @@ export class NominalRollService {
       orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
     });
 
+    // Subject swaps that are still active replace the subject the student was due to take.
+    const swaps = await this.prisma.studentSubjectChange.findMany({ where: { cycleId: cycle.id, status: 'ACTIVE', studentId: { in: students.map((s) => s.id) } } });
+    const swapsByStudent = new Map<number, typeof swaps>();
+    for (const w of swaps) swapsByStudent.set(w.studentId, [...(swapsByStudent.get(w.studentId) ?? []), w]);
+
     const draft: DraftStudent[] = [];
     for (const student of students) {
       const semesterNo = studentSemester(cycle, filter.batchYear, student.semesterAdmitted);
@@ -132,13 +111,18 @@ export class NominalRollService {
           }
         }
       }
+      for (const w of swapsByStudent.get(student.id) ?? []) {
+        const at = subjects.findIndex((x) => x.subjectId === w.actualSubjectId);
+        if (at >= 0) subjects.splice(at, 1);
+        if (!subjects.some((x) => x.subjectId === w.changedSubjectId)) subjects.push({ subjectId: w.changedSubjectId, kind: 'REGULAR', origin: 'AUTO' });
+      }
       for (const kept of manualByStudent.get(student.id) ?? []) {
         if (!subjects.some((x) => x.subjectId === kept.subjectId)) subjects.push(kept);
       }
       draft.push({ student, semesterNo, subjects });
     }
     const resolved: NominalRollFilter = { ...filter };
-    return { ...(await this.assemble(cycle, filter.branchId, draft, resolved, batches)), saved: false, exists: saved !== null };
+    return { ...(await this.assemble(cycle, filter.branchId, draft, resolved, batches)), saved: false, exists: saved !== null, version: saved?.updatedAt.toISOString() ?? null };
   }
 
   /** Saves the whole roll in one transaction, replacing what was stored for this cycle, batch and branch. */
@@ -160,6 +144,15 @@ export class NominalRollService {
     const subjectIds = [...new Set(input.students.flatMap((s) => s.subjects.map((x) => x.subjectId)))];
     const found = await this.prisma.subject.count({ where: { id: { in: subjectIds } } });
     if (found !== subjectIds.length) throw new BadRequestException('A subject on the roll no longer exists. Reload the screen.');
+
+    // Refuse the save when someone else has changed the roll since this person opened it.
+    const current = await this.prisma.nominalRoll.findUnique({
+      where: { cycleId_batchYear_branchId: { cycleId: cycle.id, batchYear: input.batchYear, branchId: input.branchId } },
+      select: { updatedAt: true },
+    });
+    if ((current?.updatedAt.toISOString() ?? null) !== input.version) {
+      throw new ConflictException('This roll was changed by someone else after you opened it. Reload the screen to see their changes, then make yours again.');
+    }
 
     let registrations = 0;
     await this.prisma.$transaction(async (tx) => {
@@ -261,6 +254,7 @@ export class NominalRollService {
       batches,
       saved: true,
       exists: false,
+      version: null,
       students: rollStudents,
       subjects: [...offered, ...extra].map(toRollSubject),
     };
