@@ -177,6 +177,7 @@ model ExamCycle {
   timetableEntries     ExamTimetableEntry[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
+  internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
   @@map("exam_cycles")
@@ -302,20 +303,20 @@ enum ReattemptRule {
 
 /// A subject offered for one branch in one academic year.
 model Subject {
-  id                   Int                    @id @default(autoincrement())
+  id                   Int                          @id @default(autoincrement())
   academicYear         Int
   branchId             Int
-  branch               Programme              @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  branch               Programme                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
   semesterNo           Int
   partNo               Int?
   serialNo             Int?
-  paperNo              String                 @default("")
+  paperNo              String                       @default("")
   code                 String
-  aliasName            String                 @default("")
+  aliasName            String                       @default("")
   name                 String
-  subjectType          SubjectType            @default(COMMON)
-  regulation           String                 @default("")
-  category             SubjectCategory        @default(THEORY)
+  subjectType          SubjectType                  @default(COMMON)
+  regulation           String                       @default("")
+  category             SubjectCategory              @default(THEORY)
   prescribedHours      Int?
   labExperiments       Int?
   components           String[]
@@ -328,34 +329,35 @@ model Subject {
   /// Marks the external paper is valued out of; null means the external maximum itself ("EXT. MAX.").
   externalValuationMax Int?
   /// Marks taken off the external valuation for the online exam part.
-  onlineExamMax        Int                    @default(0)
+  onlineExamMax        Int                          @default(0)
   /// Valuation mode from the course list ("Valuation", default 1). Stored as given; its meaning is the college's.
-  valuationMode        Int                    @default(1)
+  valuationMode        Int                          @default(1)
   /// "Ignore in this semester": the subject is left out of the semester's results.
-  ignoreInSemester     Boolean                @default(false)
+  ignoreInSemester     Boolean                      @default(false)
   lectureHours         Float?
   tutorialHours        Float?
   practicalHours       Float?
   credits              Float?
   /// L-T-P-C as one code, for example "3-0-2-4"; kept in step with the four numbers above, null until all four are known.
   ltpc                 String?
-  examFee              Decimal?               @db.Decimal(12, 2)
-  arrearFee            Decimal?               @db.Decimal(12, 2)
-  reattempt            ReattemptRule          @default(EVERY_SEMESTER)
+  examFee              Decimal?                     @db.Decimal(12, 2)
+  arrearFee            Decimal?                     @db.Decimal(12, 2)
+  reattempt            ReattemptRule                @default(EVERY_SEMESTER)
   boardId              Int?
-  board                Board?                 @relation(fields: [boardId], references: [id], onDelete: Restrict)
+  board                Board?                       @relation(fields: [boardId], references: [id], onDelete: Restrict)
   departmentId         Int?
-  department           Department?            @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  department           Department?                  @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   handlingStaff        SubjectStaff[]
   outcomes             SubjectOutcome[]
   registrations        NominalRollSubject[]
-  changesAsActual      StudentSubjectChange[] @relation("ChangeActual")
-  changesAsChanged     StudentSubjectChange[] @relation("ChangeChanged")
+  changesAsActual      StudentSubjectChange[]       @relation("ChangeActual")
+  changesAsChanged     StudentSubjectChange[]       @relation("ChangeChanged")
   timetableEntries     ExamTimetableEntry[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
+  internalTimetable    ExamInternalTimetableEntry[]
+  createdAt            DateTime                     @default(now())
+  updatedAt            DateTime                     @updatedAt
 
   @@unique([academicYear, branchId, code])
   @@index([branchId, academicYear, semesterNo])
@@ -709,14 +711,14 @@ model Holiday {
 
 /// An internal test (CIA, model test, ...) of a programme level, and what it records.
 model InternalTest {
-  id                        Int       @id @default(autoincrement())
+  id                        Int                          @id @default(autoincrement())
   levelId                   Int
-  level                     Programme @relation(fields: [levelId], references: [id], onDelete: Restrict)
+  level                     Programme                    @relation(fields: [levelId], references: [id], onDelete: Restrict)
   code                      String
   name                      String
-  hasMark                   Boolean   @default(true)
-  hasTqa                    Boolean   @default(false)
-  hasAttendance             Boolean   @default(false)
+  hasMark                   Boolean                      @default(true)
+  hasTqa                    Boolean                      @default(false)
+  hasAttendance             Boolean                      @default(false)
   theoryTestMax             Int?
   theoryTqaMax              Int?
   theoryHoursMark           Int?
@@ -726,12 +728,13 @@ model InternalTest {
   projectTestMax            Int?
   projectTqaMax             Int?
   projectHoursMark          Int?
-  attendanceClosureDate     DateTime? @db.Date
+  attendanceClosureDate     DateTime?                    @db.Date
   attendancePrescribedHours Int?
-  generalCode               String    @default("")
-  generalName               String    @default("")
-  createdAt                 DateTime  @default(now())
-  updatedAt                 DateTime  @updatedAt
+  generalCode               String                       @default("")
+  generalName               String                       @default("")
+  timetable                 ExamInternalTimetableEntry[]
+  createdAt                 DateTime                     @default(now())
+  updatedAt                 DateTime                     @updatedAt
 
   @@unique([levelId, code])
   @@map("internal_tests")
@@ -971,4 +974,23 @@ model ExaminerAppointment {
   @@unique([cycleId, subjectId, examinerId])
   @@unique([cycleId, refNo])
   @@map("examiner_appointments")
+}
+
+/// The date and session of one subject in one internal test (CIA-I and so on) of an exam cycle.
+model ExamInternalTimetableEntry {
+  id        Int          @id @default(autoincrement())
+  cycleId   Int
+  cycle     ExamCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  testId    Int
+  test      InternalTest @relation(fields: [testId], references: [id], onDelete: Restrict)
+  subjectId Int
+  subject   Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  examDate  DateTime?    @db.Date
+  session   ExamSession?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@unique([cycleId, testId, subjectId])
+  @@index([cycleId, testId, examDate])
+  @@map("internal_test_timetable_entries")
 }
