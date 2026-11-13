@@ -1,7 +1,14 @@
 import { z } from 'zod';
 
 export type SettingValue = string | number | boolean | null;
-export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date';
+export type SettingType = 'text' | 'number' | 'amount' | 'boolean' | 'select' | 'date' | 'image' | 'password';
+
+/** Stands in for a saved password: the real value is never sent to the browser. */
+export const SECRET_MASK = '••••••••';
+
+/** Pictures (logos, signatures) are kept as small data URLs; this is the longest one accepted. */
+export const MAX_IMAGE_DATA_URL_LENGTH = 400_000;
+export const IMAGE_DATA_URL_PATTERN = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export interface SettingDef {
   key: string;
@@ -12,6 +19,11 @@ export interface SettingDef {
   min?: number;
   max?: number;
   maxLength?: number;
+  /** Text must match this expression (an empty value is always allowed). */
+  pattern?: string;
+  patternMessage?: string;
+  /** Show a numeric keypad on phones. */
+  numeric?: boolean;
   /** A number or amount that may be left empty. */
   optional?: boolean;
   help?: string;
@@ -22,7 +34,7 @@ export interface SettingSection {
   fields: readonly SettingDef[];
 }
 
-export type GroupKind = 'form' | 'rates' | 'cycles';
+export type GroupKind = 'form' | 'rates' | 'currentExam';
 
 export interface SettingGroup {
   id: string;
@@ -52,10 +64,24 @@ const pick = (key: string, label: string, options: SettingDef['options'], def: s
   key, label, type: 'select', default: def, options,
 });
 const day = (key: string, label: string): SettingDef => ({ key, label, type: 'date', default: '' });
+const secret = (key: string, label: string, help?: string): SettingDef => ({
+  key, label, type: 'password', default: '', maxLength: 100, help,
+});
+/** A picture; empty until one is uploaded. */
+const picture = (key: string, label: string, help?: string): SettingDef => ({
+  key, label, type: 'image', default: '', help,
+});
 
 const SEMESTERS = [
   { value: 'ODD', label: 'Odd' },
   { value: 'EVEN', label: 'Even' },
+] as const;
+const DAY_ORDERS = [
+  { value: '1', label: 'I' },
+  { value: '2', label: 'II' },
+  { value: '3', label: 'III' },
+  { value: '4', label: 'IV' },
+  { value: '5', label: 'V' },
 ] as const;
 const ORDER = [
   { value: 'DESC', label: 'Descending' },
@@ -81,13 +107,18 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           text('institution.address', 'Address', { maxLength: 300 }),
           text('institution.location', 'Location'),
           text('institution.state', 'State'),
-          text('institution.pincode', 'Pincode', { maxLength: 12 }),
-          text('institution.phone', 'Phone numbers'),
+          text('institution.pincode', 'Pincode', {
+            maxLength: 6, pattern: '^\\d{6}$', patternMessage: 'Enter exactly 6 digits', numeric: true,
+          }),
+          text('institution.phone', 'Phone number'),
+          text('institution.phoneAlternate', 'Alternate phone number'),
           text('institution.fax', 'Fax number'),
           text('institution.website', 'Website'),
           text('institution.email', 'Email address'),
+          secret('institution.emailPassword', 'Email password', 'Used to send mail from the address above. Saved passwords are never shown.'),
           num('institution.yearEstablished', 'Year of establishment', 1800, 2100, null),
-          text('institution.registration', 'Registration number and date'),
+          text('institution.registration', 'Registration number'),
+          day('institution.registrationDate', 'Registration date'),
         ],
       },
       {
@@ -113,6 +144,26 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           text('institution.coeName', 'Name of the Controller of Examinations'),
         ],
       },
+      {
+        title: 'Institution logos',
+        fields: [
+          picture('institution.logoLeft', 'Institution logo (left side)'),
+          num('institution.logoLeftWidth', 'Left logo width (px)', 1, 1000, 80),
+          num('institution.logoLeftHeight', 'Left logo height (px)', 1, 1000, 80),
+          picture('institution.logoRight', 'Institution logo (right side)'),
+          num('institution.logoRightWidth', 'Right logo width (px)', 1, 1000, 80),
+          num('institution.logoRightHeight', 'Right logo height (px)', 1, 1000, 80),
+        ],
+      },
+      {
+        title: 'Signatures',
+        fields: [
+          picture('institution.principalSignature', "Principal's signature"),
+          flag('institution.principalSignatureOnMarkStatement', "Use the Principal's signature in mark statement printing"),
+          picture('institution.coeSignature', "Controller of Examinations' signature"),
+          flag('institution.coeSignatureOnMarkStatement', "Use the Controller's signature in mark statement printing", true),
+        ],
+      },
     ],
   },
   {
@@ -127,6 +178,8 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           pick('attendance.semester', 'Semester', SEMESTERS, 'ODD'),
           day('attendance.from', 'From'),
           day('attendance.to', 'To'),
+          day('attendance.date', 'Attendance date'),
+          pick('attendance.dayOrder', 'Day order', DAY_ORDERS, '1'),
           num('attendance.workingDaysPerWeek', 'Working days per week', 1, 7, null),
           num('attendance.hoursPerDay', 'Hours per day', 1, 12, null),
           num('attendance.permitDays', 'Days allowed for entering attendance', 0, 60, null),
@@ -190,10 +243,10 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
           flag('switch.student.login', 'Student login'),
           flag('switch.student.revaluation', 'Revaluation and retotal apply link'),
           flag('switch.student.quickResult', 'Quick result link'),
-          flag('switch.student.hallTicketCurrent', 'Hall ticket for current students'),
+          flag('switch.student.hallTicketCurrent', 'Hall ticket link for current students'),
           flag('switch.student.hallTicketOutgone', 'Hall ticket for outgone students'),
-          flag('switch.student.applicationCurrent', 'Exam application for current students'),
-          flag('switch.student.applicationOutgone', 'Exam application for outgone students'),
+          flag('switch.student.applicationCurrent', 'Exam application link for current students'),
+          flag('switch.student.applicationOutgone', 'Exam application link for outgone students'),
         ],
       },
       {
@@ -208,10 +261,10 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
 
 export const EXAM_GROUPS: readonly SettingGroup[] = [
   {
-    id: 'cycles',
-    name: 'Exam cycles',
-    sub: 'Year, semester and term; choose the current one',
-    kind: 'cycles',
+    id: 'currentExam',
+    name: 'Current exam',
+    sub: 'Exam name, year, semester and term',
+    kind: 'currentExam',
     sections: [],
   },
   {
@@ -319,7 +372,15 @@ export function groupSchema(group: SettingGroup) {
     let schema: z.ZodType;
     switch (def.type) {
       case 'text':
-        schema = z.string().trim().max(def.maxLength ?? 200);
+        schema = def.pattern
+          ? z.union([
+              z.literal(''),
+              z.string().trim().max(def.maxLength ?? 200).regex(new RegExp(def.pattern), def.patternMessage ?? 'Check the format'),
+            ])
+          : z.string().trim().max(def.maxLength ?? 200);
+        break;
+      case 'password':
+        schema = z.string().max(def.maxLength ?? 100);
         break;
       case 'number': {
         const min = def.min ?? 0;
@@ -346,6 +407,15 @@ export function groupSchema(group: SettingGroup) {
       case 'select':
         schema = z.enum((def.options ?? []).map((o) => o.value) as [string, ...string[]]);
         break;
+      case 'image':
+        schema = z.union([
+          z.literal(''),
+          z
+            .string()
+            .max(MAX_IMAGE_DATA_URL_LENGTH, 'That picture is too large')
+            .regex(IMAGE_DATA_URL_PATTERN, 'Use a PNG, JPEG or WebP picture'),
+        ]);
+        break;
       case 'date':
         schema = z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a valid date')]);
         break;
@@ -355,7 +425,7 @@ export function groupSchema(group: SettingGroup) {
   return z.object({ values: z.object(shape).strict() });
 }
 
-/* ---------- remuneration rates and exam cycles ---------- */
+/* ---------- remuneration rates and the current exam ---------- */
 
 export type RateUnit = 'DAY' | 'PER_SCRIPT' | 'PER_BATCH' | 'PER_SCHEME' | 'PER_PAPER' | 'FIXED';
 
@@ -366,8 +436,8 @@ export interface RateRow {
   claimHalfDay: number | null;
   claimFullDay: number | null;
   claimPerUnit: number | null;
-  daLocal: number | null;
-  daOutstation: number | null;
+  daHalfDay: number | null;
+  daFullDay: number | null;
 }
 
 const money = z.number().min(0).max(100_000_000).nullable();
@@ -380,24 +450,17 @@ export const ratesSaveSchema = z.object({
         claimHalfDay: money,
         claimFullDay: money,
         claimPerUnit: money,
-        daLocal: money,
-        daOutstation: money,
+        daHalfDay: money,
+        daFullDay: money,
       }),
     )
     .max(100),
 });
 export type RatesSaveInput = z.infer<typeof ratesSaveSchema>;
 
-export interface CycleRow {
-  id: number;
-  year: number;
-  semester: 'ODD' | 'EVEN';
-  term: 'END_SEMESTER' | 'SUPPLEMENTARY';
-  name: string;
-  isCurrent: boolean;
-}
-
-export const cycleCreateSchema = z.object({
+/** The exam the college is working on now. Saving it creates or reuses the matching exam cycle and makes it current. */
+export const currentExamSchema = z.object({
+  name: z.string().trim().min(1, 'Enter the exam name').max(60),
   year: z
     .number({ error: 'Enter the year' })
     .int({ error: 'Use a whole number for the year' })
@@ -405,14 +468,13 @@ export const cycleCreateSchema = z.object({
     .max(2100, { error: 'The year must be 2100 or earlier' }),
   semester: z.enum(['ODD', 'EVEN']),
   term: z.enum(['END_SEMESTER', 'SUPPLEMENTARY']),
-  name: z.string().trim().min(1, 'Enter a name for the cycle').max(60),
-  makeCurrent: z.boolean(),
 });
-export type CycleCreateInput = z.infer<typeof cycleCreateSchema>;
+export type CurrentExam = z.infer<typeof currentExamSchema>;
 
 /** One response carries everything a settings screen needs for its first view. */
 export interface SettingsScreenResponse {
   values: Record<string, SettingValue>;
   rates?: RateRow[];
-  cycles?: CycleRow[];
+  /** Exam settings only: the current exam, or null when none has been set yet. */
+  currentExam?: CurrentExam | null;
 }

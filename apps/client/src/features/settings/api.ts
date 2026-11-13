@@ -1,6 +1,5 @@
 import type {
-  CycleCreateInput,
-  CycleRow,
+  CurrentExam,
   RateRow,
   SettingsScope,
   SettingsScreenResponse,
@@ -9,7 +8,7 @@ import type {
 import { api } from '../../lib/api';
 
 export const settingsApi = (scope: SettingsScope) => ({
-  /** First view: every group's values plus the rates or cycles table, in one call. */
+  /** First view: every group's values plus the rates or the current exam, in one call. */
   screen: async () => (await api.get<SettingsScreenResponse>(`/settings/${scope}`)).data,
 
   saveGroup: async (groupId: string, values: Record<string, SettingValue>) =>
@@ -19,15 +18,12 @@ export const settingsApi = (scope: SettingsScope) => ({
   saveRates: async (rates: RateRow[]) =>
     (
       await api.put<{ rates: RateRow[] }>(`/settings/${scope}/rates`, {
-        rates: rates.map(({ dutyKey, claimHalfDay, claimFullDay, claimPerUnit, daLocal, daOutstation }) => ({
-          dutyKey, claimHalfDay, claimFullDay, claimPerUnit, daLocal, daOutstation,
+        rates: rates.map(({ dutyKey, claimHalfDay, claimFullDay, claimPerUnit, daHalfDay, daFullDay }) => ({
+          dutyKey, claimHalfDay, claimFullDay, claimPerUnit, daHalfDay, daFullDay,
         })),
       })
     ).data.rates,
 
-  createCycle: async (body: CycleCreateInput) =>
-    (await api.post<{ cycles: CycleRow[] }>('/settings/exam/cycles', body)).data.cycles,
-
-  setCurrentCycle: async (id: number) =>
-    (await api.post<{ cycles: CycleRow[] }>(`/settings/exam/cycles/${id}/current`)).data.cycles,
+  saveCurrentExam: async (body: CurrentExam) =>
+    (await api.put<{ currentExam: CurrentExam }>('/settings/exam/current-exam', body)).data.currentExam,
 });
