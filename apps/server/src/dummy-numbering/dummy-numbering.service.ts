@@ -35,7 +35,7 @@ export class DummyNumberingService {
   /** Every paper on the cycle's timetable with its registered students and how much of it is numbered. */
   async data(cycleId: number | null): Promise<DummyData> {
     if (cycleId === null) return { cycleId, papers: [] };
-    const [entries, counts, numbered] = await Promise.all([
+    const [entries, counts, numbered, absentRows] = await Promise.all([
       this.prisma.examTimetableEntry.findMany({
         where: { cycleId, NOT: { qpCode: '' } },
         include: { subject: { select: { code: true, name: true } } },
@@ -50,7 +50,9 @@ export class DummyNumberingService {
         WHERE te."cycleId" = ${cycleId} AND te."qpCode" <> ''
         GROUP BY te."qpCode"`),
       this.prisma.dummyNumber.groupBy({ by: ['qpCode', 'bookRefNo'], where: { cycleId }, _count: { _all: true }, _min: { dummyNo: true }, _max: { dummyNo: true } }),
+      this.prisma.examAttendance.groupBy({ by: ['qpCode'], where: { cycleId, present: false }, _count: { _all: true } }),
     ]);
+    const absentOf = new Map(absentRows.map((a) => [a.qpCode, a._count._all]));
     const registered = new Map(counts.map((c) => [c.qpCode, c.n]));
     const stored = new Map(numbered.map((n) => [n.qpCode, n]));
 
@@ -65,7 +67,7 @@ export class DummyNumberingService {
       const reg = registered.get(e.qpCode) ?? 0;
       papers.set(e.qpCode, {
         qpCode: e.qpCode, subjectCode: e.subject.code, subjectName: e.subject.name, alsoFor: [], examDate: isoDate(e.examDate), session: e.session,
-        registered: reg, absent: 0, appeared: reg, numbered: n?._count._all ?? 0, fromNo: n?._min.dummyNo ?? null, toNo: n?._max.dummyNo ?? null, bookRefNo: n?.bookRefNo ?? '',
+        registered: reg, absent: absentOf.get(e.qpCode) ?? 0, appeared: reg - (absentOf.get(e.qpCode) ?? 0), numbered: n?._count._all ?? 0, fromNo: n?._min.dummyNo ?? null, toNo: n?._max.dummyNo ?? null, bookRefNo: n?.bookRefNo ?? '',
       });
     }
     return { cycleId, papers: [...papers.values()] };
@@ -74,17 +76,19 @@ export class DummyNumberingService {
   /** The students registered for the paper, in register number order, with their saved dummy numbers. */
   async students(cycleId: number, qpCode: string): Promise<DummyStudents> {
     const subjectIds = await this.paperSubjects(cycleId, qpCode);
-    const [rows, numbers] = await Promise.all([
+    const [rows, numbers, absentees] = await Promise.all([
       this.prisma.nominalRollStudent.findMany({
         where: { roll: { cycleId }, subjects: { some: { subjectId: { in: subjectIds } } } },
         select: { studentId: true, student: { select: { name: true, registerNo: true, admissionNo: true } } },
       }),
       this.prisma.dummyNumber.findMany({ where: { cycleId, qpCode } }),
+      this.prisma.examAttendance.findMany({ where: { cycleId, qpCode, present: false }, select: { studentId: true } }),
     ]);
+    const absent = new Set(absentees.map((a) => a.studentId));
     const byStudent = new Map(numbers.map((n) => [n.studentId, n.dummyNo]));
     const seen = new Set<number>();
     const students = rows
-      .filter((r) => !seen.has(r.studentId) && seen.add(r.studentId))
+      .filter((r) => !absent.has(r.studentId) && !seen.has(r.studentId) && seen.add(r.studentId))
       .map((r) => ({ studentId: r.studentId, registerNo: r.student.registerNo ?? r.student.admissionNo, name: r.student.name, dummyNo: byStudent.get(r.studentId) ?? null }))
       .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
     return { qpCode, bookRefNo: numbers[0]?.bookRefNo ?? '', students };
