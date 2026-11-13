@@ -177,6 +177,7 @@ model ExamCycle {
   timetableEntries     ExamTimetableEntry[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
+  practicalSchedules   PracticalSchedule[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -355,6 +356,7 @@ model Subject {
   timetableEntries     ExamTimetableEntry[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
+  practicalSchedules   PracticalSchedule[]
   internalTimetable    ExamInternalTimetableEntry[]
   createdAt            DateTime                     @default(now())
   updatedAt            DateTime                     @updatedAt
@@ -464,6 +466,8 @@ model Staff {
   subjects              SubjectStaff[]
   qpOffers              QpSettingOffer[]
   examinerAppointments  ExaminerAppointment[]
+  practicalInternal     PracticalSchedule[]   @relation("PracticalInternal")
+  practicalExternal     PracticalSchedule[]   @relation("PracticalExternal")
 
   @@index([category])
   @@map("staff")
@@ -993,4 +997,35 @@ model ExamInternalTimetableEntry {
   @@unique([cycleId, testId, subjectId])
   @@index([cycleId, testId, examDate])
   @@map("internal_test_timetable_entries")
+}
+
+/// One practical exam sitting: a subject, batch and section on a date and session, in a venue, with its examiners.
+model PracticalSchedule {
+  id                 Int         @id @default(autoincrement())
+  cycleId            Int
+  cycle              ExamCycle   @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  subjectId          Int
+  subject            Subject     @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  batchYear          Int
+  /// Empty means every section.
+  section            String      @default("")
+  examDate           DateTime    @db.Date
+  session            ExamSession
+  fromTime           String      @default("")
+  toTime             String      @default("")
+  venue              String      @default("")
+  regFrom            String      @default("")
+  regTo              String      @default("")
+  internalExaminerId Int?
+  internalExaminer   Staff?      @relation("PracticalInternal", fields: [internalExaminerId], references: [id], onDelete: Restrict)
+  externalExaminerId Int?
+  externalExaminer   Staff?      @relation("PracticalExternal", fields: [externalExaminerId], references: [id], onDelete: Restrict)
+  strength           Int         @default(0)
+  createdAt          DateTime    @default(now())
+  createdById        Int?
+  updatedAt          DateTime    @updatedAt
+
+  @@index([cycleId, examDate])
+  @@index([subjectId])
+  @@map("practical_schedules")
 }
