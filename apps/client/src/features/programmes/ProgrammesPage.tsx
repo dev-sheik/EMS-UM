@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CHILD_KIND,
   KIND_LABEL,
+  emptyLevelConfig,
   type ProgrammeCreateInput,
   type ProgrammeKind,
   type ProgrammeUpdateInput,
@@ -15,7 +16,10 @@ import { emptyForm, fromDetail, toPayload, type ProgrammeForm as FormState } fro
 import { ProgrammeForm } from './ProgrammeForm';
 import { ProgrammeList } from './ProgrammeList';
 
-type Selection = { type: 'node'; id: number } | { type: 'new'; parentId: number | null };
+type Selection =
+  | { type: 'node'; id: number }
+  // baseId: a new academic-year version of this record (basic and academic details are copied from it).
+  | { type: 'new'; parentId: number | null; baseId?: number };
 
 export default function ProgrammesPage() {
   const queryClient = useQueryClient();
@@ -57,15 +61,24 @@ export default function ProgrammesPage() {
     ? parentNode ? (CHILD_KIND[parentNode.kind] ?? 'BRANCH') : 'LEVEL'
     : (detail?.kind ?? null);
 
+  const baseId = isNew ? (active.baseId ?? null) : null;
+  const baseDetail = useQuery({
+    queryKey: ['programmes', 'detail', baseId],
+    queryFn: () => programmesApi.detail(baseId as number),
+    enabled: baseId !== null,
+    staleTime: 30_000,
+  }).data;
+
   const context = useMemo(() => {
     if (isNew) {
+      if (baseDetail) return `New academic year of ${baseDetail.name}`;
       if (!parentNode) return 'New level';
       const chain: string[] = [];
       for (let n: typeof parentNode | undefined = parentNode; n; n = nodes.find((x) => x.id === n!.parentId)) chain.unshift(n.name);
       return `New ${KIND_LABEL[kind ?? 'BRANCH'].toLowerCase()} under ${chain.join(' › ')}`;
     }
     return detail ? `${KIND_LABEL[detail.kind]}${detail.path.length ? ` · under ${detail.path.map((p) => p.name).join(' › ')}` : ''}` : undefined;
-  }, [isNew, parentNode, nodes, kind, detail]);
+  }, [isNew, baseDetail, parentNode, nodes, kind, detail]);
 
   const parentLabel = useMemo(() => {
     if (isNew) {
@@ -87,12 +100,21 @@ export default function ProgrammesPage() {
 
   const initial = useMemo<FormState | null>(() => {
     if (isNew) {
+      // A new academic-year version: basic and academic details carry over; fees and the academic year start empty.
+      if (baseId !== null) {
+        if (!baseDetail) return null;
+        const config = emptyLevelConfig();
+        config.years = baseDetail.config.years;
+        config.semesters = baseDetail.config.semesters;
+        config.needPartNumber = baseDetail.config.needPartNumber;
+        return { ...emptyForm(), code: baseDetail.code, name: baseDetail.name, shortName: baseDetail.shortName, academicYear: '', config };
+      }
       if (newParentId === null) return emptyForm();
       return parentDetail ? { ...emptyForm(), config: structuredClone(parentDetail.config) } : null;
     }
     return detail ? fromDetail(detail) : null;
-  }, [isNew, newParentId, parentDetail, detail]);
-  const initialKey = isNew ? `new:${active.parentId}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
+  }, [isNew, baseId, baseDetail, newParentId, parentDetail, detail]);
+  const initialKey = isNew ? `new:${active.parentId}:${active.baseId ?? ''}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
 
   // Reload the form whenever a different node (or a freshly saved version) arrives.
   const [loadedKey, setLoadedKey] = useState('');
@@ -155,6 +177,12 @@ export default function ProgrammesPage() {
     setErrors([]);
     setSaved(false);
   };
+  const startNewVersion = () => {
+    if (!detail || !confirmDiscard()) return;
+    setSelection({ type: 'new', parentId: detail.parentId, baseId: detail.id });
+    setErrors([]);
+    setSaved(false);
+  };
   const change = (next: FormState) => {
     setForm(next);
     setSaved(false);
@@ -191,6 +219,9 @@ export default function ProgrammesPage() {
           <>
             {!isNew && (
               <>
+                <button type="button" disabled={busy || detail?.kind !== 'LEVEL'} onClick={startNewVersion} className={`${btn} border-line bg-surface text-fg`} title={detail?.kind === 'LEVEL' ? 'Start the same record for another academic year: basic and academic details are kept, everything else is empty' : 'Select a level to start a new regulation'}>
+                  New regulation
+                </button>
                 <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
                   Clone
                 </button>

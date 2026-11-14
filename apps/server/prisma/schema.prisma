@@ -215,6 +215,8 @@ model Programme {
   code           String
   name           String
   shortName      String            @default("")
+  /// Academic year (start year, for example 2025); records that existed before this column are 2025.
+  academicYear   Int               @default(2025)
   sortOrder      Int               @default(0)
   /// Level configuration (null on categories and branches).
   years          Int?
@@ -226,7 +228,7 @@ model Programme {
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
 
-  @@unique([parentId, code])
+  @@unique([parentId, code, academicYear])
   @@index([parentId])
   @@map("programmes")
 }

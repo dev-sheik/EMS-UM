@@ -22,15 +22,32 @@ const addBtn =
  */
 export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: Props) {
   const [search, setSearch] = useState('');
+  const [year, setYear] = useState('');
   const [closed, setClosed] = useState<Record<number, boolean>>({});
   const q = search.trim().toLowerCase();
 
+  const years = [...new Set(nodes.map((n) => n.academicYear).filter((y) => y > 0))].sort((a, b) => b - a);
+  // A node passes the year filter on its own year; its ancestors stay visible so it keeps its place.
+  const yearOk = (n: ProgrammeNode) => !year || String(n.academicYear) === year;
   const kids = (parentId: number | null) => nodes.filter((n) => n.parentId === parentId);
-  const visible = (n: ProgrammeNode): boolean => matches(n, q) || kids(n.id).some(visible);
+  const visible = (n: ProgrammeNode): boolean => (yearOk(n) && matches(n, q)) || kids(n.id).some(visible);
   const levels = kids(null).filter(visible);
 
   return (
     <>
+      <select
+        aria-label="Filter by academic year"
+        value={year}
+        onChange={(e) => setYear(e.target.value)}
+        className="mx-2 mt-2 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
+      >
+        <option value="">All academic years</option>
+        {years.map((y) => (
+          <option key={y} value={y}>
+            {y}
+          </option>
+        ))}
+      </select>
       <input
         type="search"
         aria-label="Search programmes and branches"
@@ -66,6 +83,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
                 </button>
                 <button type="button" onClick={() => onSelect(level.id)} className="min-w-0 flex-1 truncate py-2 text-left">
                   {level.name}
+                  {level.academicYear > 0 && <span className="ml-2 text-xs font-normal text-muted">{level.academicYear}</span>}
                 </button>
                 <span className="text-xs font-normal text-muted">{branchCount} branches</span>
                 {canEdit && (
@@ -77,7 +95,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
 
               {open &&
                 categories.map((category) => {
-                  const branches = kids(category.id).filter((b) => matches(b, q) || matches(category, q) || matches(level, q));
+                  const branches = kids(category.id).filter((b) => yearOk(b) && (matches(b, q) || matches(category, q) || matches(level, q)));
                   return (
                     <div key={category.id}>
                       <div
@@ -90,6 +108,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
                           className="min-w-0 flex-1 truncate text-left text-[11.5px] font-semibold uppercase tracking-wider text-muted hover:text-fg"
                         >
                           {category.name}
+                          {category.academicYear > 0 && <span className="ml-2 font-normal normal-case">{category.academicYear}</span>}
                         </button>
                         {canEdit && (
                           <button type="button" onClick={() => onNew(category.id)} className={addBtn} title="Add a branch under this category">
@@ -106,6 +125,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
                           className="flex w-full items-baseline gap-2.5 border-b border-l-[3px] border-b-line border-l-transparent py-1.5 pl-7 pr-3 text-left hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                         >
                           <span className="min-w-0 flex-1">{branch.name}</span>
+                          {branch.academicYear > 0 && <span className="text-xs text-muted">{branch.academicYear}</span>}
                           <span className="font-mono text-xs text-muted">{branch.code}</span>
                         </button>
                       ))}

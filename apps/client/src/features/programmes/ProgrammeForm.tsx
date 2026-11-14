@@ -73,6 +73,9 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
           <input id="p-branch" className={`${inputCls} bg-surface-2 text-muted`} readOnly tabIndex={-1}
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
+        <Field label="Academic year" htmlFor="p-academic-year">
+          <input id="p-academic-year" type="number" className={inputCls} min={2000} max={2100} value={form.academicYear} onChange={(e) => set({ academicYear: e.target.value })} />
+        </Field>
         <Field label="Short name" htmlFor="p-short">
           <input id="p-short" className={inputCls} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />
         </Field>
@@ -120,6 +123,7 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
             ))}
           </div>
 
+          {/* Hidden for now (stored as null): default valuation scheme and the three default examination terms tables.
           <SectionBar aside="Total maximum = internal + external">Default valuation scheme</SectionBar>
           <div className="overflow-x-auto px-3.5 py-3">
             <table className="w-full min-w-[640px] border-collapse">
@@ -200,6 +204,7 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
               </div>
             </div>
           ))}
+          */}
         </>
       )}
     </>
