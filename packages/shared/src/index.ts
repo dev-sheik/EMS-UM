@@ -33,3 +33,4 @@ export * from './student-results.js';
 export * from './moderation.js';
 export * from './grade-sheet.js';
 export * from './strength-report.js';
+export * from './seating.js';
