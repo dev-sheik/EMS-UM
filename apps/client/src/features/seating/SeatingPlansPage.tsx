@@ -302,11 +302,6 @@ export default function SeatingPlansPage() {
               {dates.map((d) => <option key={`${d.date}|${d.session}`} value={`${d.date}|${d.session}`}>{dmy(d.date)} · {sessionLabel(d.session)}</option>)}
             </select>
           </Field>
-          <Field id="sp-arrange" label="Arrange by">
-            <select id="sp-arrange" className={inputCls} disabled={locked} value={settings.arrangement} onChange={(e) => change({ arrangement: e.target.value as SeatingArrangement })}>
-              {SEATING_ARRANGEMENTS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
-            </select>
-          </Field>
           <Field id="sp-order" label="Hall order">
             <select id="sp-order" className={inputCls} disabled={locked} value={settings.hallOrder} onChange={(e) => change({ hallOrder: e.target.value as HallFillOrder })}>
               {HALL_FILL_ORDERS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -317,11 +312,22 @@ export default function SeatingPlansPage() {
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded border border-line bg-surface px-3.5 py-2.5 text-[13px]">
           <fieldset className="flex flex-wrap items-center gap-3" disabled={locked}>
             <legend className="sr-only">Seating pattern</legend>
-            <span className="text-xs text-muted">Pattern</span>
+            <span className="text-xs font-semibold uppercase text-muted">Pattern</span>
             {SEATING_PATTERNS.map((p) => (
               <label key={p.value} className="flex items-center gap-1.5">
-                <input type="radio" name="sp-pattern" checked={settings.pattern === p.value} onChange={() => change({ pattern: p.value })} />
+                {/* One is always ticked: ticking another moves the tick, and the ticked one stays ticked. */}
+                <input type="checkbox" checked={settings.pattern === p.value} onChange={() => change({ pattern: p.value })} />
                 {p.label}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="flex flex-wrap items-center gap-3" disabled={locked}>
+            <legend className="sr-only">Seed</legend>
+            <span className="text-xs font-semibold uppercase text-muted">Seed</span>
+            {SEATING_ARRANGEMENTS.map((a) => (
+              <label key={a.value} className="flex items-center gap-1.5">
+                <input type="checkbox" checked={settings.arrangement === a.value} onChange={() => change({ arrangement: a.value })} />
+                {a.label}
               </label>
             ))}
           </fieldset>
