@@ -21,7 +21,17 @@ setup('create a read-only user', async ({ request }) => {
       mustChangePassword: false,
       roleIds: [],
       restrictions: [],
-      overrides: [{ module: 'programmes-branches', level: 'READ', expiresAt: null, reason: null }],
+      overrides: [
+        { module: 'programmes-branches', level: 'READ', expiresAt: null, reason: null },
+        { module: 'nominal-roll', level: 'READ', expiresAt: null, reason: null },
+        { module: 'student-subject-changes', level: 'READ', expiresAt: null, reason: null },
+        { module: 'qp-code-assignment', level: 'READ', expiresAt: null, reason: null },
+        { module: 'exam-timetable', level: 'READ', expiresAt: null, reason: null },
+        { module: 'exam-application-forms', level: 'READ', expiresAt: null, reason: null },
+        { module: 'qp-setting-receipts', level: 'READ', expiresAt: null, reason: null },
+        { module: 'examiner-appointments', level: 'READ', expiresAt: null, reason: null },
+        { module: 'internal-test-timetable', level: 'READ', expiresAt: null, reason: null },
+      ],
       password: READER_PASSWORD,
     },
   });

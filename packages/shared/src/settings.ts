@@ -26,6 +26,8 @@ export interface SettingDef {
   numeric?: boolean;
   /** A number or amount that may be left empty. */
   optional?: boolean;
+  /** Text shown in a larger box that can hold several lines. */
+  multiline?: boolean;
   help?: string;
 }
 
@@ -327,6 +329,41 @@ export const EXAM_GROUPS: readonly SettingGroup[] = [
           flag('exam.dummyAutoShuffle', 'Dummy number auto shuffle mode'),
           num('exam.scriptsPerCover', 'Answer scripts per cover', 1, 500, null),
         ],
+      },
+    ],
+  },
+  {
+    id: 'qpLetters',
+    name: 'Question paper letters',
+    sub: 'Duration and wording of appointment orders',
+    kind: 'form',
+    sections: [
+      {
+        fields: [
+          num('exam.qpDurationHours', 'Examination duration on the appointment order (hours)', 1, 12, 3),
+          text('exam.qpLetter.instructions', 'Question paper submission instructions', {
+            multiline: true,
+            maxLength: 1000,
+            default:
+              'Please send the question paper set(s) together with the scheme of valuation in a sealed cover marked CONFIDENTIAL, by hand or by registered post, on or before the expected date.',
+          }),
+          text('exam.qpLetter.remuneration', 'Remuneration instructions', {
+            multiline: true,
+            maxLength: 600,
+            default: 'Remuneration will be paid at the institution\'s rates on receipt of the claim form, which is enclosed.',
+          }),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'gradeSheets',
+    name: 'Grade sheets',
+    sub: 'Wording on the consolidated grade sheet',
+    kind: 'form',
+    sections: [
+      {
+        fields: [text('exam.gradeSheetMedium', 'Medium of instruction on grade sheets', { default: 'English', maxLength: 40 })],
       },
     ],
   },

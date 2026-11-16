@@ -151,3 +151,39 @@ body {
     outline-offset: 2px;
   }
 }
+
+/* Printing a screen (for example the nominal roll): hide the menus and let the content run over as many pages as it needs. */
+@media print {
+  header,
+  nav {
+    display: none !important;
+  }
+  html,
+  body,
+  #root,
+  #root > div,
+  main {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+}
+
+/* Examination application forms are A4 portrait, one student to a page. */
+@page application {
+  size: A4 portrait;
+  margin: 10mm;
+}
+.page-application {
+  page: application;
+}
+.application-sheet {
+  break-after: page;
+}
+.application-sheet:last-child {
+  break-after: auto;
+}

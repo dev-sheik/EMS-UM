@@ -151,6 +151,11 @@ function Control({ def, value, onChange }: { def: SettingDef; value: SettingValu
         <input id={def.key} type="date" className={inputCls} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
       );
     default:
+      if (def.multiline) {
+        return (
+          <textarea id={def.key} rows={4} className={inputCls} maxLength={def.maxLength ?? 1000} value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+        );
+      }
       return (
         <input id={def.key} type="text" className={inputCls} maxLength={def.maxLength ?? 200} value={String(value ?? '')}
           inputMode={def.numeric ? 'numeric' : undefined}
