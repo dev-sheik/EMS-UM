@@ -222,7 +222,7 @@ export default function ProgrammesPage() {
                 <button type="button" disabled={busy || detail?.kind !== 'LEVEL'} onClick={startNewVersion} className={`${btn} border-line bg-surface text-fg`} title={detail?.kind === 'LEVEL' ? 'Start the same record for another academic year: basic and academic details are kept, everything else is empty' : 'Select a level to start a new regulation'}>
                   New regulation
                 </button>
-                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
+                <button type="button" disabled={busy} onClick={() => { if (confirmDiscard()) clone.mutate(); }} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
                   Clone
                 </button>
                 <button
