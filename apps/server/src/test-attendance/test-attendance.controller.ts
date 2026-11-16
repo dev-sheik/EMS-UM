@@ -50,10 +50,10 @@ export class TestAttendanceController {
   @RequireAccess('internal-test-attendance', 'READ')
   @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   @Header('Content-Disposition', 'attachment; filename="test-attendance.xlsx"')
-  async export(@Query('cycleId') cycleId?: string, @Query('testId') testId?: string, @Query('subjectId') subjectId?: string): Promise<StreamableFile> {
+  async export(@Query('cycleId') cycleId?: string, @Query('testId') testId?: string, @Query('subjectId') subjectId?: string, @Query('hallId') hallId?: string): Promise<StreamableFile> {
     const [c, t, s] = [positiveInt(cycleId), positiveInt(testId), positiveInt(subjectId)];
     if (c === undefined || t === undefined || s === undefined) throw new BadRequestException('Choose the exam cycle, test and subject first.');
-    return new StreamableFile(await this.attendance.export(c, t, s));
+    return new StreamableFile(await this.attendance.export(c, t, s, positiveInt(hallId) ?? null));
   }
 
   @Get()

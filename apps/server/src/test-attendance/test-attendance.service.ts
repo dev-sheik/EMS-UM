@@ -9,6 +9,7 @@ import type {
   TestAttendanceStudents,
 } from '@ems/shared';
 import { ExamApplicationsService } from '../exam-applications/exam-applications.service.js';
+import { SeatingLookupService } from '../seating-plans/seating-lookup.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
@@ -24,6 +25,7 @@ export class TestAttendanceService {
     private readonly prisma: PrismaService,
     private readonly tests: InternalTestsService,
     private readonly applications: ExamApplicationsService,
+    private readonly seating: SeatingLookupService,
   ) {}
 
   async screen(cycleId?: number, testId?: number): Promise<TestAttendanceScreen> {
@@ -77,13 +79,15 @@ export class TestAttendanceService {
       }),
       this.prisma.internalTestAttendance.findMany({ where: { cycleId, testId, subjectId } }),
     ]);
+    const entry = await this.prisma.examInternalTimetableEntry.findUnique({ where: { cycleId_testId_subjectId: { cycleId, testId, subjectId } } });
+    const plan = entry?.examDate && entry.session ? await this.seating.forSession({ cycleId, kind: 'INTERNAL_TEST', testId, date: entry.examDate, session: entry.session }) : null;
     const byStudent = new Map(marks.map((m) => [m.studentId, m.present]));
     const seen = new Set<number>();
     const students = rows
       .filter((r) => !seen.has(r.studentId) && seen.add(r.studentId))
-      .map((r) => ({ studentId: r.studentId, registerNo: r.student.registerNo ?? r.student.admissionNo, name: r.student.name, present: byStudent.get(r.studentId) ?? true }))
+      .map((r) => ({ studentId: r.studentId, registerNo: r.student.registerNo ?? r.student.admissionNo, name: r.student.name, present: byStudent.get(r.studentId) ?? true, hallId: plan?.byStudent.get(r.studentId)?.hallId ?? null, hallName: plan?.byStudent.get(r.studentId)?.hallName ?? '', seatNo: plan?.byStudent.get(r.studentId)?.seatNo ?? null }))
       .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
-    return { taken: marks.length > 0, students };
+    return { taken: marks.length > 0, students, halls: plan?.halls ?? [] };
   }
 
   /** Replaces the subject's attendance sheet. */
@@ -117,14 +121,15 @@ export class TestAttendanceService {
   }
 
   /** The full attendance list of one subject as an Excel file. */
-  async export(cycleId: number, testId: number, subjectId: number): Promise<Buffer> {
-    const [{ students }, entry] = await Promise.all([
+  async export(cycleId: number, testId: number, subjectId: number, hallId: number | null = null): Promise<Buffer> {
+    const [{ students: everyone }, entry] = await Promise.all([
       this.students(cycleId, testId, subjectId),
       this.prisma.examInternalTimetableEntry.findUnique({
         where: { cycleId_testId_subjectId: { cycleId, testId, subjectId } },
         include: { subject: { select: { code: true, name: true } }, test: { select: { name: true } } },
       }),
     ]);
+    const students = hallId === null ? everyone : everyone.filter((s) => s.hallId === hallId);
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Attendance');
     sheet.addRow([`${entry?.test.name ?? ''} attendance: ${entry?.subject.code ?? ''} ${entry?.subject.name ?? ''} ${isoDate(entry?.examDate ?? null)} ${entry?.session ? SESSION[entry.session] : ''}`]).font = { bold: true, size: 13 };

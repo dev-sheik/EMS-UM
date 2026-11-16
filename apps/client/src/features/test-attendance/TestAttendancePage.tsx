@@ -52,6 +52,7 @@ export default function TestAttendancePage() {
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [printing, setPrinting] = useState<{ kind: 'REPORT' | 'LABELS'; setup: DummySetup | null } | null>(null);
+  const [hallFilter, setHallFilter] = useState<number | null>(null);
 
   const screen = useQuery({ queryKey: ['test-attendance', 'screen'], queryFn: async () => (await api.get<TestAttendanceScreen>('/test-attendance/screen')).data });
   const start = screen.data;
@@ -76,14 +77,20 @@ export default function TestAttendancePage() {
   });
   const saved0 = useMemo(() => new Set((studentsQuery.data?.students ?? []).filter((s) => !s.present).map((s) => s.studentId)), [studentsQuery.data]);
   const absentNow = absent ?? saved0;
-  const students = useMemo(() => (studentsQuery.data?.students ?? []).map((s) => ({ ...s, present: !absentNow.has(s.studentId) })), [studentsQuery.data, absentNow]);
+  // The whole subject is what is saved; a hall filter only narrows what is shown, counted and printed.
+  const all = useMemo(() => (studentsQuery.data?.students ?? []).map((s) => ({ ...s, present: !absentNow.has(s.studentId) })), [studentsQuery.data, absentNow]);
+  const halls = studentsQuery.data?.halls ?? [];
+  const hallName = halls.find((h) => h.id === hallFilter)?.name ?? '';
+  const students = hallFilter === null ? all : all.filter((s) => s.hallId === hallFilter);
   const absentees = students.filter((s) => !s.present);
+  const hasSeats = halls.length > 0;
   const dirty = absent !== null;
 
   const choose = (next: typeof choice) => {
     if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     setChoice({ ...choice, ...next });
     setSubjectId(null);
+    setHallFilter(null);
     setAbsent(null);
     setErrors([]);
     setSaved(false);
@@ -91,6 +98,7 @@ export default function TestAttendancePage() {
   const choosePaper = (id: number) => {
     if (dirty && !window.confirm('Discard your unsaved changes?')) return;
     setSubjectId(id);
+    setHallFilter(null);
     setAbsent(null);
     setErrors([]);
     setSaved(false);
@@ -107,7 +115,7 @@ export default function TestAttendancePage() {
 
   const save = useMutation({
     mutationFn: async () =>
-      (await api.put<TestAttendanceData>('/test-attendance', { cycleId, testId, subjectId: paper?.subjectId, entries: students.map((s) => ({ studentId: s.studentId, present: s.present })) })).data,
+      (await api.put<TestAttendanceData>('/test-attendance', { cycleId, testId, subjectId: paper?.subjectId, entries: all.map((s) => ({ studentId: s.studentId, present: s.present })) })).data,
     onSuccess: (result) => {
       if (isStart) queryClient.setQueryData(['test-attendance', 'screen'], (old: TestAttendanceScreen | undefined) => (old ? { ...old, ...result } : old));
       else queryClient.setQueryData(['test-attendance', 'data', cycleId, testId], result);
@@ -119,7 +127,7 @@ export default function TestAttendancePage() {
     onError: (error) => setErrors(errorLines(error)),
   });
   const download = useMutation({
-    mutationFn: async () => (await api.get<Blob>('/test-attendance/export', { params: { cycleId, testId, subjectId: paper?.subjectId }, responseType: 'blob' })).data,
+    mutationFn: async () => (await api.get<Blob>('/test-attendance/export', { params: { cycleId, testId, subjectId: paper?.subjectId, ...(hallFilter !== null && { hallId: hallFilter }) }, responseType: 'blob' })).data,
     onSuccess: (blob) => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -236,6 +244,16 @@ export default function TestAttendancePage() {
               {!paper && <p className="text-muted">{emptyText}</p>}
               {paper && (
                 <>
+                  {hasSeats && (
+                    <div className="mb-3 flex items-center gap-2">
+                      <label htmlFor="ta-hall" className="text-xs text-muted">Hall</label>
+                      <select id="ta-hall" className="rounded border border-line bg-surface px-2 py-1 text-[13px]" value={hallFilter ?? ''} onChange={(e) => setHallFilter(e.target.value === '' ? null : Number(e.target.value))}>
+                        <option value="">All halls</option>
+                        {halls.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                      </select>
+                      <span className="text-xs text-muted">From the saved seating plan; saving always covers the whole subject.</span>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('REPORT')} title={dirty ? 'Save first to print' : undefined}>Print Attendance Report</button>
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('LABELS')}>Print Answer Booklet Cover Label</button>
@@ -250,7 +268,8 @@ export default function TestAttendancePage() {
                   )}
 
                   <p className="mt-3 text-[13px]" role="status" aria-label="Abstract">
-                    Total registered: <b>{students.length}</b> · Present: <b>{students.length - absentees.length}</b> · Absent: <b>{absentees.length}</b>
+                    {hallFilter !== null && <b>{hallName}: </b>}Total registered: <b>{students.length}</b> · Present: <b>{students.length - absentees.length}</b> · Absent: <b>{absentees.length}</b>
+                    {hallFilter !== null && <span className="text-muted"> (whole subject: {all.length} registered)</span>}
                     {!studentsQuery.data?.taken && students.length > 0 && !dirty && <span className="text-muted"> (attendance not taken yet; everyone shows as present)</span>}
                   </p>
 
@@ -262,7 +281,7 @@ export default function TestAttendancePage() {
                         <table className="w-full border-collapse text-[13px]">
                           <thead>
                             <tr className="text-left text-xs">
-                              {['S.No', 'Register No.', 'Name of the student', 'Present'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
+                              {['S.No', 'Register No.', 'Name of the student', ...(hasSeats ? ['Hall', 'Seat'] : []), 'Present'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
                             </tr>
                           </thead>
                           <tbody>
@@ -271,6 +290,8 @@ export default function TestAttendancePage() {
                                 <td className="px-2 py-1.5">{i + 1}</td>
                                 <td className="px-2 py-1.5 font-mono text-xs">{s.registerNo}</td>
                                 <td className="px-2 py-1.5">{s.name}</td>
+                                {hasSeats && <td className="px-2 py-1.5">{s.hallName}</td>}
+                                {hasSeats && <td className="px-2 py-1.5">{s.seatNo ?? ''}</td>}
                                 <td className="px-2 py-1.5"><input type="checkbox" aria-label={`Present: ${s.registerNo}`} checked={s.present} onChange={() => toggle(s.studentId)} /></td>
                               </tr>
                             ))}
@@ -314,7 +335,7 @@ export default function TestAttendancePage() {
           {printing.kind === 'LABELS' ? (
             <CoverLabels testName={test?.name ?? ''} paper={paper} students={students.filter((s) => s.present)} />
           ) : (
-            printing.setup && <TestAttendanceReport setup={printing.setup} testName={test?.name ?? ''} paper={paper} students={students} />
+            printing.setup && <TestAttendanceReport setup={printing.setup} testName={test?.name ?? ''} paper={paper} students={students} hallName={hallName} />
           )}
         </div>
       )}

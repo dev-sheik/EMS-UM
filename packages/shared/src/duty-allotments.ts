@@ -65,6 +65,14 @@ export interface DutyStaffPick {
   institution: string;
 }
 
+/** A hall as it stands for a duty date and session: students seated in it by the seating plans, and duties already given for it. */
+export interface DutyHallHint {
+  hallId: number;
+  name: string;
+  seated: number;
+  duties: number;
+}
+
 export interface DutyData {
   cycleId: number | null;
   allotments: DutyAllotment[];

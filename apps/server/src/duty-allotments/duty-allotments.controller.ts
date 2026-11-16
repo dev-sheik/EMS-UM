@@ -5,6 +5,7 @@ import {
   type DutyAllotmentInput,
   type DutyBulkInput,
   type DutyData,
+  type DutyHallHint,
   type DutyScreen,
   type DutySetup,
 } from '@ems/shared';
@@ -47,6 +48,15 @@ export class DutyAllotmentsController {
     const id = positiveInt(cycleId);
     if (id === undefined) throw new BadRequestException('Choose the exam cycle first.');
     return this.duties.setup(id);
+  }
+
+  /** Halls with a seating plan on a date and session, for choosing the hall of a duty. */
+  @Get('halls')
+  @RequireAccess('duty-allotments', 'READ')
+  halls(@Query('cycleId') cycleId?: string, @Query('date') date?: string, @Query('session') session?: string): Promise<DutyHallHint[]> {
+    const id = positiveInt(cycleId);
+    if (id === undefined || !date || (session !== 'FORENOON' && session !== 'AFTERNOON')) throw new BadRequestException('Choose the exam cycle, date and session first.');
+    return this.duties.hallHints(id, date, session);
   }
 
   @Get()
