@@ -162,12 +162,23 @@ export default function ProgrammesPage() {
     },
     onError: (error) => setErrors(errorLines(error)),
   });
-  const busy = save.isPending || clone.isPending || remove.isPending;
+  const [notice, setNotice] = useState('');
+  const copyDown = useMutation({
+    mutationFn: (id: number) => programmesApi.copyChildren(id),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
+      setErrors([]);
+      setNotice(`${result.created} created${result.skipped ? `, ${result.skipped} already there` : ''}.`);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = copyDown.isPending || save.isPending || clone.isPending || remove.isPending;
 
   const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
   const select = (id: number) => {
     if (!confirmDiscard()) return;
     setSelection({ type: 'node', id });
+    setNotice('');
     setErrors([]);
     setSaved(false);
   };
@@ -197,9 +208,20 @@ export default function ProgrammesPage() {
       listTitle="Programmes & Branches"
       listActions={
         canEdit && (
-          <button type="button" onClick={() => startNew(null)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
-            New level
-          </button>
+          <>
+            <button type="button" onClick={() => startNew(null)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+              New level
+            </button>
+            <button
+              type="button"
+              disabled={busy || detail?.kind !== 'LEVEL'}
+              onClick={startNewVersion}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50"
+              title={detail?.kind === 'LEVEL' ? 'Start the same record for another academic year: basic and academic details are kept, everything else is empty' : 'Select a level to start a new regulation'}
+            >
+              New regulation
+            </button>
+          </>
         )
       }
       list={
@@ -209,6 +231,7 @@ export default function ProgrammesPage() {
           canEdit={canEdit}
           onSelect={select}
           onNew={(parentId) => startNew(parentId)}
+          onCopyDown={(id) => copyDown.mutate(id)}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -219,9 +242,6 @@ export default function ProgrammesPage() {
           <>
             {!isNew && (
               <>
-                <button type="button" disabled={busy || detail?.kind !== 'LEVEL'} onClick={startNewVersion} className={`${btn} border-line bg-surface text-fg`} title={detail?.kind === 'LEVEL' ? 'Start the same record for another academic year: basic and academic details are kept, everything else is empty' : 'Select a level to start a new regulation'}>
-                  New regulation
-                </button>
                 <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
                   Clone
                 </button>
@@ -245,6 +265,11 @@ export default function ProgrammesPage() {
         ) : undefined
       }
     >
+      {notice && (
+        <div role="status" className="m-3 rounded bg-surface-2 px-3 py-2 text-[13px]">
+          {notice}
+        </div>
+      )}
       {errors.length > 0 && (
         <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
           <b>That could not be done.</b>

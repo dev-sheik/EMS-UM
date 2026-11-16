@@ -8,6 +8,18 @@ interface Props {
   onSelect: (id: number) => void;
   /** Start a new node under this parent (null for a new top-level level). */
   onNew: (parentId: number) => void;
+  /** Create under a node what sat under it in the nearest earlier academic year. */
+  onCopyDown: (id: number) => void;
+}
+
+/** A square with a down arrow: bring down what sat under this record in the earlier academic year. */
+function CopyDownIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.5" />
+      <path d="M8 4.5v5.5M5.5 8l2.5 2.5L10.5 8" />
+    </svg>
+  );
 }
 
 const matches = (n: ProgrammeNode, q: string) =>
@@ -20,13 +32,26 @@ const addBtn =
  * Grouped list: each level is a collapsible header, with its categories as sub-headings and
  * its branches as rows. The hierarchy is only three levels deep, so no tree widget is needed.
  */
-export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: Props) {
+export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onCopyDown }: Props) {
   const [search, setSearch] = useState('');
-  const [year, setYear] = useState('');
+  // Opens on the newest academic year; "All academic years" is chosen on purpose (empty text).
+  const [pickedYear, setYear] = useState<string | undefined>(undefined);
   const [closed, setClosed] = useState<Record<number, boolean>>({});
   const q = search.trim().toLowerCase();
 
   const years = [...new Set(nodes.map((n) => n.academicYear).filter((y) => y > 0))].sort((a, b) => b - a);
+  const year = pickedYear ?? (years[0] ? String(years[0]) : '');
+  /** Whether an earlier academic year of this record has something under it that could be copied down. */
+  const hasEarlier = (n: ProgrammeNode) => {
+    const parentCode = n.parentId === null ? null : (nodes.find((x) => x.id === n.parentId)?.code ?? null);
+    return nodes.some(
+      (o) =>
+        o.id !== n.id && o.kind === n.kind && o.code === n.code && o.academicYear < n.academicYear && o.academicYear > 0 &&
+        (n.parentId === null ? o.parentId === null : nodes.find((x) => x.id === o.parentId)?.code === parentCode) &&
+        nodes.some((c) => c.parentId === o.id),
+    );
+  };
+  const copyBtn = 'inline-flex items-center rounded border border-line bg-surface px-1.5 py-1 text-fg hover:border-brand-2';
   // A node passes the year filter on its own year; its ancestors stay visible so it keeps its place.
   const yearOk = (n: ProgrammeNode) => !year || String(n.academicYear) === year;
   const kids = (parentId: number | null) => nodes.filter((n) => n.parentId === parentId);
@@ -91,6 +116,11 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
                     + category
                   </button>
                 )}
+                {canEdit && hasEarlier(level) && (
+                  <button type="button" onClick={() => window.confirm(`Create every category of the earlier academic year under "${level.name}" ${level.academicYear}, with this level's fees?`) && onCopyDown(level.id)} className={copyBtn} aria-label={`Copy all categories from the earlier academic year into ${level.name} ${level.academicYear}`} title="Create all categories from the earlier academic year, with this level's fees">
+                    <CopyDownIcon />
+                  </button>
+                )}
               </div>
 
               {open &&
@@ -113,6 +143,11 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew }: P
                         {canEdit && (
                           <button type="button" onClick={() => onNew(category.id)} className={addBtn} title="Add a branch under this category">
                             + branch
+                          </button>
+                        )}
+                        {canEdit && hasEarlier(category) && (
+                          <button type="button" onClick={() => window.confirm(`Create every branch of the earlier academic year under "${category.name}" ${category.academicYear}, with this category's fees?`) && onCopyDown(category.id)} className={copyBtn} aria-label={`Copy all branches from the earlier academic year into ${category.name} ${category.academicYear}`} title="Create all branches from the earlier academic year, with this category's fees">
+                            <CopyDownIcon />
                           </button>
                         )}
                       </div>

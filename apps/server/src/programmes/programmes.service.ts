@@ -80,7 +80,9 @@ export class ProgrammesService {
       select: { id: true, parentId: true, kind: true, code: true, name: true, shortName: true, academicYear: true },
     });
     const nodes = rows.map(toNode);
-    const id = selectedId ?? nodes.find((n) => n.kind === 'LEVEL')?.id;
+    // Opens on the newest academic year's level unless a node was asked for.
+    const latestLevel = nodes.filter((n) => n.kind === 'LEVEL').sort((a, b) => b.academicYear - a.academicYear)[0];
+    const id = selectedId ?? latestLevel?.id;
     const selected = id === undefined ? null : await this.find(id);
     return { nodes, selected };
   }
@@ -203,6 +205,73 @@ export class ProgrammesService {
     return this.detail(copy.id);
   }
 
+  /**
+   * Creates, under a node, everything that sat directly under the same node in the nearest earlier academic year
+   * (a level gets that year's categories, a category gets its branches). The new ones take this node's configuration,
+   * including the fees set on it for the new academic year. Codes it already has are left alone.
+   */
+  async copyChildren(id: number, actorId: number): Promise<{ created: number; skipped: number }> {
+    const target = await this.prisma.programme.findUnique({ where: { id }, include: { parent: true } });
+    if (!target) throw new NotFoundException('Programme not found');
+    const childKind = CHILD_KIND[target.kind];
+    if (!childKind) throw new BadRequestException('A branch cannot have anything under it');
+    const source = await this.previousVersion(target);
+    if (!source) throw new BadRequestException('There is no earlier academic year of this record with anything under it to copy.');
+
+    const [children, existing] = await Promise.all([
+      this.prisma.programme.findMany({ where: { parentId: source.id }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] }),
+      this.prisma.programme.findMany({ where: { parentId: id }, select: { code: true, sortOrder: true } }),
+    ]);
+    const have = new Set(existing.map((e) => e.code));
+    const fresh = children.filter((c) => !have.has(c.code));
+    let order = Math.max(0, ...existing.map((e) => e.sortOrder));
+    const settings = configData(readConfig(await this.prisma.programme.findUniqueOrThrow({ where: { id }, include: detailInclude })));
+    await this.prisma.$transaction(async (tx) => {
+      for (const child of fresh) {
+        await tx.programme.create({
+          data: {
+            parentId: id,
+            kind: childKind,
+            code: child.code,
+            name: child.name,
+            shortName: child.shortName,
+            academicYear: target.academicYear,
+            sortOrder: ++order,
+            ...settings,
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: { userId: actorId, action: 'PROGRAMME_CHILDREN_COPIED', entity: 'programme', entityId: String(id), details: { from: source.id, created: fresh.length, skipped: children.length - fresh.length } },
+      });
+    });
+    return { created: fresh.length, skipped: children.length - fresh.length };
+  }
+
+  /**
+   * The fee structure a batch follows: that of the record for the same programme / category / branch in the newest
+   * academic year that is not later than the batch. An older batch keeps the structure it joined under when a newer one is made.
+   */
+  async feesForBatch(branchId: number, batchYear: number): Promise<{ academicYear: number; fees: LevelConfig['fees'] }> {
+    const branch = await this.prisma.programme.findUnique({ where: { id: branchId }, include: { parent: { include: { parent: true } } } });
+    if (!branch) throw new NotFoundException('Branch not found');
+    const lineage: Prisma.ProgrammeWhereInput = {
+      kind: branch.kind,
+      code: branch.code,
+      academicYear: { lte: batchYear },
+      ...(branch.parent
+        ? { parent: { code: branch.parent.code, ...(branch.parent.parent ? { parent: { code: branch.parent.parent.code } } : {}) } }
+        : { parentId: null }),
+    };
+    const chosen =
+      (await this.prisma.programme.findFirst({ where: lineage, orderBy: { academicYear: 'desc' }, include: { parent: { include: { parent: true } } } })) ?? branch;
+    // The nearest node (itself, its category, its level) that sets fees.
+    for (let node: { fees: unknown; parent?: unknown } | null = chosen; node; node = (node.parent as typeof node) ?? null) {
+      if (node.fees) return { academicYear: chosen.academicYear, fees: { ...emptyLevelConfig().fees, ...(node.fees as Partial<LevelConfig['fees']>) } };
+    }
+    return { academicYear: chosen.academicYear, fees: emptyLevelConfig().fees };
+  }
+
   async remove(id: number, actorId: number): Promise<void> {
     const existing = await this.prisma.programme.findUnique({ where: { id }, include: { _count: { select: { children: true } } } });
     if (!existing) throw new NotFoundException('Programme not found');
@@ -225,6 +294,22 @@ export class ProgrammesService {
   }
 
   /* ---------- helpers ---------- */
+
+  /** The record for the same place in the nearest earlier academic year that has something under it. */
+  private async previousVersion(target: { id: number; kind: ProgrammeKind; code: string; academicYear: number; parent: { code: string } | null }) {
+    const candidates = await this.prisma.programme.findMany({
+      where: {
+        kind: target.kind,
+        code: target.code,
+        id: { not: target.id },
+        academicYear: { lt: target.academicYear },
+        ...(target.parent ? { parent: { code: target.parent.code } } : { parentId: null }),
+      },
+      include: { _count: { select: { children: true } } },
+      orderBy: { academicYear: 'desc' },
+    });
+    return candidates.find((c) => c._count.children > 0) ?? null;
+  }
 
   private async find(id: number): Promise<ProgrammeDetail | null> {
     const row = await this.prisma.programme.findUnique({ where: { id }, include: detailInclude });

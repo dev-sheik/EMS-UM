@@ -15,6 +15,8 @@ export const programmesApi = {
   update: async (id: number, body: ProgrammeUpdateInput) =>
     (await api.put<ProgrammeDetail>(`/programmes/${id}`, body)).data,
   clone: async (id: number) => (await api.post<ProgrammeDetail>(`/programmes/${id}/clone`)).data,
+  /** Creates under a node what sat under it in the nearest earlier academic year (categories for a level, branches for a category). */
+  copyChildren: async (id: number) => (await api.post<{ created: number; skipped: number }>(`/programmes/${id}/copy-children`)).data,
   remove: async (id: number) => {
     await api.delete(`/programmes/${id}`);
   },

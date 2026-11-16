@@ -25,6 +25,13 @@ export class ProgrammesController {
     return this.programmes.screen(Number.isInteger(id) && id > 0 ? id : undefined);
   }
 
+  /** The fee structure a student of this branch and batch follows. */
+  @Get('fees')
+  @RequireAccess('programmes-branches', 'READ')
+  fees(@Query('branchId', ParseIntPipe) branchId: number, @Query('batchYear', ParseIntPipe) batchYear: number) {
+    return this.programmes.feesForBatch(branchId, batchYear);
+  }
+
   @Get(':id')
   @RequireAccess('programmes-branches', 'READ')
   detail(@Param('id', ParseIntPipe) id: number): Promise<ProgrammeDetail> {
@@ -54,6 +61,12 @@ export class ProgrammesController {
   @RequireAccess('programmes-branches', 'FULL')
   clone(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<ProgrammeDetail> {
     return this.programmes.clone(id, actor.id);
+  }
+
+  @Post(':id/copy-children')
+  @RequireAccess('programmes-branches', 'FULL')
+  copyChildren(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<{ created: number; skipped: number }> {
+    return this.programmes.copyChildren(id, actor.id);
   }
 
   @Delete(':id')
