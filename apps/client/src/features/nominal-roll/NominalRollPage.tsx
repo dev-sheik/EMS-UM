@@ -9,6 +9,16 @@ import { nominalRollApi } from './api';
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
 const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]} · ${TERM[c.term]}${c.isCurrent ? ' (current)' : ''}`;
+type Term = CycleOption['term'];
+type Semester = CycleOption['semester'];
+/** What the person picks; the exam cycle is the one held in that year, semester and term. */
+interface Choice {
+  year?: number;
+  semester?: Semester;
+  term?: Term;
+  batchYear?: number;
+  branchId?: number;
+}
 const KIND_LABEL = { REGULAR: 'Regular', ARREAR: 'Arrear', IMPROVEMENT: 'Improvement' } as const;
 
 const selectCls = 'w-full rounded border border-line bg-surface px-2 py-1.5';
@@ -25,7 +35,8 @@ export default function NominalRollPage() {
   const { can } = useAccess();
   const canEdit = can('nominal-roll', 'FULL');
 
-  const [choice, setChoice] = useState<Partial<NominalRollFilter>>({});
+  const [choice, setChoice] = useState<Choice>({});
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<NominalRollData | null>(null);
   const [edits, setEdits] = useState<RollStudent[] | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -36,8 +47,20 @@ export default function NominalRollPage() {
   const cycles = useMemo(() => screen.data?.cycles ?? [], [screen.data]);
   const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
 
+  // The screen opens on the current exam cycle; the year, semester and term then pick the cycle.
+  const startCycle = cycles.find((c) => c.id === screen.data?.filter.cycleId);
+  const programmeYears = useMemo(() => screen.data?.academicYears ?? [], [screen.data]);
+  const year = choice.year ?? startCycle?.year ?? null;
+  const semester: Semester = choice.semester ?? startCycle?.semester ?? 'ODD';
+  const term: Term = choice.term ?? startCycle?.term ?? 'END_SEMESTER';
+  // Exam-held and batch choices are the academic years created under Programmes & Branches (plus the one in use).
+  const withCurrent = (list: number[], current: number | null | undefined) =>
+    current != null && !list.includes(current) ? [current, ...list].sort((a, b) => b - a) : list;
+  const examYears = withCurrent(programmeYears, year);
+  const pickedCycle = cycles.find((c) => c.year === year && c.semester === semester && c.term === term);
+
   const filter: NominalRollFilter = {
-    cycleId: choice.cycleId ?? screen.data?.filter.cycleId ?? null,
+    cycleId: pickedCycle?.id ?? null,
     branchId: choice.branchId ?? screen.data?.filter.branchId ?? null,
     batchYear: choice.batchYear ?? null,
   };
@@ -65,9 +88,10 @@ export default function NominalRollPage() {
     setEdits(null);
   }
   const students = edits ?? base?.students ?? [];
+  const batchOptions = withCurrent(programmeYears, base?.filter.batchYear);
 
   const subjectById = useMemo(() => new Map((base?.subjects ?? []).map((s) => [s.id, s])), [base]);
-  const cycle = cycles.find((c) => c.id === base?.filter.cycleId);
+  const cycle = pickedCycle;
   const tickKind = cycle?.term === 'SUPPLEMENTARY' ? 'ARREAR' : 'REGULAR';
   const paperColumns = Math.max(0, ...students.map((s) => s.candidateIds.length));
   const registrations = students.reduce((n, s) => n + s.subjects.length, 0);
@@ -94,7 +118,8 @@ export default function NominalRollPage() {
     mutationFn: () => nominalRollApi.auto(base?.filter ?? filter),
     onSuccess: (data) => {
       setDraft(data);
-      setChoice((c) => ({ ...c, batchYear: data.filter.batchYear }));
+      setEditing(true);
+      setChoice((c) => ({ ...c, batchYear: data.filter.batchYear ?? undefined }));
       setErrors([]);
       setSaved(false);
     },
@@ -112,6 +137,7 @@ export default function NominalRollPage() {
     onSuccess: () => {
       setDraft(null);
       setEdits(null);
+      setEditing(false);
       setErrors([]);
       setSaved(true);
       void queryClient.invalidateQueries({ queryKey: ['nominal-roll'] });
@@ -131,7 +157,8 @@ export default function NominalRollPage() {
     onError: () => setErrors(['Could not export the roll. Save it first, then try again.']),
   });
   // Adding arrears and improvements from an Excel file.
-  const [importOpen, setImportOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const importOpen = optionsOpen;
   const [importFile, setImportFile] = useState<File | null>(null);
   const [importResult, setImportResult] = useState<RollImportResult | null>(null);
   const [skipInvalid, setSkipInvalid] = useState(false);
@@ -164,18 +191,30 @@ export default function NominalRollPage() {
   const canExport = base?.exists === true && base.saved && !unsaved;
 
   const confirmDiscard = () => !unsaved || window.confirm('Discard your unsaved changes?');
-  const change = (next: Partial<NominalRollFilter>) => {
+  const change = (next: Choice) => {
     if (!confirmDiscard()) return;
-    setChoice({ ...choice, ...next, ...(next.batchYear === undefined && (next.cycleId !== undefined || next.branchId !== undefined) ? { batchYear: undefined } : {}) });
+    // A different exam, batch or branch starts from the stored roll; the batch is picked again unless given.
+    setChoice({ ...choice, ...next, ...(next.batchYear === undefined ? { batchYear: undefined } : {}) });
     setDraft(null);
     setEdits(null);
+    setEditing(false);
     setErrors([]);
     setSaved(false);
   };
-
+  /** Load: drop anything not saved and show the stored roll again. */
+  const reload = () => {
+    if (!confirmDiscard()) return;
+    setDraft(null);
+    setEdits(null);
+    setEditing(false);
+    setErrors([]);
+    setSaved(false);
+    void queryClient.invalidateQueries({ queryKey: ['nominal-roll'] });
+  };
   let emptyText = '';
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
+  else if (cycles.length > 0 && pickedCycle === undefined) emptyText = `No ${SEMESTER[semester].toLowerCase()} ${TERM[term].toLowerCase()} exam has been set up for ${year ?? 'this year'}. Add it under Setup → Exam Settings first.`;
   else if (cycles.length === 0) emptyText = 'There are no exam cycles yet. Add one under Setup → Exam Settings first.';
   else if (branches.length === 0) emptyText = 'There are no branches yet. Add one under Setup → Programmes & Branches first.';
   else if ((base?.batches.length ?? 0) === 0) emptyText = 'There are no students in this programme / branch yet.';
@@ -187,34 +226,41 @@ export default function NominalRollPage() {
 
   return (
     <section aria-label="Nominal roll" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full print:max-h-none print:border-0">
-      <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
-        <span>Nominal roll</span>
+      <div className="flex min-h-9 flex-wrap items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
+        <span>» Nominal roll processing</span>
         <span className="flex-1" />
         {status && <StatusBadge>{status}</StatusBadge>}
-        <span className="flex gap-2 normal-case tracking-normal print:hidden">
-          <button type="button" disabled={!canExport || busy} onClick={() => download.mutate()} className={`${btn} border-line bg-surface text-fg`} title={canExport ? 'Download the saved roll as an Excel file' : 'Save the roll first to export it'}>
-            Export
-          </button>
-          <button type="button" disabled={students.length === 0} onClick={() => window.print()} className={`${btn} border-line bg-surface text-fg`} title="Print the roll as shown">
-            Print
-          </button>
-        </span>
-        {canEdit && (
-          <span className="flex gap-2 normal-case tracking-normal print:hidden">
-            <button type="button" disabled={busy || base?.filter.batchYear === null || base === undefined} onClick={() => confirmDiscard() && auto.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Build the roll from the students and subjects. Nothing is saved until you click Save.">
+        <span className="flex flex-wrap gap-1.5 normal-case tracking-normal print:hidden">
+          {canEdit && (
+            <button type="button" disabled={busy || pickedCycle === undefined || base?.filter.batchYear == null} onClick={() => confirmDiscard() && auto.mutate()} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50" title="Build the roll from the batch's students and the subjects of their semester. Nothing is saved until you click Save.">
               {auto.isPending ? 'Working…' : 'Auto'}
             </button>
-            <button type="button" disabled={busy || base?.filter.batchYear === null || base === undefined || unsaved} onClick={() => { setImportOpen(!importOpen); setImportResult(null); }} className={`${btn} border-line bg-surface text-fg`} title={unsaved ? 'Save or cancel your changes first' : 'Add arrear and improvement subjects from an Excel file'}>
-              Import arrears
+          )}
+          {canEdit && (
+            <button type="button" disabled={busy || students.length === 0} onClick={() => setEditing(!editing)} aria-pressed={editing} className={`rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50 ${editing ? 'ring-2 ring-accent' : ''}`} title="Change which subjects each student is registered for">
+              Edit
             </button>
-            <button type="button" disabled={!unsaved || busy} onClick={() => { setDraft(null); setEdits(null); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
-              Cancel
-            </button>
-            <button type="button" disabled={!unsaved || busy} onClick={() => save.mutate()} className={`${btn} ${primary}`}>
+          )}
+          {canEdit && (
+            <button type="button" disabled={!unsaved || busy} onClick={() => save.mutate()} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50" title="Save the roll">
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
-          </span>
-        )}
+          )}
+          <button type="button" disabled={busy || pickedCycle === undefined || base === undefined} onClick={reload} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50" title="Show the saved roll for these choices (unsaved changes are dropped)">
+            Load
+          </button>
+          <button type="button" disabled={!canExport || busy} onClick={() => download.mutate()} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50" title={canExport ? 'Download the saved roll as an Excel file' : 'Save the roll first to export it'}>
+            Export
+          </button>
+          <button type="button" disabled={students.length === 0} onClick={() => window.print()} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50" title="Print the roll as shown">
+            Print
+          </button>
+          {canEdit && (
+            <button type="button" disabled onClick={() => { setOptionsOpen(!optionsOpen); setImportResult(null); }} aria-expanded={optionsOpen} className="rounded border border-white/60 bg-surface px-2.5 py-0.5 text-xs font-bold text-brand hover:bg-surface-2 disabled:opacity-50 cursor-not-allowed opacity-40 blur-[0.5px]" title="Coming later">
+              Options
+            </button>
+          )}
+        </span>
       </div>
 
       <div className="min-h-0 pb-2 lg:overflow-y-auto print:overflow-visible">
@@ -225,33 +271,57 @@ export default function NominalRollPage() {
             {branches.find((b) => b.id === base?.filter.branchId)?.name ?? ''}
           </p>
         </div>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
-          <div>
-            <label htmlFor="nr-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
-            <select id="nr-cycle" className={selectCls} value={filter.cycleId ?? ''} onChange={(e) => change({ cycleId: Number(e.target.value) })}>
-              {cycles.length === 0 && <option value="">No exam cycles yet</option>}
-              {cycles.map((c) => (
-                <option key={c.id} value={c.id}>{cycleLabel(c)}</option>
+        <div className="space-y-2.5 border-b border-line bg-surface-2 px-3.5 py-3 text-[13px] print:hidden">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="nr-year" className="text-xs font-semibold uppercase text-muted">For the exam held</label>
+              <select id="nr-year" className="rounded border border-line bg-surface px-2 py-1" value={year ?? ''} onChange={(e) => change({ year: Number(e.target.value) })}>
+                {examYears.length === 0 && <option value="">No academic years yet</option>}
+                {examYears.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </div>
+            <fieldset className="flex items-center gap-3">
+              <legend className="sr-only">Semester</legend>
+              <span className="text-xs font-semibold uppercase text-muted" aria-hidden>Semester</span>
+              {(['ODD', 'EVEN'] as const).map((v) => (
+                <label key={v} className="inline-flex items-center gap-1.5 font-semibold">
+                  <input type="checkbox" checked={semester === v} onChange={() => semester !== v && change({ semester: v })} />
+                  {v === 'ODD' ? 'Odd Semester' : 'Even Semester'}
+                </label>
               ))}
-            </select>
+            </fieldset>
+            <fieldset className="flex items-center gap-3">
+              <legend className="sr-only">Term</legend>
+              <span className="text-xs font-semibold uppercase text-muted" aria-hidden>Term</span>
+              {(['END_SEMESTER', 'SUPPLEMENTARY'] as const).map((v) => (
+                <label key={v} className="inline-flex items-center gap-1.5 font-semibold">
+                  <input type="checkbox" checked={term === v} onChange={() => term !== v && change({ term: v })} />
+                  {v === 'END_SEMESTER' ? 'End Semester' : 'Supplementary'}
+                </label>
+              ))}
+            </fieldset>
           </div>
-          <div>
-            <label htmlFor="nr-batch" className="mb-0.5 block text-xs text-muted">Batch</label>
-            <select id="nr-batch" className={selectCls} value={base?.filter.batchYear ?? ''} onChange={(e) => change({ batchYear: Number(e.target.value) })}>
-              {(base?.batches.length ?? 0) === 0 && <option value="">No batches yet</option>}
-              {(base?.batches ?? []).map((b) => (
-                <option key={b} value={b}>{b}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="nr-branch" className="mb-0.5 block text-xs text-muted">Programme / branch</label>
-            <select id="nr-branch" className={selectCls} value={filter.branchId ?? ''} onChange={(e) => change({ branchId: Number(e.target.value) })}>
-              {branches.length === 0 && <option value="">No branches yet</option>}
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.path ? `${b.name} (${b.path})` : b.name}</option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="nr-batch" className="text-xs font-semibold uppercase text-muted">Batch</label>
+              <select id="nr-batch" className="rounded border border-line bg-surface px-2 py-1" value={base?.filter.batchYear ?? ''} onChange={(e) => change({ batchYear: Number(e.target.value) })}>
+                {batchOptions.length === 0 && <option value="">No academic years yet</option>}
+                {batchOptions.map((b) => (
+                  <option key={b} value={b}>{b}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <label htmlFor="nr-branch" className="text-xs font-semibold uppercase text-muted">Major</label>
+              <select id="nr-branch" className="min-w-0 max-w-md flex-1 rounded border border-line bg-surface px-2 py-1" value={filter.branchId ?? ''} onChange={(e) => change({ branchId: Number(e.target.value) })}>
+                {branches.length === 0 && <option value="">No branches yet</option>}
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.path ? `${b.name} (${b.path})` : b.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
 
@@ -316,14 +386,14 @@ export default function NominalRollPage() {
         {students.length === 0 ? (
           <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
         ) : (
-          <fieldset disabled={!canEdit} className="contents">
+          <fieldset disabled={!canEdit || !editing} className="contents">
             <p className="px-3.5 pt-3 text-[12.5px] text-muted">
               {students.length} students · {registrations} registrations
               {base && !base.exists && base.saved === false ? ' · not saved yet' : ''}
               {cycle?.term === 'SUPPLEMENTARY' ? ' · ticks in a supplementary cycle are arrears' : ''}
             </p>
             <div className="overflow-x-auto px-3.5 py-3">
-              <table className="w-full border-collapse text-[13px]">
+              <table className="w-full border-collapse text-[13px] [&_td]:border [&_td]:border-line [&_th]:border [&_th]:border-line [&_thead]:bg-surface-2">
                 <thead>
                   <tr className="text-left text-xs text-fg">
                     <th className="px-2 py-1.5 font-bold">S.No</th>
@@ -340,7 +410,7 @@ export default function NominalRollPage() {
                   {students.map((s, i) => {
                     const extras = s.subjects.filter((x) => !s.candidateIds.includes(x.subjectId));
                     return (
-                      <tr key={s.studentId} className="border-t border-line">
+                      <tr key={s.studentId}>
                         <td className="px-2 py-1.5">{i + 1}</td>
                         <td className="px-2 py-1.5 font-mono text-xs">{s.registerNo || s.admissionNo}</td>
                         <td className="px-2 py-1.5">{s.name}</td>

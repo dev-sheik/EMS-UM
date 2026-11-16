@@ -24,14 +24,15 @@ export class NominalRollService {
 
   /** First view: filter choices plus the saved roll for the starting filter, in one response. */
   async screen(cycleId?: number, batchYear?: number, branchId?: number): Promise<NominalRollScreen> {
-    const [cycles, branches] = await Promise.all([
+    const [cycles, branches, years] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
+      this.prisma.programme.findMany({ where: { academicYear: { gt: 0 } }, distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
     ]);
     const chosenCycle = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
     const chosenBranch = branches.find((b) => b.id === branchId)?.id ?? branches[0]?.id ?? null;
     const data = await this.load({ cycleId: chosenCycle?.id ?? null, batchYear: batchYear ?? null, branchId: chosenBranch });
-    return { ...data, cycles: cycles.map(toCycleOption), branches };
+    return { ...data, academicYears: years.map((y) => y.academicYear), cycles: cycles.map(toCycleOption), branches };
   }
 
   /** The saved roll for a cycle, batch and branch (or an empty one). The batch defaults to the newest one in the branch. */

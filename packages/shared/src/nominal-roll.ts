@@ -119,6 +119,8 @@ export interface NominalRollData {
 }
 
 export interface NominalRollScreen extends NominalRollData {
+  /** The academic years created under Programmes & Branches, newest first: the choices for "exam held" and "batch". */
+  academicYears: number[];
   cycles: CycleOption[];
   branches: BranchOption[];
 }

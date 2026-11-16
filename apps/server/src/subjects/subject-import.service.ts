@@ -175,6 +175,21 @@ interface Parsed {
   newDepartment: string | null;
 }
 
+/** Says why a file could not be opened, so the person knows what to fix. */
+function unreadableReason(file: Buffer, error: unknown): string {
+  const head = file.subarray(0, 4);
+  if (file.length === 0) return 'The file is empty. Save the workbook in Excel and choose it again.';
+  // An old Excel (.xls) file keeps its extension when renamed to .xlsx but is not a zip package.
+  if (head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))) {
+    return 'This is an old Excel (.xls) file. Open it in Excel and use Save As → Excel Workbook (.xlsx), then upload that.';
+  }
+  if (!(head[0] === 0x50 && head[1] === 0x4b)) {
+    return 'This is not an Excel workbook (it may be a CSV or text file renamed to .xlsx). Open it in Excel and use Save As → Excel Workbook (.xlsx).';
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return `That file could not be read (${detail.slice(0, 120)}). Open it in Excel, save it again as Excel Workbook (.xlsx) and upload that copy.`;
+}
+
 @Injectable()
 export class SubjectImportService {
   constructor(private readonly prisma: PrismaService) {}
@@ -187,8 +202,8 @@ export class SubjectImportService {
     const workbook = new ExcelJS.Workbook();
     try {
       await workbook.xlsx.load(file as unknown as ArrayBuffer);
-    } catch {
-      throw new BadRequestException('That file could not be read. Upload an Excel workbook (.xlsx).');
+    } catch (error) {
+      throw new BadRequestException(unreadableReason(file, error));
     }
     const sheet = workbook.worksheets[0];
     if (!sheet || sheet.rowCount < 2) throw new BadRequestException('The workbook has no rows to import.');
