@@ -106,6 +106,12 @@ export default function SeatingPlansPage() {
   const slotExists = sessionsOnDate.includes(session);
   const date = dateValue !== '' ? dateValue : null;
   const slot = `${dateValue}|${session}`;
+  const examDays = [...new Set(dates.map((d) => d.date))];
+  const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' });
+  const stepDay = (by: number) => {
+    const next = examDays[examDays.indexOf(dateValue) + by];
+    if (next) chooseSession(() => (setDateChoice(next), setSessionChoice(null)));
+  };
 
   const sourceKey = `${cycleId}|${kind}|${testId ?? 0}|${slot}`;
   const sourceQuery = useQuery({
@@ -305,21 +311,19 @@ export default function SeatingPlansPage() {
             </Field>
           )}
           <Field id="sp-date" label="Examination date">
-            <input
-              id="sp-date"
-              type="date"
-              className={inputCls}
-              value={dateValue}
-              min={dates[0]?.date}
-              max={dates.at(-1)?.date}
-              onChange={(e) => chooseSession(() => (setDateChoice(e.target.value === '' ? null : e.target.value), setSessionChoice(null)))}
-            />
+            <div className="flex gap-1">
+              <button type="button" aria-label="Previous exam day" className="rounded border border-line bg-surface px-2 disabled:opacity-40" disabled={examDays.indexOf(dateValue) <= 0} onClick={() => stepDay(-1)}>‹</button>
+              <select id="sp-date" className={inputCls} value={dateValue} onChange={(e) => chooseSession(() => (setDateChoice(e.target.value === '' ? null : e.target.value), setSessionChoice(null)))}>
+                {examDays.length === 0 && <option value="">No exam days</option>}
+                {examDays.map((d) => <option key={d} value={d}>{dmy(d)} ({weekday(d)})</option>)}
+              </select>
+              <button type="button" aria-label="Next exam day" className="rounded border border-line bg-surface px-2 disabled:opacity-40" disabled={examDays.indexOf(dateValue) < 0 || examDays.indexOf(dateValue) >= examDays.length - 1} onClick={() => stepDay(1)}>›</button>
+            </div>
           </Field>
           <Field id="sp-session" label="Session">
-            <select id="sp-session" className={inputCls} value={session} onChange={(e) => chooseSession(() => setSessionChoice(e.target.value as ExamSession))}>
-              {(['FORENOON', 'AFTERNOON'] as const).map((x) => (
-                <option key={x} value={x}>{sessionLabel(x)}{sessionsOnDate.includes(x) ? '' : ' (no exam)'}</option>
-              ))}
+            <select id="sp-session" className={inputCls} value={session} disabled={sessionsOnDate.length === 0} onChange={(e) => chooseSession(() => setSessionChoice(e.target.value as ExamSession))}>
+              {sessionsOnDate.length === 0 && <option value={session}>{sessionLabel(session)}</option>}
+              {sessionsOnDate.map((x) => <option key={x} value={x}>{sessionLabel(x)}</option>)}
             </select>
           </Field>
           <Field id="sp-order" label="Hall order">
