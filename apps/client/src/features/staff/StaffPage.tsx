@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emptyStaff, type LookupOption, type StaffDetail, type StaffFields, type StaffInput, type StaffScreen } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
+import { ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { downloadBlob } from '../../lib/download';
 import { errorLines } from '../../lib/errors';
 import { staffApi } from './api';
 import { StaffForm } from './StaffForm';
+import { StaffImportDialog } from './StaffImportDialog';
 import { StaffList } from './StaffList';
 
 type Selection = { type: 'staff'; id: number } | { type: 'new' };
@@ -13,7 +17,6 @@ type Selection = { type: 'staff'; id: number } | { type: 'new' };
 const asFields = (d: StaffDetail): StaffFields => {
   const fields: Partial<StaffDetail> = { ...d };
   delete fields.id;
-  delete fields.subjects;
   delete fields.sensitiveHidden;
   delete fields.updatedAt;
   return fields as StaffFields;
@@ -27,6 +30,8 @@ export default function StaffPage() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // One call for the first view: the list, the pick-lists and the first person's detail.
   const screen = useQuery({
@@ -76,6 +81,8 @@ export default function StaffPage() {
 
   const afterChange = (id: number | null) => {
     void queryClient.invalidateQueries({ queryKey: ['staff', 'screen'] });
+    // Handling subjects are shared with the Subjects screen, so what it shows may have changed too.
+    void queryClient.invalidateQueries({ queryKey: ['subjects'] });
     setSelection(id === null ? null : { type: 'staff', id });
     setErrors([]);
   };
@@ -108,6 +115,25 @@ export default function StaffPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+
+  // The slim panel on the left edge. Add a feature button by adding an entry here.
+  // The export carries contact and bank details, so it needs Full access (the same as the import).
+  const runExport = async () => {
+    setExporting(true);
+    try {
+      downloadBlob(await staffApi.exportFile(), 'staff.xlsx');
+    } catch (error) {
+      setErrors(errorLines(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const menuActions: RailAction[] = canEdit
+    ? [
+        { key: 'import', label: 'Import staff from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) },
+        { key: 'export', label: 'Export staff to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport() },
+      ]
+    : [];
   const context = isNew ? 'New staff member' : detail ? `${detail.category === 'INTERNAL' ? 'Internal' : 'External'} staff` : undefined;
 
   let emptyText = 'Choose a person on the left.';
@@ -121,15 +147,18 @@ export default function StaffPage() {
       listTitle="Staff"
       listCount={staff.length}
       listActions={
-        canEdit && (
-          <button
-            type="button"
-            onClick={() => confirmDiscard() && reset({ type: 'new' })}
-            className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
-          >
-            New staff
-          </button>
-        )
+        <>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New staff
+            </button>
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
       list={
         <StaffList
@@ -192,11 +221,13 @@ export default function StaffPage() {
             boards={boards}
             onAddDepartment={addToList('departments', staffApi.addDepartment)}
             onAddBoard={addToList('boards', staffApi.addBoard)}
-            subjects={detail?.subjects ?? []}
+            subjectYears={screen.data?.subjectYears ?? []}
+            branches={screen.data?.branches ?? []}
             sensitiveHidden={detail?.sensitiveHidden ?? false}
           />
         </fieldset>
       )}
+      <StaffImportDialog open={importing} onClose={() => setImporting(false)} />
     </MasterDetail>
   );
 }

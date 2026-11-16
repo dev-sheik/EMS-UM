@@ -10,7 +10,7 @@ import {
   type ProgrammesScreen,
   type ProgrammeUpdateInput,
 } from '@ems/shared';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const detailInclude = {
@@ -38,8 +38,8 @@ function readConfig(row: Row): LevelConfig {
   };
 }
 
-function toNode(row: { id: number; parentId: number | null; kind: ProgrammeKind; code: string; name: string; shortName: string }): ProgrammeNode {
-  return { id: row.id, parentId: row.parentId, kind: row.kind, code: row.code, name: row.name, shortName: row.shortName };
+function toNode(row: { id: number; parentId: number | null; kind: ProgrammeKind; code: string; name: string; shortName: string; academicYear: number }): ProgrammeNode {
+  return { id: row.id, parentId: row.parentId, kind: row.kind, code: row.code, name: row.name, shortName: row.shortName, academicYear: row.academicYear };
 }
 
 function toDetail(row: Row): ProgrammeDetail {
@@ -63,8 +63,9 @@ function configData(config: LevelConfig | null) {
     semesters: config.semesters,
     needPartNumber: config.needPartNumber,
     fees: config.fees as unknown as Prisma.InputJsonValue,
-    valuation: config.valuation as unknown as Prisma.InputJsonValue,
-    termCaptions: config.termCaptions as unknown as Prisma.InputJsonValue,
+    // Not collected for now: kept as null (the columns stay).
+    valuation: Prisma.DbNull,
+    termCaptions: Prisma.DbNull,
   };
 }
 
@@ -76,7 +77,7 @@ export class ProgrammesService {
   async screen(selectedId?: number): Promise<ProgrammesScreen> {
     const rows = await this.prisma.programme.findMany({
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      select: { id: true, parentId: true, kind: true, code: true, name: true, shortName: true },
+      select: { id: true, parentId: true, kind: true, code: true, name: true, shortName: true, academicYear: true },
     });
     const nodes = rows.map(toNode);
     const id = selectedId ?? nodes.find((n) => n.kind === 'LEVEL')?.id;
@@ -99,7 +100,7 @@ export class ProgrammesService {
       if (!child) throw new BadRequestException('A branch cannot have anything under it');
       kind = child;
     }
-    await this.assertCodeFree(input.parentId, input.code);
+    await this.assertCodeFree(input.parentId, input.code, input.academicYear);
 
     const last = await this.prisma.programme.findFirst({
       where: { parentId: input.parentId },
@@ -114,6 +115,7 @@ export class ProgrammesService {
           code: input.code,
           name: input.name,
           shortName: input.shortName,
+          academicYear: input.academicYear,
           sortOrder: (last?.sortOrder ?? 0) + 1,
           ...configData(input.config ?? emptyLevelConfig()),
         },
@@ -129,7 +131,9 @@ export class ProgrammesService {
   async update(id: number, input: ProgrammeUpdateInput, actorId: number): Promise<ProgrammeDetail> {
     const existing = await this.prisma.programme.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Programme not found');
-    if (existing.code !== input.code) await this.assertCodeFree(existing.parentId, input.code);
+    if (existing.code !== input.code || existing.academicYear !== input.academicYear) {
+      await this.assertCodeFree(existing.parentId, input.code, input.academicYear, id);
+    }
 
     await this.prisma.$transaction(async (tx) => {
       await tx.programme.update({
@@ -138,6 +142,7 @@ export class ProgrammesService {
           code: input.code,
           name: input.name,
           shortName: input.shortName,
+          academicYear: input.academicYear,
           ...configData(input.config ?? emptyLevelConfig()),
         },
       });
@@ -148,8 +153,8 @@ export class ProgrammesService {
           entity: 'programme',
           entityId: String(id),
           details: {
-            before: { code: existing.code, name: existing.name, shortName: existing.shortName },
-            after: { code: input.code, name: input.name, shortName: input.shortName },
+            before: { code: existing.code, name: existing.name, shortName: existing.shortName, academicYear: existing.academicYear },
+            after: { code: input.code, name: input.name, shortName: input.shortName, academicYear: input.academicYear },
             configChanged: true,
           },
         },
@@ -164,7 +169,7 @@ export class ProgrammesService {
     if (!source) throw new NotFoundException('Programme not found');
 
     let code = `${source.code}-COPY`;
-    for (let n = 2; await this.prisma.programme.findFirst({ where: { parentId: source.parentId, code } }); n++) {
+    for (let n = 2; await this.prisma.programme.findFirst({ where: { parentId: source.parentId, code, academicYear: source.academicYear } }); n++) {
       code = `${source.code}-COPY${n}`;
     }
     const last = await this.prisma.programme.findFirst({
@@ -180,6 +185,7 @@ export class ProgrammesService {
           code,
           name: `${source.name} (copy)`,
           shortName: source.shortName,
+          academicYear: source.academicYear,
           sortOrder: (last?.sortOrder ?? 0) + 1,
           years: source.years,
           semesters: source.semesters,
@@ -225,9 +231,12 @@ export class ProgrammesService {
     return row ? toDetail(row) : null;
   }
 
-  /** Codes are unique among siblings. Top-level codes are checked here because a database unique index ignores nulls. */
-  private async assertCodeFree(parentId: number | null, code: string): Promise<void> {
-    const clash = await this.prisma.programme.findFirst({ where: { parentId, code }, select: { id: true } });
-    if (clash) throw new ConflictException('That code is already used here.');
+  /** Codes are unique among siblings of the same academic year. Top-level codes are checked here because a database unique index ignores nulls. */
+  private async assertCodeFree(parentId: number | null, code: string, academicYear: number, exceptId?: number): Promise<void> {
+    const clash = await this.prisma.programme.findFirst({
+      where: { parentId, code, academicYear, ...(exceptId ? { id: { not: exceptId } } : {}) },
+      select: { id: true },
+    });
+    if (clash) throw new ConflictException('That code is already used here for this academic year.');
   }
 }

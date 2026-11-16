@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PERIODS, PERIOD_LABEL, hoursLabel, type HolidayInput, type HolidayRecord, type HolidaysList } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
+import type { RailAction } from '../../components/ActionRail';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
@@ -101,6 +103,39 @@ export default function HolidaysPage() {
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
   const years = Array.from({ length: 7 }, (_, i) => new Date().getFullYear() - 2 + i);
 
+  const iconProps = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true } as const;
+  const menuActions: RailAction[] = [
+    {
+      key: 'print',
+      label: 'Print list',
+      disabled: list.length === 0,
+      onClick: () => printHolidays(year, list),
+      icon: (
+        <svg {...iconProps}>
+          <path d="M6 9V3h12v6" />
+          <rect x="4" y="9" width="16" height="8" rx="2" />
+          <path d="M7 14h10v7H7z" />
+        </svg>
+      ),
+    },
+    ...(canEdit
+      ? [
+          {
+            key: 'sundays',
+            label: 'Add all Sundays',
+            disabled: busy,
+            onClick: () => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate(),
+            icon: (
+              <svg {...iconProps}>
+                <rect x="3" y="5" width="18" height="16" rx="2" />
+                <path d="M3 10h18M8 3v4M16 3v4M12 14v4M10 16h4" />
+              </svg>
+            ),
+          },
+        ]
+      : []),
+  ];
+
   let emptyText = 'Choose a holiday on the left.';
   if (holidays.isError) emptyText = 'Could not load this screen.';
   else if (holidays.isLoading) emptyText = 'Loading…';
@@ -113,19 +148,12 @@ export default function HolidaysPage() {
       listCount={list.length}
       listActions={
         <>
-          <button type="button" disabled={list.length === 0} onClick={() => printHolidays(year, list)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
-            Print
-          </button>
           {canEdit && (
-          <>
-            <button type="button" disabled={busy} onClick={() => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate()} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50">
-              Add Sundays
-            </button>
             <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
               New holiday
             </button>
-          </>
           )}
+          <ActionMenu actions={menuActions} />
         </>
       }
       list={

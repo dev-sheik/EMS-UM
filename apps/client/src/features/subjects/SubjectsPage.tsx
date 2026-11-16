@@ -11,12 +11,16 @@ import {
   type SubjectsList,
   type SubjectUpdateInput,
 } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
+import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines } from '../../lib/errors';
 import { subjectsApi } from './api';
 import { SubjectForm } from './SubjectForm';
 import { SubjectImportDialog } from './SubjectImportDialog';
+import { SubjectMigrationDialog } from './SubjectMigrationDialog';
 import { SubjectList } from './SubjectList';
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
@@ -40,6 +44,7 @@ export default function SubjectsPage() {
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [migrating, setMigrating] = useState(false);
 
   // One call for the first view: filter choices and the subjects for the starting filter.
   const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
@@ -148,6 +153,30 @@ export default function SubjectsPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  // The slim panel on the left edge. Add a feature button by adding an entry here.
+  const [exporting, setExporting] = useState(false);
+  const runExport = async (allBranches: boolean) => {
+    if (year === undefined) return;
+    setExporting(true);
+    try {
+      const blob = await subjectsApi.exportFile(year, allBranches ? undefined : (branchId ?? undefined));
+      downloadBlob(blob, `subjects-${year}-${allBranches ? 'all-branches' : fileSlug(branch?.name ?? 'branch')}.xlsx`);
+    } catch (error) {
+      setErrors(errorLines(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const menuActions: RailAction[] = [
+    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
+    // Reading subjects needs only Read access, so anyone who can open the screen can export.
+    ...(branchId !== null
+      ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
+      : []),
+    { key: 'export-all', label: 'Export all branches to Excel', icon: ExportAllIcon, disabled: exporting, onClick: () => void runExport(true) },
+  ];
+
   const context = year !== undefined && branch ? `${year} · ${branch.name}` : undefined;
 
   let emptyText = 'Choose a subject on the left.';
@@ -162,18 +191,18 @@ export default function SubjectsPage() {
       listTitle="Subjects"
       listCount={subjects.length}
       listActions={
-        canEdit && (
-          <span className="flex gap-1.5">
-            <button type="button" onClick={() => confirmDiscard() && setImporting(true)} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2" title="Add many subjects from an Excel course list">
-              Import Excel
+        <>
+          {canEdit && branchId !== null && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New subject
             </button>
-            {branchId !== null && (
-              <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
-                New subject
-              </button>
-            )}
-          </span>
-        )
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
       list={
         <SubjectList
@@ -246,6 +275,14 @@ export default function SubjectsPage() {
         </fieldset>
       )}
       <SubjectImportDialog open={importing} onClose={() => setImporting(false)} />
+      <SubjectMigrationDialog
+        open={migrating}
+        onClose={() => setMigrating(false)}
+        years={years}
+        branches={branches}
+        defaultYear={year ?? new Date().getFullYear()}
+        defaultBranchId={branchId}
+      />
     </MasterDetail>
   );
 }

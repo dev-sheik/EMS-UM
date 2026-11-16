@@ -1,11 +1,12 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import {
   findGroup,
   groupFields,
   groupSchema,
   scopeDefaults,
-  type CycleCreateInput,
-  type CycleRow,
+  SECRET_MASK,
+  SETTING_GROUPS,
+  type CurrentExam,
   type RateRow,
   type RatesSaveInput,
   type SettingsScope,
@@ -15,15 +16,32 @@ import {
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-const asNumber = (value: { toString(): string } | null): number | null =>
+const SECRET_KEYS = new Set(
+  (['institution', 'exam'] as const).flatMap((scope) =>
+    SETTING_GROUPS[scope].flatMap((g) => groupFields(g).filter((f) => f.type === 'password').map((f) => f.key)),
+  ),
+);
+
+const asNumber =(value: { toString(): string } | null): number | null =>
   value === null ? null : Number(value.toString());
 
 @Injectable()
-export class SettingsService {
+export class SettingsService implements OnModuleInit {
   /** Every setting value, loaded once and cleared whenever something is saved. */
   private cache: Record<string, SettingValue> | null = null;
 
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Makes sure every setting has a row, so the table always shows the full set with its defaults. Only
+   * missing rows are added; values already saved are never touched. New settings added later appear on the next start.
+   */
+  async onModuleInit(): Promise<void> {
+    const defaults = { ...scopeDefaults('institution'), ...scopeDefaults('exam') };
+    const data = Object.entries(defaults).map(([key, value]) => ({ key, value: value ?? Prisma.JsonNull }));
+    const { count } = await this.prisma.setting.createMany({ data, skipDuplicates: true });
+    if (count > 0) this.cache = null;
+  }
 
   private async loadAll(): Promise<Record<string, SettingValue>> {
     if (this.cache) return this.cache;
@@ -40,13 +58,20 @@ export class SettingsService {
     return (await this.loadAll())[key];
   }
 
+  /** Replaces every saved password with a mask so it never reaches the browser. */
+  private masked(values: Record<string, SettingValue>): Record<string, SettingValue> {
+    const out = { ...values };
+    for (const key of SECRET_KEYS) if (out[key]) out[key] = SECRET_MASK;
+    return out;
+  }
+
   /** First view of a settings screen: every group's values, plus the rates or cycles table. */
   async screen(scope: SettingsScope): Promise<SettingsScreenResponse> {
     const all = await this.loadAll();
-    const values = Object.fromEntries(Object.keys(scopeDefaults(scope)).map((key) => [key, all[key] ?? null]));
+    const values = this.masked(Object.fromEntries(Object.keys(scopeDefaults(scope)).map((key) => [key, all[key] ?? null])));
     return scope === 'institution'
       ? { values, rates: await this.rates() }
-      : { values, cycles: await this.cycles() };
+      : { values, currentExam: await this.currentExam() };
   }
 
   async saveGroup(
@@ -71,6 +96,7 @@ export class SettingsService {
       });
     }
     const values = parsed.data.values as Record<string, SettingValue>;
+    const current = await this.loadAll();
 
     if (groupId === 'attendance' && values['attendance.from'] && values['attendance.to'] &&
         (values['attendance.to'] as string) < (values['attendance.from'] as string)) {
@@ -80,10 +106,19 @@ export class SettingsService {
       });
     }
 
-    const current = await this.loadAll();
+    // A password sent back as the mask means "unchanged".
+    for (const key of SECRET_KEYS) if (values[key] === SECRET_MASK) values[key] = current[key] ?? '';
+    const imageKeys = new Set(groupFields(group).filter((f) => f.type === 'image').map((f) => f.key));
+    // Pictures are large and passwords are secret, so the audit log records only that they were set or removed.
+    const forLog = (key: string, v: SettingValue): SettingValue =>
+      imageKeys.has(key) ? (v ? '[picture]' : '') : SECRET_KEYS.has(key) ? (v ? '[secret]' : '') : v;
     const changes: Record<string, { before: SettingValue; after: SettingValue }> = {};
+    const logged: Record<string, { before: SettingValue; after: SettingValue }> = {};
     for (const [key, after] of Object.entries(values)) {
-      if (current[key] !== after) changes[key] = { before: current[key] ?? null, after };
+      if (current[key] !== after) {
+        changes[key] = { before: current[key] ?? null, after };
+        logged[key] = { before: forLog(key, current[key] ?? null), after: forLog(key, after) };
+      }
     }
 
     if (Object.keys(changes).length > 0) {
@@ -101,13 +136,13 @@ export class SettingsService {
             action: 'SETTINGS_UPDATED',
             entity: 'settings',
             entityId: `${scope}/${groupId}`,
-            details: changes as unknown as Prisma.InputJsonValue,
+            details: logged as unknown as Prisma.InputJsonValue,
           },
         }),
       ]);
       this.cache = null;
     }
-    return Object.fromEntries(Object.keys(values).map((key) => [key, values[key] ?? null]));
+    return this.masked(Object.fromEntries(Object.keys(values).map((key) => [key, values[key] ?? null])));
   }
 
   /* ---------- remuneration rates ---------- */
@@ -121,8 +156,8 @@ export class SettingsService {
       claimHalfDay: asNumber(r.claimHalfDay),
       claimFullDay: asNumber(r.claimFullDay),
       claimPerUnit: asNumber(r.claimPerUnit),
-      daLocal: asNumber(r.daLocal),
-      daOutstation: asNumber(r.daOutstation),
+      daHalfDay: asNumber(r.daHalfDay),
+      daFullDay: asNumber(r.daFullDay),
     }));
   }
 
@@ -132,7 +167,7 @@ export class SettingsService {
     const changed = input.rates.filter((r) => {
       const old = known.get(r.dutyKey);
       if (!old) throw new BadRequestException(`Unknown duty "${r.dutyKey}"`);
-      return (['claimHalfDay', 'claimFullDay', 'claimPerUnit', 'daLocal', 'daOutstation'] as const).some(
+      return (['claimHalfDay', 'claimFullDay', 'claimPerUnit', 'daHalfDay', 'daFullDay'] as const).some(
         (k) => old[k] !== r[k],
       );
     });
@@ -146,8 +181,8 @@ export class SettingsService {
               claimHalfDay: r.claimHalfDay,
               claimFullDay: r.claimFullDay,
               claimPerUnit: r.claimPerUnit,
-              daLocal: r.daLocal,
-              daOutstation: r.daOutstation,
+              daHalfDay: r.daHalfDay,
+              daFullDay: r.daFullDay,
             },
           }),
         ),
@@ -167,51 +202,36 @@ export class SettingsService {
     return this.rates();
   }
 
-  /* ---------- exam cycles ---------- */
+  /* ---------- current exam ---------- */
 
-  async cycles(): Promise<CycleRow[]> {
-    const rows = await this.prisma.examCycle.findMany({
-      orderBy: [{ year: 'desc' }, { semester: 'desc' }, { term: 'asc' }],
-    });
-    return rows.map((c) => ({
-      id: c.id, year: c.year, semester: c.semester, term: c.term, name: c.name, isCurrent: c.isCurrent,
-    }));
+  /** The exam marked current, or null before one has been set. */
+  async currentExam(): Promise<CurrentExam | null> {
+    const c = await this.prisma.examCycle.findFirst({ where: { isCurrent: true }, orderBy: { id: 'desc' } });
+    return c ? { name: c.name, year: c.year, semester: c.semester, term: c.term } : null;
   }
 
-  async createCycle(input: CycleCreateInput, actorId: number): Promise<CycleRow[]> {
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        const makeCurrent = input.makeCurrent || (await tx.examCycle.count({ where: { isCurrent: true } })) === 0;
-        if (makeCurrent) await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
-        const created = await tx.examCycle.create({
-          data: { year: input.year, semester: input.semester, term: input.term, name: input.name, isCurrent: makeCurrent },
-        });
+  /**
+   * Makes the given exam current. An earlier exam with the same year, semester and term is reused, so its
+   * published results and other records stay attached; otherwise a new one is created.
+   */
+  async saveCurrentExam(input: CurrentExam, actorId: number): Promise<CurrentExam> {
+    const before = await this.currentExam();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
+      const cycle = await tx.examCycle.upsert({
+        where: { year_semester_term: { year: input.year, semester: input.semester, term: input.term } },
+        update: { name: input.name, isCurrent: true },
+        create: { year: input.year, semester: input.semester, term: input.term, name: input.name, isCurrent: true },
+      });
+      if (JSON.stringify(before) !== JSON.stringify(input)) {
         await tx.auditLog.create({
           data: {
-            userId: actorId, action: 'EXAM_CYCLE_CREATED', entity: 'exam_cycle', entityId: String(created.id),
-            details: { year: input.year, semester: input.semester, term: input.term, current: makeCurrent },
+            userId: actorId, action: 'EXAM_CURRENT_CHANGED', entity: 'exam_cycle', entityId: String(cycle.id),
+            details: { before, after: input } as unknown as Prisma.InputJsonValue,
           },
         });
-      });
-    } catch (error) {
-      if ((error as { code?: string }).code === 'P2002') {
-        throw new ConflictException('That year, semester and term already exists.');
       }
-      throw error;
-    }
-    return this.cycles();
-  }
-
-  async setCurrentCycle(id: number, actorId: number): Promise<CycleRow[]> {
-    await this.prisma.$transaction(async (tx) => {
-      const cycle = await tx.examCycle.findUnique({ where: { id } });
-      if (!cycle) throw new NotFoundException('Exam cycle not found');
-      await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
-      await tx.examCycle.update({ where: { id }, data: { isCurrent: true } });
-      await tx.auditLog.create({
-        data: { userId: actorId, action: 'EXAM_CYCLE_SET_CURRENT', entity: 'exam_cycle', entityId: String(id) },
-      });
     });
-    return this.cycles();
+    return input;
   }
 }

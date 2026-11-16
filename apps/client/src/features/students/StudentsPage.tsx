@@ -1,11 +1,16 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emptyStudent, type LookupOption, type StudentCreateInput, type StudentDetail, type StudentFields, type StudentsList, type StudentsScreen, type StudentUpdateInput } from '@ems/shared';
+import { ActionMenu } from '../../components/ActionMenu';
+import { ExportAllIcon, ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines } from '../../lib/errors';
 import { studentsApi } from './api';
 import { StudentForm } from './StudentForm';
+import { StudentImportDialog } from './StudentImportDialog';
+import { StudentPhoto } from './StudentPhoto';
 import { StudentList } from './StudentList';
 
 type Selection = { type: 'student'; id: number } | { type: 'new' };
@@ -16,6 +21,7 @@ const asFields = (d: StudentDetail): StudentFields => {
   delete fields.academicYear;
   delete fields.branchId;
   delete fields.sensitiveHidden;
+  delete fields.photoUpdatedAt;
   delete fields.updatedAt;
   return fields as StudentFields;
 };
@@ -28,6 +34,9 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState<{ year?: number; branchId?: number }>({});
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [importing, setImporting] = useState(false);
+  // A photo picked for a student that is not saved yet; it is uploaded right after the first save.
+  const [pendingPhoto, setPendingPhoto] = useState<Blob | null>(null);
   const [saved, setSaved] = useState(false);
 
   // One call for the first view: filter choices, the students and the first student's detail.
@@ -110,9 +119,19 @@ export default function StudentsPage() {
       isNew
         ? studentsApi.create({ ...form, academicYear: year as number, branchId: branchId as number } as StudentCreateInput)
         : studentsApi.update(activeId as number, form as StudentUpdateInput),
-    onSuccess: (result) => {
-      queryClient.setQueryData(['students', 'detail', result.id], result);
-      afterChange(result.id);
+    onSuccess: async (result) => {
+      let current = result;
+      if (isNew && pendingPhoto) {
+        try {
+          await studentsApi.setPhoto(result.id, pendingPhoto);
+          current = await studentsApi.detail(result.id);
+        } catch {
+          setErrors(['The student was saved, but the photo could not be uploaded. Choose it again.']);
+        }
+        setPendingPhoto(null);
+      }
+      queryClient.setQueryData(['students', 'detail', current.id], current);
+      afterChange(current.id);
       setSaved(true);
     },
     onError: (error) => setErrors(errorLines(error)),
@@ -132,6 +151,7 @@ export default function StudentsPage() {
     setSelection(next);
     setErrors([]);
     setSaved(false);
+    setPendingPhoto(null);
   };
   const changeFilter = (change: Partial<typeof filter>) => {
     if (!confirmDiscard()) return;
@@ -141,6 +161,31 @@ export default function StudentsPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  // The three-dots menu in the list header. Add a feature button by adding an entry here.
+  // The export carries parent contact and identification numbers, so it needs Full access (the same as the import).
+  const [exporting, setExporting] = useState(false);
+  const runExport = async (allBranches: boolean) => {
+    if (year === undefined) return;
+    setExporting(true);
+    try {
+      const blob = await studentsApi.exportFile(year, allBranches ? undefined : (branchId ?? undefined));
+      downloadBlob(blob, `students-${year}-${allBranches ? 'all-branches' : fileSlug(branch?.name ?? 'branch')}.xlsx`);
+    } catch (error) {
+      setErrors(errorLines(error));
+    } finally {
+      setExporting(false);
+    }
+  };
+  const menuActions: RailAction[] = [
+    ...(canEdit ? [{ key: 'import', label: 'Import students from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit && branchId !== null
+      ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
+      : []),
+    ...(canEdit
+      ? [{ key: 'export-all', label: 'Export all branches to Excel', icon: ExportAllIcon, disabled: exporting, onClick: () => void runExport(true) }]
+      : []),
+  ];
+
   const context = year !== undefined && branch ? `${year} · ${branch.name}` : undefined;
 
   let emptyText = 'Choose a student on the left.';
@@ -155,12 +200,18 @@ export default function StudentsPage() {
       listTitle="Students"
       listCount={students.length}
       listActions={
-        canEdit &&
-        branchId !== null && (
-          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
-            New student
-          </button>
-        )
+        <>
+          {canEdit && branchId !== null && (
+            <button
+              type="button"
+              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
+            >
+              New student
+            </button>
+          )}
+          <ActionMenu actions={menuActions} />
+        </>
       }
       list={
         <StudentList
@@ -228,9 +279,19 @@ export default function StudentsPage() {
             sensitiveHidden={detail?.sensitiveHidden ?? false}
             partOneOptions={partOneOptions}
             onAddPartOne={addPartOne}
+            photo={
+              <StudentPhoto
+                studentId={isNew ? null : activeId}
+                photoUpdatedAt={isNew ? null : (detail?.photoUpdatedAt ?? null)}
+                pending={pendingPhoto}
+                onPending={setPendingPhoto}
+                disabled={!canEdit}
+              />
+            }
           />
         </fieldset>
       )}
+      <StudentImportDialog open={importing} onClose={() => setImporting(false)} />
     </MasterDetail>
   );
 }

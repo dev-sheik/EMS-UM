@@ -7,14 +7,14 @@ interface Props {
   onChange: (rates: RateRow[]) => void;
 }
 
-type Field = 'claimHalfDay' | 'claimFullDay' | 'claimPerUnit' | 'daLocal' | 'daOutstation';
+type Field = 'claimHalfDay' | 'claimFullDay' | 'claimPerUnit' | 'daHalfDay' | 'daFullDay';
 
 const COLUMNS: { field: Field; label: string }[] = [
   { field: 'claimHalfDay', label: 'Claim, half day' },
   { field: 'claimFullDay', label: 'Claim, full day' },
   { field: 'claimPerUnit', label: 'Rate, per unit' },
-  { field: 'daLocal', label: 'D.A., local' },
-  { field: 'daOutstation', label: 'D.A., outstation' },
+  { field: 'daHalfDay', label: 'D.A., half day' },
+  { field: 'daFullDay', label: 'D.A., full day' },
 ];
 
 const UNIT_LABEL: Record<RateUnit, string> = {
@@ -30,7 +30,7 @@ const UNIT_LABEL: Record<RateUnit, string> = {
 function applies(unit: RateUnit, field: Field): boolean {
   if (unit === 'DAY') return field !== 'claimPerUnit';
   if (unit === 'FIXED') return field === 'claimPerUnit';
-  return field === 'claimPerUnit' || field === 'daLocal' || field === 'daOutstation';
+  return field === 'claimPerUnit' || field === 'daHalfDay' || field === 'daFullDay';
 }
 
 export function RatesPanel({ rates, onChange }: Props) {

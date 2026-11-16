@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BranchOption } from './subjects.js';
 
 /* ---------- fixed choices ---------- */
 
@@ -50,6 +51,24 @@ export const SENSITIVE_STAFF_FIELDS = [
   'bankAccountNumber', 'bankAccountName', 'bankName', 'bankBranch', 'ifscCode',
 ] as const;
 
+/** A subject this person handles, set from the Subjects screen or from the staff screen. */
+export interface HandledSubject {
+  subjectId: number;
+  academicYear: number;
+  branch: string;
+  code: string;
+  name: string;
+  section: string;
+}
+
+/** A subject to pick from when giving someone subjects to handle. */
+export interface SubjectOption {
+  id: number;
+  code: string;
+  name: string;
+  semesterNo: number | null;
+}
+
 /* ---------- the staff record, as the form edits it ---------- */
 
 export interface StaffFields {
@@ -95,6 +114,8 @@ export interface StaffFields {
   status: StaffStatus;
   internalMarkEntryMode: EntryMode;
   attendanceEntryMode: EntryMode;
+  /** The subjects this person handles (year, course, code and name are for display; only the id and section are saved). */
+  handling: HandledSubject[];
 }
 
 export function emptyStaff(): StaffFields {
@@ -140,6 +161,7 @@ export function emptyStaff(): StaffFields {
     status: 'ACTIVE',
     internalMarkEntryMode: 'STRICT',
     attendanceEntryMode: 'STRICT',
+    handling: [],
   };
 }
 
@@ -198,6 +220,16 @@ export const staffFieldsSchema = z
     status: z.enum(['ACTIVE', 'RELIEVED', 'RETIRED']),
     internalMarkEntryMode: z.enum(['STRICT', 'LEGACY']),
     attendanceEntryMode: z.enum(['STRICT', 'LEGACY']),
+    /** Leave out to keep the current subjects as they are; send a list (even an empty one) to replace them. */
+    handling: z
+      .array(
+        z.object({
+          subjectId: z.number({ error: 'Choose the subject' }).int().positive(),
+          section: text('The section', 10),
+        }),
+      )
+      .max(300, { error: 'A person can handle up to 300 subject rows' })
+      .optional(),
   })
   .superRefine((s, ctx) => {
     for (const key of ['collegeEmail', 'residentialEmail'] as const) {
@@ -205,6 +237,12 @@ export const staffFieldsSchema = z
         ctx.addIssue({ code: 'custom', path: [key], message: 'Enter a valid email address' });
       }
     }
+    const seen = new Set<string>();
+    (s.handling ?? []).forEach((h, i) => {
+      const key = `${h.subjectId}:${h.section}`;
+      if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['handling', i], message: 'The same subject and section is listed twice' });
+      seen.add(key);
+    });
     if (s.dateOfBirth !== '' && s.dateOfRetirement !== '' && s.dateOfRetirement < s.dateOfBirth) {
       ctx.addIssue({ code: 'custom', path: ['dateOfRetirement'], message: 'The retirement date cannot be before the date of birth' });
     }
@@ -229,19 +267,8 @@ export interface StaffNode {
   institution: string;
 }
 
-/** A subject this person handles, set from the Subjects screen. */
-export interface HandledSubject {
-  subjectId: number;
-  academicYear: number;
-  branch: string;
-  code: string;
-  name: string;
-  section: string;
-}
-
 export interface StaffDetail extends StaffFields {
   id: number;
-  subjects: HandledSubject[];
   /** True when contact and bank details were left out because the user has Read access only. */
   sensitiveHidden: boolean;
   updatedAt: string;
@@ -251,5 +278,8 @@ export interface StaffScreen {
   staff: StaffNode[];
   boards: { id: number; name: string }[];
   departments: { id: number; name: string }[];
+  /** For giving someone subjects to handle: the years that have subjects, and the courses. */
+  subjectYears: number[];
+  branches: BranchOption[];
   selected: StaffDetail | null;
 }

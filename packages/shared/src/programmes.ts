@@ -166,6 +166,7 @@ const baseSchema = z.object({
   code: z.string().trim().min(1, { error: 'Enter a code' }).max(20, { error: 'The code can be up to 20 characters' }),
   name: z.string().trim().min(1, { error: 'Enter the full name' }).max(200, { error: 'The name can be up to 200 characters' }),
   shortName: z.string().trim().max(40, { error: 'The short name can be up to 40 characters' }),
+  academicYear: z.number({ error: 'Enter the academic year' }).int({ error: 'Enter a year such as 2025' }).min(2000, { error: 'Enter a year such as 2025' }).max(2100, { error: 'Enter a year such as 2025' }),
   /** Every level, category and branch has its own configuration (fees differ by category and branch). */
   config: levelConfigSchema.nullable(),
 });
@@ -185,6 +186,7 @@ export interface ProgrammeNode {
   code: string;
   name: string;
   shortName: string;
+  academicYear: number;
 }
 
 export interface ProgrammeDetail extends ProgrammeNode {

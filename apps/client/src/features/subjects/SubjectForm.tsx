@@ -14,7 +14,7 @@ import {
 } from '@ems/shared';
 import { AmountInput } from '../../components/AmountInput';
 import { SectionBar } from '../../components/MasterDetail';
-import { HandlingStaff } from './HandlingStaff';
+// import { HandlingStaff } from './HandlingStaff';
 import { LookupField } from '../../components/LookupField';
 import { Outcomes } from './Outcomes';
 
@@ -241,7 +241,7 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
           onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
       </div>
 
-      <HandlingStaff rows={form.handlingStaff} staff={staff} onChange={(handlingStaff) => set({ handlingStaff })} />
+      {/* <HandlingStaff rows={form.handlingStaff} staff={staff} onChange={(handlingStaff) => set({ handlingStaff })} /> */}
       <Outcomes rows={form.outcomes} onChange={(outcomes) => set({ outcomes })} />
     </>
   );

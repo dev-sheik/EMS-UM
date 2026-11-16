@@ -18,13 +18,16 @@ export function StaffList({ staff, departments, selectedId, onSelect }: Props) {
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // External staff belong to a board rather than a department, and the list's "Department / board" column shows
+    // whichever applies. The filter matches that column, so choosing ECE finds both ECE staff and ECE-board staff.
+    const wanted = departmentId === '' ? '' : (departments.find((d) => d.id === departmentId)?.name ?? '').trim().toLowerCase();
     return staff.filter(
       (s) =>
         (category === '' || s.category === category) &&
-        (departmentId === '' || s.departmentId === departmentId) &&
+        (departmentId === '' || s.departmentId === departmentId || (wanted !== '' && s.departmentOrBoard.trim().toLowerCase() === wanted)) &&
         (q === '' || `${s.name} ${s.code}`.toLowerCase().includes(q)),
     );
-  }, [staff, category, departmentId, search]);
+  }, [staff, departments, category, departmentId, search]);
 
   return (
     <>

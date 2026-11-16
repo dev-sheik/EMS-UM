@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   SENSITIVE_STAFF_FIELDS,
   emptyStaff,
@@ -7,8 +7,9 @@ import {
   type StaffInput,
   type StaffNode,
   type StaffScreen,
+  type SubjectOption,
 } from '@ems/shared';
-import type { Staff } from '../generated/prisma/client.js';
+import type { Prisma, Staff } from '../generated/prisma/client.js';
 import { AccessService } from '../access/access.service.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -17,7 +18,7 @@ const toDate = (value: string): Date | null => (value === '' ? null : new Date(`
 const fromDate = (value: Date | null): string => (value === null ? '' : value.toISOString().slice(0, 10));
 
 /** The columns a form can edit, in database form. */
-function fieldsData(f: StaffFields) {
+export function fieldsData(f: Omit<StaffFields, 'handling'>) {
   return {
     category: f.category,
     name: f.name,
@@ -106,12 +107,13 @@ function toFields(row: Staff): StaffFields {
     status: row.status,
     internalMarkEntryMode: row.internalMarkEntryMode,
     attendanceEntryMode: row.attendanceEntryMode,
+    handling: [],
   };
 }
 
 /** Names of the fields that differ. Values are never listed, so contact and bank data stay out of the log. */
-function changedFields(before: StaffFields, after: StaffFields): string[] {
-  return (Object.keys(after) as (keyof StaffFields)[]).filter((k) => before[k] !== after[k]);
+function changedFields(before: StaffFields, after: Omit<StaffFields, 'handling'>): string[] {
+  return (Object.keys(after) as (keyof Omit<StaffFields, 'handling'>)[]).filter((k) => (k as string) !== 'handling' && before[k] !== after[k]);
 }
 
 @Injectable()
@@ -124,7 +126,7 @@ export class StaffService {
 
   /** First view: the whole list, the pick-lists and one person's detail, in a single response. */
   async screen(userId: number, selectedId?: number): Promise<StaffScreen> {
-    const [rows, boards, departments] = await Promise.all([
+    const [rows, boards, departments, branches, yearRows] = await Promise.all([
       this.prisma.staff.findMany({
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
         select: {
@@ -141,6 +143,8 @@ export class StaffService {
       }),
       this.lookups.boards(),
       this.lookups.departments(),
+      this.lookups.branches(),
+      this.prisma.subject.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
     ]);
     const staff: StaffNode[] = rows.map((r) => ({
       id: r.id,
@@ -154,7 +158,7 @@ export class StaffService {
     }));
     const id = selectedId ?? staff[0]?.id;
     const selected = id === undefined ? null : await this.find(id, userId);
-    return { staff, boards, departments, selected };
+    return { staff, boards, departments, subjectYears: yearRows.map((r) => r.academicYear), branches, selected };
   }
 
   async detail(id: number, userId: number): Promise<StaffDetail> {
@@ -167,8 +171,15 @@ export class StaffService {
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const created = await tx.staff.create({ data: fieldsData(input) });
+        if (input.handling !== undefined) await this.syncHandling(tx, created.id, input.handling);
         await tx.auditLog.create({
-          data: { userId: actorId, action: 'STAFF_CREATED', entity: 'staff', entityId: String(created.id), details: { name: input.name, category: input.category } },
+          data: {
+            userId: actorId,
+            action: 'STAFF_CREATED',
+            entity: 'staff',
+            entityId: String(created.id),
+            details: { name: input.name, category: input.category, subjects: input.handling?.length ?? 0 },
+          },
         });
         return created;
       }),
@@ -182,8 +193,15 @@ export class StaffService {
     await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         await tx.staff.update({ where: { id }, data: fieldsData(input) });
+        const subjectsChanged = input.handling === undefined ? false : await this.syncHandling(tx, id, input.handling);
         await tx.auditLog.create({
-          data: { userId: actorId, action: 'STAFF_UPDATED', entity: 'staff', entityId: String(id), details: { changed: changedFields(toFields(existing), input) } },
+          data: {
+            userId: actorId,
+            action: 'STAFF_UPDATED',
+            entity: 'staff',
+            entityId: String(id),
+            details: { changed: changedFields(toFields(existing), input), ...(subjectsChanged ? { subjects: input.handling?.length ?? 0 } : {}) },
+          },
         });
       }),
     );
@@ -202,13 +220,42 @@ export class StaffService {
       });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2003') {
-        throw new ConflictException('This person handles subjects, so cannot be deleted. Set the status to Relieved or Retired instead.');
+        throw new ConflictException('This person handles subjects or has question paper or examiner appointments, so cannot be deleted. Set the status to Relieved or Retired instead.');
       }
       throw error;
     }
   }
 
+  /** Subjects of one year and course, to pick from when giving someone subjects to handle. */
+  async subjectOptions(year: number, branchId: number): Promise<SubjectOption[]> {
+    const rows = await this.prisma.subject.findMany({
+      where: { academicYear: year, branchId },
+      orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
+      select: { id: true, code: true, name: true, semesterNo: true },
+    });
+    return rows;
+  }
+
   /* ---------- helpers ---------- */
+
+  /**
+   * Makes the person's handling subjects exactly the given list: rows no longer listed are removed and new ones added.
+   * Returns whether anything changed. Runs inside the save transaction, so the person and their subjects change together.
+   */
+  private async syncHandling(tx: Prisma.TransactionClient, staffId: number, wanted: { subjectId: number; section: string }[]): Promise<boolean> {
+    const ids = [...new Set(wanted.map((w) => w.subjectId))];
+    const found = await tx.subject.count({ where: { id: { in: ids } } });
+    if (found !== ids.length) throw new BadRequestException('One of the chosen subjects no longer exists. Reload the screen and choose again.');
+    const current = await tx.subjectStaff.findMany({ where: { staffId }, select: { subjectId: true, section: true } });
+    const key = (r: { subjectId: number; section: string }) => `${r.subjectId}:${r.section}`;
+    const have = new Set(current.map(key));
+    const want = new Set(wanted.map(key));
+    const same = have.size === want.size && [...want].every((k) => have.has(k));
+    if (same) return false;
+    await tx.subjectStaff.deleteMany({ where: { staffId } });
+    await tx.subjectStaff.createMany({ data: [...want].map((k) => ({ staffId, subjectId: Number(k.split(':')[0]), section: k.slice(k.indexOf(':') + 1) })) });
+    return true;
+  }
 
   private async find(id: number, userId: number): Promise<StaffDetail | null> {
     const [row, map] = await Promise.all([
@@ -234,17 +281,18 @@ export class StaffService {
       const blank = emptyStaff();
       for (const key of SENSITIVE_STAFF_FIELDS) fields[key] = blank[key];
     }
+    // The subjects this person handles are part of the record the form edits.
+    fields.handling = row.subjects.map((s) => ({
+      subjectId: s.subject.id,
+      academicYear: s.subject.academicYear,
+      branch: s.subject.branch.name,
+      code: s.subject.code,
+      name: s.subject.name,
+      section: s.section,
+    }));
     return {
       ...fields,
       id: row.id,
-      subjects: row.subjects.map((s) => ({
-        subjectId: s.subject.id,
-        academicYear: s.subject.academicYear,
-        branch: s.subject.branch.name,
-        code: s.subject.code,
-        name: s.subject.name,
-        section: s.section,
-      })),
       sensitiveHidden,
       updatedAt: row.updatedAt.toISOString(),
     };
