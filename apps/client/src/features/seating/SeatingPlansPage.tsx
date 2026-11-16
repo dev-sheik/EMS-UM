@@ -74,7 +74,9 @@ export default function SeatingPlansPage() {
   const [cycleChoice, setCycleChoice] = useState<number | null>(null);
   const [kind, setKind] = useState<SeatingKind>('END_SEMESTER');
   const [testId, setTestId] = useState<number | null>(null);
-  const [slotChoice, setSlotChoice] = useState<string | null>(null);
+  const [dateChoice, setDateChoice] = useState<string | null>(null);
+  const [sessionChoice, setSessionChoice] = useState<ExamSession | null>(null);
+  const resetSlot = () => (setDateChoice(null), setSessionChoice(null));
   const [draft, setDraft] = useState<{ key: string; settings: Settings } | null>(null);
   const [history, setHistory] = useState<Settings[]>([]);
   const [auto, setAuto] = useState(true);
@@ -97,14 +99,19 @@ export default function SeatingPlansPage() {
     enabled: start !== undefined && cycleId !== null && !isStartDates,
   });
   const dates: SeatingDate[] = isStartDates ? (start?.dates ?? []) : (datesQuery.data ?? []);
-  const slot = slotChoice !== null && dates.some((d) => `${d.date}|${d.session}` === slotChoice) ? slotChoice : dates[0] ? `${dates[0].date}|${dates[0].session}` : null;
-  const [date, session] = slot ? (slot.split('|') as [string, ExamSession]) : [null, null];
+  // The date is typed or picked on its own and the session chosen beside it, as on the original screen. They start on the first exam day.
+  const dateValue = dateChoice ?? dates[0]?.date ?? '';
+  const sessionsOnDate = dates.filter((d) => d.date === dateValue).map((d) => d.session);
+  const session: ExamSession = sessionChoice ?? sessionsOnDate[0] ?? 'FORENOON';
+  const slotExists = sessionsOnDate.includes(session);
+  const date = dateValue !== '' ? dateValue : null;
+  const slot = `${dateValue}|${session}`;
 
   const sourceKey = `${cycleId}|${kind}|${testId ?? 0}|${slot}`;
   const sourceQuery = useQuery({
     queryKey: ['seating', 'source', sourceKey],
     queryFn: async () => (await api.get<SeatingSource>('/seating-plans/source', { params: { cycleId, kind, ...(testId !== null && { testId }), date, session } })).data,
-    enabled: cycleId !== null && date !== null,
+    enabled: cycleId !== null && date !== null && slotExists,
   });
   const source = sourceQuery.data;
   const plan = source?.plan ?? null;
@@ -270,6 +277,7 @@ export default function SeatingPlansPage() {
   else if (screen.isLoading) emptyText = 'Loading…';
   else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There are no exam cycles yet. Add one under Setup → Exam Settings first.';
   else if (dates.length === 0) emptyText = kind === 'END_SEMESTER' ? 'No exam has a date and session on the Exam Timetable for this cycle yet.' : 'No internal test has a date and session on the Internal Test Timetable yet.';
+  else if (!slotExists) emptyText = `No exam is scheduled on ${date ? dmy(date) : 'this date'} (${sessionLabel(session)}). Exam days: ${[...new Set(dates.map((d) => dmy(d.date)))].slice(0, 8).join(', ')}${new Set(dates.map((d) => d.date)).size > 8 ? ', …' : ''}.`;
   else if (source && source.papers.length === 0) emptyText = 'No paper is set for this session.';
 
   return (
@@ -277,29 +285,41 @@ export default function SeatingPlansPage() {
       <div className="flex min-h-0 flex-col gap-3 print:hidden lg:h-full">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] items-end gap-3 rounded border border-line bg-surface px-3.5 py-3">
           <Field id="sp-cycle" label="Exam cycle">
-            <select id="sp-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => chooseSession(() => (setCycleChoice(Number(e.target.value)), setSlotChoice(null)))}>
+            <select id="sp-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => chooseSession(() => (setCycleChoice(Number(e.target.value)), resetSlot()))}>
               {(start?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
               {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </Field>
           <Field id="sp-kind" label="Exam">
-            <select id="sp-kind" className={inputCls} value={kind} onChange={(e) => chooseSession(() => (setKind(e.target.value as SeatingKind), setTestId(null), setSlotChoice(null)))}>
+            <select id="sp-kind" className={inputCls} value={kind} onChange={(e) => chooseSession(() => (setKind(e.target.value as SeatingKind), setTestId(null), resetSlot()))}>
               <option value="END_SEMESTER">End semester exam</option>
               <option value="INTERNAL_TEST">Internal test</option>
             </select>
           </Field>
           {kind === 'INTERNAL_TEST' && (
             <Field id="sp-test" label="Test">
-              <select id="sp-test" className={inputCls} value={testId ?? ''} onChange={(e) => chooseSession(() => (setTestId(e.target.value === '' ? null : Number(e.target.value)), setSlotChoice(null)))}>
+              <select id="sp-test" className={inputCls} value={testId ?? ''} onChange={(e) => chooseSession(() => (setTestId(e.target.value === '' ? null : Number(e.target.value)), resetSlot()))}>
                 <option value="">All</option>
                 {(start?.tests ?? []).map((t) => <option key={t.id} value={t.id}>{t.code} · {t.name}</option>)}
               </select>
             </Field>
           )}
-          <Field id="sp-slot" label="Date and session">
-            <select id="sp-slot" className={inputCls} value={slot ?? ''} onChange={(e) => chooseSession(() => setSlotChoice(e.target.value))}>
-              {dates.length === 0 && <option value="">None</option>}
-              {dates.map((d) => <option key={`${d.date}|${d.session}`} value={`${d.date}|${d.session}`}>{dmy(d.date)} · {sessionLabel(d.session)}</option>)}
+          <Field id="sp-date" label="Examination date">
+            <input
+              id="sp-date"
+              type="date"
+              className={inputCls}
+              value={dateValue}
+              min={dates[0]?.date}
+              max={dates.at(-1)?.date}
+              onChange={(e) => chooseSession(() => (setDateChoice(e.target.value === '' ? null : e.target.value), setSessionChoice(null)))}
+            />
+          </Field>
+          <Field id="sp-session" label="Session">
+            <select id="sp-session" className={inputCls} value={session} onChange={(e) => chooseSession(() => setSessionChoice(e.target.value as ExamSession))}>
+              {(['FORENOON', 'AFTERNOON'] as const).map((x) => (
+                <option key={x} value={x}>{sessionLabel(x)}{sessionsOnDate.includes(x) ? '' : ' (no exam)'}</option>
+              ))}
             </select>
           </Field>
           <Field id="sp-order" label="Hall order">
