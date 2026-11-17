@@ -186,13 +186,21 @@ export interface ProgrammeNode {
   code: string;
   name: string;
   shortName: string;
-  academicYear: number;
+  /** The academic years this record has its own details for, oldest first. Empty never happens: a record always has one. */
+  versionYears: number[];
 }
 
 export interface ProgrammeDetail extends ProgrammeNode {
   /** Ancestors from the top, not including this node. */
   path: { id: number; name: string }[];
   childCount: number;
+  /** The academic year being viewed. */
+  year: number;
+  /**
+   * The year whose details apply to the viewed year: the newest version not later than it. Null when the record
+   * only starts after the viewed year (the details are then empty).
+   */
+  versionYear: number | null;
   config: LevelConfig;
   updatedAt: string;
 }
@@ -200,5 +208,16 @@ export interface ProgrammeDetail extends ProgrammeNode {
 /** Everything the screen needs for its first view, in one response. */
 export interface ProgrammesScreen {
   nodes: ProgrammeNode[];
+  /** Every academic year some record has details for, newest first. */
+  years: number[];
+  /** The academic year the screen opens on (the newest one). */
+  year: number;
   selected: ProgrammeDetail | null;
+}
+
+/** The version that applies to a year: the newest one not later than it. */
+export function versionFor<T extends { academicYear: number }>(versions: T[], year: number): T | null {
+  let best: T | null = null;
+  for (const v of versions) if (v.academicYear <= year && (best === null || v.academicYear > best.academicYear)) best = v;
+  return best;
 }

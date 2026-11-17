@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CHILD_KIND,
   KIND_LABEL,
-  emptyLevelConfig,
   type ProgrammeCreateInput,
   type ProgrammeKind,
   type ProgrammeUpdateInput,
@@ -16,10 +15,7 @@ import { emptyForm, fromDetail, toPayload, type ProgrammeForm as FormState } fro
 import { ProgrammeForm } from './ProgrammeForm';
 import { ProgrammeList } from './ProgrammeList';
 
-type Selection =
-  | { type: 'node'; id: number }
-  // baseId: a new academic-year version of this record (basic and academic details are copied from it).
-  | { type: 'new'; parentId: number | null; baseId?: number };
+type Selection = { type: 'node'; id: number } | { type: 'new'; parentId: number | null };
 
 export default function ProgrammesPage() {
   const queryClient = useQueryClient();
@@ -27,29 +23,42 @@ export default function ProgrammesPage() {
   const canEdit = can('programmes-branches', 'FULL');
 
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  // "New regulation": the chosen academic year gets its own details, starting without fees.
+  const [forceNew, setForceNew] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
 
-  // One call for the first view: the whole hierarchy and the first level's detail.
+  // One call for the first view: the whole hierarchy and the first level's details for the newest academic year.
   const screen = useQuery({
     queryKey: ['programmes', 'screen'],
     queryFn: async () => {
       const data = await programmesApi.screen();
-      if (data.selected) queryClient.setQueryData(['programmes', 'detail', data.selected.id], data.selected);
+      if (data.selected) queryClient.setQueryData(['programmes', 'detail', data.selected.id, data.year], data.selected);
       return data;
     },
   });
   const nodes = useMemo(() => screen.data?.nodes ?? [], [screen.data]);
+  const year = pickedYear ?? screen.data?.year ?? new Date().getFullYear();
+  const years = useMemo(() => screen.data?.years ?? [], [screen.data]);
+  // The form's dropdown also offers the recent years that have no details yet, so a new regulation can start there.
+  const formYears = useMemo(() => {
+    const now = new Date().getFullYear();
+    const all = new Set([...years, year]);
+    for (let y = now - 3; y <= now + 1; y++) all.add(y);
+    return [...all].sort((a, b) => b - a);
+  }, [years, year]);
+  const listYears = useMemo(() => [...new Set([...years, year])].sort((a, b) => b - a), [years, year]);
 
   const active: Selection | null =
     selection ?? (screen.data?.selected ? { type: 'node', id: screen.data.selected.id } : null);
   const isNew = active?.type === 'new';
   const activeId = active?.type === 'node' ? active.id : null;
 
-  // Selecting another node is one more call; the first level's detail is already cached.
+  // Selecting another node, or another academic year, is one more call; the first view is already cached.
   const detailQuery = useQuery({
-    queryKey: ['programmes', 'detail', activeId],
-    queryFn: () => programmesApi.detail(activeId as number),
+    queryKey: ['programmes', 'detail', activeId, year],
+    queryFn: () => programmesApi.detail(activeId as number, year),
     enabled: activeId !== null,
     staleTime: 30_000,
   });
@@ -61,24 +70,19 @@ export default function ProgrammesPage() {
     ? parentNode ? (CHILD_KIND[parentNode.kind] ?? 'BRANCH') : 'LEVEL'
     : (detail?.kind ?? null);
 
-  const baseId = isNew ? (active.baseId ?? null) : null;
-  const baseDetail = useQuery({
-    queryKey: ['programmes', 'detail', baseId],
-    queryFn: () => programmesApi.detail(baseId as number),
-    enabled: baseId !== null,
-    staleTime: 30_000,
-  }).data;
-
   const context = useMemo(() => {
     if (isNew) {
-      if (baseDetail) return `New academic year of ${baseDetail.name}`;
       if (!parentNode) return 'New level';
       const chain: string[] = [];
       for (let n: typeof parentNode | undefined = parentNode; n; n = nodes.find((x) => x.id === n!.parentId)) chain.unshift(n.name);
       return `New ${KIND_LABEL[kind ?? 'BRANCH'].toLowerCase()} under ${chain.join(' › ')}`;
     }
-    return detail ? `${KIND_LABEL[detail.kind]}${detail.path.length ? ` · under ${detail.path.map((p) => p.name).join(' › ')}` : ''}` : undefined;
-  }, [isNew, baseDetail, parentNode, nodes, kind, detail]);
+    if (!detail) return undefined;
+    const where = `${KIND_LABEL[detail.kind]}${detail.path.length ? ` · under ${detail.path.map((p) => p.name).join(' › ')}` : ''}`;
+    if (forceNew) return `${where} · new details from ${year}`;
+    if (detail.versionYear === null) return `${where} · starts after ${year}`;
+    return detail.versionYear === year ? `${where} · details of ${year}` : `${where} · ${year} follows the details of ${detail.versionYear}`;
+  }, [isNew, parentNode, nodes, kind, detail, forceNew, year]);
 
   const parentLabel = useMemo(() => {
     if (isNew) {
@@ -92,42 +96,40 @@ export default function ProgrammesPage() {
   // A new category or branch starts from its parent's configuration, so only the differences need editing.
   const newParentId = isNew ? active.parentId : null;
   const parentDetail = useQuery({
-    queryKey: ['programmes', 'detail', newParentId],
-    queryFn: () => programmesApi.detail(newParentId as number),
+    queryKey: ['programmes', 'detail', newParentId, year],
+    queryFn: () => programmesApi.detail(newParentId as number, year),
     enabled: newParentId !== null,
     staleTime: 30_000,
   }).data;
 
   const initial = useMemo<FormState | null>(() => {
     if (isNew) {
-      // A new academic-year version: basic and academic details carry over; fees and the academic year start empty.
-      if (baseId !== null) {
-        if (!baseDetail) return null;
-        const config = emptyLevelConfig();
-        config.years = baseDetail.config.years;
-        config.semesters = baseDetail.config.semesters;
-        config.needPartNumber = baseDetail.config.needPartNumber;
-        return { ...emptyForm(), code: baseDetail.code, name: baseDetail.name, shortName: baseDetail.shortName, academicYear: '', config };
-      }
-      if (newParentId === null) return emptyForm();
-      return parentDetail ? { ...emptyForm(), config: structuredClone(parentDetail.config) } : null;
+      if (newParentId === null) return { ...emptyForm(), academicYear: String(year) };
+      return parentDetail ? { ...emptyForm(), academicYear: String(year), config: structuredClone(parentDetail.config) } : null;
     }
-    return detail ? fromDetail(detail) : null;
-  }, [isNew, baseId, baseDetail, newParentId, parentDetail, detail]);
-  const initialKey = isNew ? `new:${active.parentId}:${active.baseId ?? ''}` : detail ? `${detail.id}:${detail.updatedAt}` : 'none';
+    if (!detail) return null;
+    const form = fromDetail(detail);
+    // A new regulation keeps the basic and academic details of what applied so far; the fees start empty.
+    if (forceNew) form.config = { ...structuredClone(form.config), fees: emptyForm().config.fees };
+    return form;
+  }, [isNew, newParentId, parentDetail, detail, year, forceNew]);
+  const initialKey = isNew
+    ? `new:${active.parentId}:${year}`
+    : detail ? `${detail.id}:${detail.year}:${detail.updatedAt}:${forceNew}` : 'none';
 
-  // Reload the form whenever a different node (or a freshly saved version) arrives.
+  // Reload the form whenever a different node, academic year or freshly saved version arrives.
   const [loadedKey, setLoadedKey] = useState('');
   const [form, setForm] = useState<FormState>(emptyForm);
   if (loadedKey !== initialKey && initial) {
     setLoadedKey(initialKey);
     setForm(initial);
   }
-  const dirty = initial !== null && JSON.stringify(form) !== JSON.stringify(initial);
+  const dirty = initial !== null && (forceNew || JSON.stringify(form) !== JSON.stringify(initial));
 
   const afterChange = (id: number | null) => {
     void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
     setSelection(id === null ? null : { type: 'node', id });
+    setForceNew(false);
     setErrors([]);
   };
 
@@ -136,10 +138,13 @@ export default function ProgrammesPage() {
       const payload = toPayload(form);
       return isNew
         ? programmesApi.create({ ...payload, parentId: active.parentId } as ProgrammeCreateInput)
-        : programmesApi.update(activeId as number, payload as ProgrammeUpdateInput);
+        : programmesApi.update(activeId as number, { ...payload, academicYear: year } as ProgrammeUpdateInput);
     },
     onSuccess: (result) => {
-      queryClient.setQueryData(['programmes', 'detail', result.id], result);
+      // Other academic years of this record may follow what was just saved, so their cached details are dropped.
+      queryClient.removeQueries({ queryKey: ['programmes', 'detail', result.id] });
+      queryClient.setQueryData(['programmes', 'detail', result.id, result.year], result);
+      setPickedYear(result.year);
       afterChange(result.id);
       setSaved(true);
     },
@@ -148,7 +153,7 @@ export default function ProgrammesPage() {
   const clone = useMutation({
     mutationFn: () => programmesApi.clone(activeId as number),
     onSuccess: (result) => {
-      queryClient.setQueryData(['programmes', 'detail', result.id], result);
+      queryClient.setQueryData(['programmes', 'detail', result.id, year], result);
       afterChange(result.id);
       setSaved(false);
     },
@@ -162,35 +167,46 @@ export default function ProgrammesPage() {
     },
     onError: (error) => setErrors(errorLines(error)),
   });
-  const [notice, setNotice] = useState('');
-  const copyDown = useMutation({
-    mutationFn: (id: number) => programmesApi.copyChildren(id),
+  const removeYear = useMutation({
+    mutationFn: () => programmesApi.removeVersion(activeId as number, year),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
-      setErrors([]);
-      setNotice(`${result.created} created${result.skipped ? `, ${result.skipped} already there` : ''}.`);
+      queryClient.removeQueries({ queryKey: ['programmes', 'detail', result.id] });
+      queryClient.setQueryData(['programmes', 'detail', result.id, result.year], result);
+      afterChange(result.id);
+      setSaved(false);
     },
     onError: (error) => setErrors(errorLines(error)),
   });
-  const busy = copyDown.isPending || save.isPending || clone.isPending || remove.isPending;
+  const busy = save.isPending || clone.isPending || remove.isPending || removeYear.isPending;
 
   const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
   const select = (id: number) => {
     if (!confirmDiscard()) return;
     setSelection({ type: 'node', id });
-    setNotice('');
+    setForceNew(false);
     setErrors([]);
     setSaved(false);
   };
   const startNew = (parentId: number | null) => {
     if (!confirmDiscard()) return;
     setSelection({ type: 'new', parentId });
+    setForceNew(false);
     setErrors([]);
     setSaved(false);
   };
-  const startNewVersion = () => {
+  const changeYear = (next: number) => {
+    if (next === year || !confirmDiscard()) return;
+    setPickedYear(next);
+    setForceNew(false);
+    setErrors([]);
+    setSaved(false);
+  };
+  /** New regulation: the next academic year after the newest this record has details for, to be filled in and saved. */
+  const startNewRegulation = () => {
     if (!detail || !confirmDiscard()) return;
-    setSelection({ type: 'new', parentId: detail.parentId, baseId: detail.id });
+    const latest = Math.max(...detail.versionYears, year);
+    setPickedYear(latest + 1);
+    setForceNew(true);
     setErrors([]);
     setSaved(false);
   };
@@ -201,6 +217,7 @@ export default function ProgrammesPage() {
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
+  const ownVersion = !isNew && detail !== undefined && detail.versionYear === year;
 
   return (
     <MasterDetail
@@ -214,10 +231,10 @@ export default function ProgrammesPage() {
             </button>
             <button
               type="button"
-              disabled={busy || detail?.kind !== 'LEVEL'}
-              onClick={startNewVersion}
+              disabled={busy || isNew || detail === undefined}
+              onClick={startNewRegulation}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50"
-              title={detail?.kind === 'LEVEL' ? 'Start the same record for another academic year: basic and academic details are kept, everything else is empty' : 'Select a level to start a new regulation'}
+              title="Add details for the next academic year to the selected record. Basic and academic details are kept; fees start empty."
             >
               New regulation
             </button>
@@ -231,7 +248,9 @@ export default function ProgrammesPage() {
           canEdit={canEdit}
           onSelect={select}
           onNew={(parentId) => startNew(parentId)}
-          onCopyDown={(id) => copyDown.mutate(id)}
+          years={listYears}
+          year={year}
+          onYear={changeYear}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -242,20 +261,29 @@ export default function ProgrammesPage() {
           <>
             {!isNew && (
               <>
-                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this and its configuration (not what is under it)">
+                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this, with the details of every academic year (not what is under it)">
                   Clone
                 </button>
                 <button
                   type="button"
+                  disabled={busy || !ownVersion || (detail?.versionYears.length ?? 0) < 2}
+                  onClick={() => window.confirm(`Remove the details of ${year}? ${year} will then follow the previous year's details.`) && removeYear.mutate()}
+                  className={`${btn} border-line bg-surface text-fg`}
+                  title={ownVersion ? `Remove the details set for ${year}` : `${year} has no details of its own`}
+                >
+                  Remove {year}
+                </button>
+                <button
+                  type="button"
                   disabled={busy}
-                  onClick={() => window.confirm(`Delete "${detail?.name}"? This cannot be undone.`) && remove.mutate()}
+                  onClick={() => window.confirm(`Delete "${detail?.name}" with the details of every academic year? This cannot be undone.`) && remove.mutate()}
                   className={`${btn} border-line bg-surface text-bad`}
                 >
                   Delete
                 </button>
               </>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => change(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForceNew(false); change(initial); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -265,11 +293,6 @@ export default function ProgrammesPage() {
         ) : undefined
       }
     >
-      {notice && (
-        <div role="status" className="m-3 rounded bg-surface-2 px-3 py-2 text-[13px]">
-          {notice}
-        </div>
-      )}
       {errors.length > 0 && (
         <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
           <b>That could not be done.</b>
@@ -293,7 +316,16 @@ export default function ProgrammesPage() {
       ) : (
         // A read-only user sees the data but cannot change it.
         <fieldset disabled={!canEdit} className="contents">
-          <ProgrammeForm key={initialKey} kind={kind} context={context} parentLabel={parentLabel} form={form} onChange={change} />
+          <ProgrammeForm
+            key={initialKey}
+            kind={kind}
+            context={context}
+            parentLabel={parentLabel}
+            form={form}
+            onChange={change}
+            years={formYears}
+            onYear={isNew ? undefined : changeYear}
+          />
         </fieldset>
       )}
     </MasterDetail>

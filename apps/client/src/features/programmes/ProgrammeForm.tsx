@@ -20,6 +20,10 @@ interface Props {
   parentLabel?: string;
   form: FormState;
   onChange: (next: FormState) => void;
+  /** Academic years offered in the dropdown. */
+  years: number[];
+  /** For an existing record: viewing another academic year (the details of that year are loaded). */
+  onYear?: (year: number) => void;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
@@ -37,7 +41,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, onChange, years, onYear }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -74,7 +78,19 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
         <Field label="Academic year" htmlFor="p-academic-year">
-          <input id="p-academic-year" type="number" className={inputCls} min={2000} max={2100} value={form.academicYear} onChange={(e) => set({ academicYear: e.target.value })} />
+          <select
+            id="p-academic-year"
+            className={inputCls}
+            value={form.academicYear}
+            onChange={(e) => (onYear ? onYear(Number(e.target.value)) : set({ academicYear: e.target.value }))}
+          >
+            {form.academicYear === '' && <option value="">Select academic year</option>}
+            {years.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Short name" htmlFor="p-short">
           <input id="p-short" className={inputCls} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />

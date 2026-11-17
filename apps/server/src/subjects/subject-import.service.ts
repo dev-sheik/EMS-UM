@@ -527,7 +527,7 @@ export class SubjectImportService {
 
   /** The marks captions set on programmes ("CIA", "CA", "ESE" ...) are also accepted as column prefixes. */
   private async loadCaptions(): Promise<Record<MarkKind, string[]>> {
-    const rows = await this.prisma.programme.findMany({ select: { valuation: true } });
+    const rows = await this.prisma.programmeVersion.findMany({ select: { valuation: true } });
     const out: Record<MarkKind, Set<string>> = { internal: new Set(), external: new Set(), total: new Set() };
     for (const r of rows) {
       const v = (r.valuation ?? {}) as Partial<Record<MarkKind, { caption?: string }>>;

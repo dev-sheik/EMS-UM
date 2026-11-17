@@ -20,6 +20,7 @@ import {
 import type { Prisma, Subject } from '../generated/prisma/client.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { applicableVersion, loadChain } from '../programmes/versions.js';
 
 type SubjectRow = Subject & {
   handlingStaff: { staffId: number; section: string }[];
@@ -153,7 +154,7 @@ export class SubjectsService {
         orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
         include: withStaff,
       }),
-      this.schemeFor(branchId),
+      this.schemeFor(branchId, academicYear),
     ]);
     return { academicYear, branchId, subjects: rows.map(toRecord), ...scheme };
   }
@@ -351,12 +352,15 @@ export class SubjectsService {
    * The marks offered for a new subject and the names this institution uses for the marks columns.
    * Both come from the nearest programme (the branch, then its category, then its level) that sets them.
    */
-  private async schemeFor(branchId: number): Promise<{ defaults: SchemeDefaults; markLabels: MarkLabels }> {
+  private async schemeFor(branchId: number, year: number): Promise<{ defaults: SchemeDefaults; markLabels: MarkLabels }> {
+    return this.schemeOf(await loadChain(this.prisma, branchId), year);
+  }
+
+  private schemeOf(nodes: Awaited<ReturnType<typeof loadChain>>, year: number): { defaults: SchemeDefaults; markLabels: MarkLabels } {
     const chain: Partial<LevelConfig['valuation']>[] = [];
-    let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
-    while (node) {
-      if (node.valuation) chain.push(node.valuation as Partial<LevelConfig['valuation']>);
-      node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
+    for (const node of nodes) {
+      const valuation = applicableVersion(node.versions, year)?.valuation;
+      if (valuation) chain.push(valuation as Partial<LevelConfig['valuation']>);
     }
     const v = chain.find((c) => Object.values(c).some((x) => x && (x.max != null || x.min != null)));
     const caption = (key: keyof MarkLabels) =>

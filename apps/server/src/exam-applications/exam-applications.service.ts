@@ -17,6 +17,7 @@ import { AccessService } from '../access/access.service.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { applicableVersion, loadChain } from '../programmes/versions.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
@@ -87,7 +88,7 @@ export class ExamApplicationsService {
     const subjects = new Map(
       (await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })).map((s) => [s.id, s]),
     );
-    const { fees, level, branch } = await this.programmeFees(filter.branchId);
+    const { fees, level, branch } = await this.programmeFees(filter.branchId, filter.batchYear);
 
     const wanted = (kindOfEntry: RegistrationKind) =>
       filter.kind === 'BOTH' || (filter.kind === 'REGULAR' ? kindOfEntry === 'REGULAR' : kindOfEntry !== 'REGULAR');
@@ -176,17 +177,15 @@ export class ExamApplicationsService {
     return rows.map((r) => r.academicYear);
   }
 
-  /** The fee structure of the level above the branch, with the level's and the branch's names. */
-  private async programmeFees(branchId: number): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
-    const branch = await this.prisma.programme.findUnique({ where: { id: branchId } });
-    let node = branch;
-    while (node && node.kind !== 'LEVEL') {
-      node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
-    }
-    const stored = (node?.fees ?? {}) as Record<string, unknown>;
+  /** The fee structure the batch follows (its branch, else category, else level, in the batch's academic year), with the level's and the branch's names. */
+  private async programmeFees(branchId: number, batchYear: number | null): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
+    const chain = await loadChain(this.prisma, branchId);
+    const year = batchYear ?? new Date().getFullYear();
+    const withFees = chain.map((n) => applicableVersion(n.versions, year)).find((v) => v?.fees);
+    const stored = (withFees?.fees ?? {}) as Record<string, unknown>;
     const fees: ApplicationFees = { ...NO_FEES };
     for (const key of Object.keys(NO_FEES) as (keyof ApplicationFees)[]) fees[key] = asNumber(stored[key]);
-    return { fees, level: node?.name ?? '', branch: branch?.name ?? '' };
+    return { fees, level: chain.find((n) => n.kind === 'LEVEL')?.name ?? '', branch: chain[0]?.name ?? '' };
   }
 
   /** The institution's name, approvals, address, logos and signatures from Setup → Institution Settings. */

@@ -215,39 +215,52 @@ enum ProgrammeKind {
 }
 
 /// Programme hierarchy: level (for example Under Graduate), then category, then branch.
-/// Duration, fees, valuation scheme and term captions are set on levels and apply below them.
+/// A record is created once; what changes with the academic year (duration, fees, ...) lives in ProgrammeVersion.
 model Programme {
-  id             Int               @id @default(autoincrement())
+  id             Int                @id @default(autoincrement())
   moderationRuns ModerationRun[]
   parentId       Int?
-  parent         Programme?        @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children       Programme[]       @relation("ProgrammeTree")
+  parent         Programme?         @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children       Programme[]        @relation("ProgrammeTree")
   subjects       Subject[]
   students       Student[]
   internalTests  InternalTest[]
   nominalRolls   NominalRoll[]
-  movementsFrom  StudentMovement[] @relation("MovementFrom")
-  movementsTo    StudentMovement[] @relation("MovementTo")
+  movementsFrom  StudentMovement[]  @relation("MovementFrom")
+  movementsTo    StudentMovement[]  @relation("MovementTo")
+  versions       ProgrammeVersion[]
   kind           ProgrammeKind
   code           String
   name           String
-  shortName      String            @default("")
-  /// Academic year (start year, for example 2025); records that existed before this column are 2025.
-  academicYear   Int               @default(2025)
-  sortOrder      Int               @default(0)
-  /// Level configuration (null on categories and branches).
+  shortName      String             @default("")
+  sortOrder      Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([parentId, code])
+  @@index([parentId])
+  @@map("programmes")
+}
+
+/// The details of a programme / category / branch that apply from an academic year until the next version.
+/// A version exists only when something changed; a batch uses the newest version that is not later than its year.
+model ProgrammeVersion {
+  id             Int       @id @default(autoincrement())
+  programmeId    Int
+  programme      Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  /// The academic year (start year, for example 2025) the details apply from.
+  academicYear   Int
   years          Int?
   semesters      Int?
-  needPartNumber Boolean           @default(false)
+  needPartNumber Boolean   @default(false)
   fees           Json?
   valuation      Json?
   termCaptions   Json?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  @@unique([parentId, code, academicYear])
-  @@index([parentId])
-  @@map("programmes")
+  @@unique([programmeId, academicYear])
+  @@map("programme_versions")
 }
 
 /// Allowed sign-in addresses for a user. MAC entries are stored but not enforced.

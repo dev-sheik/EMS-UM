@@ -10,6 +10,7 @@ import {
 } from '@ems/shared';
 import type { ExamCycle, Student } from '../generated/prisma/client.js';
 import { sameRegulation, toCycleOption, toRollSubject } from './nominal-roll.helpers.js';
+import { applicableVersion, loadChain } from '../programmes/versions.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -27,7 +28,7 @@ export class NominalRollService {
     const [cycles, branches, years] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
-      this.prisma.programme.findMany({ where: { academicYear: { gt: 0 } }, distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      this.prisma.programmeVersion.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
     ]);
     const chosenCycle = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
     const chosenBranch = branches.find((b) => b.id === branchId)?.id ?? branches[0]?.id ?? null;
@@ -72,7 +73,7 @@ export class NominalRollService {
     }
     const cycle = await this.requireCycle(filter.cycleId);
     const batches = await this.batchesOf(filter.branchId);
-    const semesters = await this.programmeSemesters(filter.branchId);
+    const semesters = await this.programmeSemesters(filter.branchId, filter.batchYear);
 
     const [students, saved] = await Promise.all([
       this.prisma.student.findMany({
@@ -211,13 +212,10 @@ export class NominalRollService {
     return batches.find((b) => cycleYear === null || b <= cycleYear) ?? batches[0] ?? null;
   }
 
-  /** The number of semesters of the programme level above this branch, when it is set. */
-  private async programmeSemesters(branchId: number): Promise<number | null> {
-    let node = await this.prisma.programme.findUnique({ where: { id: branchId } });
-    while (node && node.kind !== 'LEVEL') {
-      node = node.parentId === null ? null : await this.prisma.programme.findUnique({ where: { id: node.parentId } });
-    }
-    return node?.semesters ?? null;
+  /** The number of semesters of the programme level above this branch (as set for the batch's academic year), when it is set. */
+  private async programmeSemesters(branchId: number, batchYear: number): Promise<number | null> {
+    const level = (await loadChain(this.prisma, branchId)).find((n) => n.kind === 'LEVEL');
+    return (level && applicableVersion(level.versions, batchYear)?.semesters) ?? null;
   }
 
   /**

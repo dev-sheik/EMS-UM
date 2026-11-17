@@ -20,7 +20,7 @@ export const fromDetail = (d: ProgrammeDetail): ProgrammeForm => ({
   code: d.code,
   name: d.name,
   shortName: d.shortName,
-  academicYear: String(d.academicYear),
+  academicYear: String(d.year),
   config: d.config,
 });
 
