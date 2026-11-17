@@ -26,6 +26,8 @@ export default function ProgrammesPage() {
   const [pickedYear, setPickedYear] = useState<number | null>(null);
   // "New regulation": the chosen academic year gets its own details, starting without fees.
   const [forceNew, setForceNew] = useState(false);
+  // The year the list was on when a new regulation was started; the list stays there until that regulation is saved.
+  const [draftFrom, setDraftFrom] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
 
@@ -41,14 +43,8 @@ export default function ProgrammesPage() {
   const nodes = useMemo(() => screen.data?.nodes ?? [], [screen.data]);
   const year = pickedYear ?? screen.data?.year ?? new Date().getFullYear();
   const years = useMemo(() => screen.data?.years ?? [], [screen.data]);
-  // The form's dropdown also offers the recent years that have no details yet, so a new regulation can start there.
-  const formYears = useMemo(() => {
-    const now = new Date().getFullYear();
-    const all = new Set([...years, year]);
-    for (let y = now - 3; y <= now + 1; y++) all.add(y);
-    return [...all].sort((a, b) => b - a);
-  }, [years, year]);
-  const listYears = useMemo(() => [...new Set([...years, year])].sort((a, b) => b - a), [years, year]);
+  const shownYear = forceNew && draftFrom !== null ? draftFrom : year;
+  const listYears = useMemo(() => [...new Set([...years, shownYear])].sort((a, b) => b - a), [years, shownYear]);
 
   const active: Selection | null =
     selection ?? (screen.data?.selected ? { type: 'node', id: screen.data.selected.id } : null);
@@ -138,7 +134,7 @@ export default function ProgrammesPage() {
       const payload = toPayload(form);
       return isNew
         ? programmesApi.create({ ...payload, parentId: active.parentId } as ProgrammeCreateInput)
-        : programmesApi.update(activeId as number, { ...payload, academicYear: year } as ProgrammeUpdateInput);
+        : programmesApi.update(activeId as number, { ...payload, fromYear: year } as ProgrammeUpdateInput);
     },
     onSuccess: (result) => {
       // Other academic years of this record may follow what was just saved, so their cached details are dropped.
@@ -160,10 +156,11 @@ export default function ProgrammesPage() {
     onError: (error) => setErrors(errorLines(error)),
   });
   const remove = useMutation({
-    mutationFn: () => programmesApi.remove(activeId as number),
-    onSuccess: () => {
+    mutationFn: () => programmesApi.remove(activeId as number, year),
+    onSuccess: (result) => {
       queryClient.removeQueries({ queryKey: ['programmes', 'detail', activeId] });
-      afterChange(null);
+      // A record with other years only loses this year's details and stays selected.
+      afterChange(result.deleted ? null : activeId);
     },
     onError: (error) => setErrors(errorLines(error)),
   });
@@ -177,13 +174,25 @@ export default function ProgrammesPage() {
     },
     onError: (error) => setErrors(errorLines(error)),
   });
-  const busy = save.isPending || clone.isPending || remove.isPending || removeYear.isPending;
+  const [notice, setNotice] = useState('');
+  const copyDown = useMutation({
+    mutationFn: (id: number) => programmesApi.copyChildren(id, year),
+    onSuccess: (result) => {
+      queryClient.removeQueries({ queryKey: ['programmes', 'detail'] });
+      void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
+      setErrors([]);
+      setNotice(`${result.created} brought into ${year}${result.skipped ? `, ${result.skipped} already had ${year} details` : ''}.`);
+    },
+    onError: (error) => setErrors(errorLines(error)),
+  });
+  const busy = copyDown.isPending || save.isPending || clone.isPending || remove.isPending || removeYear.isPending;
 
   const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
   const select = (id: number) => {
     if (!confirmDiscard()) return;
     setSelection({ type: 'node', id });
     setForceNew(false);
+    setNotice('');
     setErrors([]);
     setSaved(false);
   };
@@ -205,6 +214,8 @@ export default function ProgrammesPage() {
   const startNewRegulation = () => {
     if (!detail || !confirmDiscard()) return;
     const latest = Math.max(...detail.versionYears, year);
+    // The list keeps showing the year it was on until the new regulation is saved.
+    setDraftFrom(forceNew ? draftFrom : year);
     setPickedYear(latest + 1);
     setForceNew(true);
     setErrors([]);
@@ -231,10 +242,10 @@ export default function ProgrammesPage() {
             </button>
             <button
               type="button"
-              disabled={busy || isNew || detail === undefined}
+              disabled={busy || isNew || detail?.kind !== 'LEVEL'}
               onClick={startNewRegulation}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50"
-              title="Add details for the next academic year to the selected record. Basic and academic details are kept; fees start empty."
+              title={detail?.kind === 'LEVEL' ? 'Start the same level for the next academic year: basic and academic details are kept, fees start empty. Then bring its categories and branches down with the arrow icons.' : 'Select a level to start a new regulation'}
             >
               New regulation
             </button>
@@ -248,8 +259,9 @@ export default function ProgrammesPage() {
           canEdit={canEdit}
           onSelect={select}
           onNew={(parentId) => startNew(parentId)}
+          onCopyDown={(id) => copyDown.mutate(id)}
           years={listYears}
-          year={year}
+          year={shownYear}
           onYear={changeYear}
         />
       }
@@ -276,7 +288,11 @@ export default function ProgrammesPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => window.confirm(`Delete "${detail?.name}" with the details of every academic year? This cannot be undone.`) && remove.mutate()}
+                  onClick={() => window.confirm(
+                    (detail?.versionYear ?? year) === year && (detail?.versionYears.length ?? 0) > 1
+                      ? `Remove "${detail?.name}" from ${year}? Its details for other academic years are kept.`
+                      : `Delete "${detail?.name}" with the details of every academic year? This cannot be undone.`,
+                  ) && remove.mutate()}
                   className={`${btn} border-line bg-surface text-bad`}
                 >
                   Delete
@@ -293,6 +309,11 @@ export default function ProgrammesPage() {
         ) : undefined
       }
     >
+      {notice && (
+        <div role="status" className="m-3 rounded bg-surface-2 px-3 py-2 text-[13px]">
+          {notice}
+        </div>
+      )}
       {errors.length > 0 && (
         <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
           <b>That could not be done.</b>
@@ -323,8 +344,6 @@ export default function ProgrammesPage() {
             parentLabel={parentLabel}
             form={form}
             onChange={change}
-            years={formYears}
-            onYear={isNew ? undefined : changeYear}
           />
         </fieldset>
       )}

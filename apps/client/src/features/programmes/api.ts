@@ -19,7 +19,10 @@ export const programmesApi = {
   update: async (id: number, body: ProgrammeUpdateInput) =>
     (await api.put<ProgrammeDetail>(`/programmes/${id}`, body)).data,
   clone: async (id: number) => (await api.post<ProgrammeDetail>(`/programmes/${id}/clone`)).data,
-  remove: async (id: number) => {
-    await api.delete(`/programmes/${id}`);
-  },
+  /** For an academic year, gives each category of a level (or branch of a category) its own details from this record's configuration. */
+  copyChildren: async (id: number, year: number) =>
+    (await api.post<{ created: number; skipped: number }>(`/programmes/${id}/copy-children`, null, { params: { year } })).data,
+  /** Deletes the record, or only the year's details when the record has several years. */
+  remove: async (id: number, year: number) =>
+    (await api.delete<{ deleted: boolean }>(`/programmes/${id}`, { params: { year } })).data,
 };

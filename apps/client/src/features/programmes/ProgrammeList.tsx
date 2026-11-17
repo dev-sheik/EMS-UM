@@ -8,11 +8,23 @@ interface Props {
   onSelect: (id: number) => void;
   /** Start a new node under this parent (null for a new top-level level). */
   onNew: (parentId: number) => void;
+  /** Give what is under this record its own details for the academic year on screen. */
+  onCopyDown: (id: number) => void;
   /** Every academic year some record has details for, newest first. */
   years: number[];
   /** The academic year on screen: records that only start later are hidden. */
   year: number;
   onYear: (year: number) => void;
+}
+
+/** A square with a down arrow: bring down what sits under this record into the academic year on screen. */
+function CopyDownIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="1.75" y="1.75" width="12.5" height="12.5" rx="2.5" />
+      <path d="M8 4.5v5.5M5.5 8l2.5 2.5L10.5 8" />
+    </svg>
+  );
 }
 
 const matches = (n: ProgrammeNode, q: string) =>
@@ -25,14 +37,33 @@ const addBtn =
  * Grouped list: each level is a collapsible header, with its categories as sub-headings and
  * its branches as rows. The hierarchy is only three levels deep, so no tree widget is needed.
  */
-export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, years, year, onYear }: Props) {
+export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onCopyDown, years, year, onYear }: Props) {
   const [search, setSearch] = useState('');
   const [closed, setClosed] = useState<Record<number, boolean>>({});
   const q = search.trim().toLowerCase();
 
   // A record is in the list from the first academic year it has details for.
-  const yearOk = (n: ProgrammeNode) => n.versionYears.length === 0 || (n.versionYears[0] as number) <= year;
+  const started = (n: ProgrammeNode) => n.versionYears.length === 0 || (n.versionYears[0] as number) <= year;
+  /** The year whose details apply in the year on screen: the newest of this record's own details not later than it. */
+  const detailsYear = (n: ProgrammeNode): number | null => n.versionYears.reduce<number | null>((best, y) => (y <= year && (best === null || y > best) ? y : best), null);
+  /**
+   * Listed in this year only when its details are of the same regulation as what is above it. A category or branch whose
+   * newest details are older than its parent's (a new regulation was started above it) stays out until it is brought down.
+   */
+  const yearOk = (n: ProgrammeNode): boolean => {
+    if (n.versionYears.length === 0) return true;
+    const mine = detailsYear(n);
+    if (mine === null) return false;
+    const parent = n.parentId === null ? undefined : nodes.find((x) => x.id === n.parentId);
+    if (!parent) return true;
+    const theirs = detailsYear(parent);
+    return yearOk(parent) && (theirs === null || mine >= theirs);
+  };
   const kids = (parentId: number | null) => nodes.filter((n) => n.parentId === parentId);
+  /** The record has its own details for this year, and something under it that is offered but has none for this year yet. */
+  const canCopyDown = (n: ProgrammeNode) =>
+    n.versionYears.includes(year) && kids(n.id).some((c) => started(c) && c.versionYears.length > 0 && !c.versionYears.includes(year));
+  const copyBtn = 'inline-flex items-center rounded border border-line bg-surface px-1.5 py-1 text-fg hover:border-brand-2';
   const visible = (n: ProgrammeNode): boolean => (yearOk(n) && matches(n, q)) || kids(n.id).some(visible);
   const levels = kids(null).filter(visible);
 
@@ -67,7 +98,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, yea
         {levels.map((level) => {
           const open = q ? true : !closed[level.id];
           const categories = kids(level.id).filter(visible);
-          const branchCount = kids(level.id).reduce((n, c) => n + kids(c.id).length, 0);
+          const branchCount = kids(level.id).reduce((n, c) => n + kids(c.id).filter(yearOk).length, 0);
           return (
             <div key={level.id}>
               <div
@@ -92,6 +123,17 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, yea
                     + category
                   </button>
                 )}
+                {canEdit && canCopyDown(level) && (
+                  <button
+                    type="button"
+                    onClick={() => window.confirm(`Give every category under "${level.name}" its own details for ${year}, with this level's fees?`) && onCopyDown(level.id)}
+                    className={copyBtn}
+                    aria-label={`Bring the categories of ${level.name} into ${year}`}
+                    title={`Give every category its own details for ${year}, with this level's fees`}
+                  >
+                    <CopyDownIcon />
+                  </button>
+                )}
               </div>
 
               {open &&
@@ -113,6 +155,17 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, yea
                         {canEdit && (
                           <button type="button" onClick={() => onNew(category.id)} className={addBtn} title="Add a branch under this category">
                             + branch
+                          </button>
+                        )}
+                        {canEdit && canCopyDown(category) && (
+                          <button
+                            type="button"
+                            onClick={() => window.confirm(`Give every branch under "${category.name}" its own details for ${year}, with this category's fees?`) && onCopyDown(category.id)}
+                            className={copyBtn}
+                            aria-label={`Bring the branches of ${category.name} into ${year}`}
+                            title={`Give every branch its own details for ${year}, with this category's fees`}
+                          >
+                            <CopyDownIcon />
                           </button>
                         )}
                       </div>

@@ -174,7 +174,8 @@ const baseSchema = z.object({
 export const programmeCreateSchema = baseSchema.extend({ parentId: z.number().int().positive().nullable() });
 export type ProgrammeCreateInput = z.infer<typeof programmeCreateSchema>;
 
-export const programmeUpdateSchema = baseSchema;
+/** `academicYear` is the year the details are saved under; `fromYear` is the year they were opened under, so that a different value moves them. */
+export const programmeUpdateSchema = baseSchema.extend({ fromYear: z.number().int().min(2000).max(2100).optional() });
 export type ProgrammeUpdateInput = z.infer<typeof programmeUpdateSchema>;
 
 /* ---------- screen payloads ---------- */

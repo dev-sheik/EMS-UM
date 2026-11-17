@@ -74,10 +74,19 @@ export class ProgrammesController {
     return this.programmes.removeVersion(id, year, actor.id);
   }
 
-  @Delete(':id')
-  @HttpCode(204)
+  /** Gives what is directly under a record its own details for a year, from this record's configuration. */
+  @Post(':id/copy-children')
+  @HttpCode(200)
   @RequireAccess('programmes-branches', 'FULL')
-  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<void> {
-    return this.programmes.remove(id, actor.id);
+  copyChildren(@Param('id', ParseIntPipe) id: number, @Query('year', ParseIntPipe) year: number, @CurrentUser() actor: AuthUser): Promise<{ created: number; skipped: number }> {
+    return this.programmes.copyChildren(id, year, actor.id);
+  }
+
+  /** Deletes the record, or only the given year's details when it has several years (see the service). */
+  @Delete(':id')
+  @RequireAccess('programmes-branches', 'FULL')
+  remove(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser, @Query('year') year?: string): Promise<{ deleted: boolean }> {
+    const y = Number(year);
+    return this.programmes.remove(id, actor.id, Number.isInteger(y) && y > 0 ? y : undefined);
   }
 }

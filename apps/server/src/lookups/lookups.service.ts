@@ -8,10 +8,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export class LookupsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Every branch once, with where it sits, for example "Under Graduate › Engineering" (its yearly copies are one branch). */
+  /** Every branch once, with where it sits, for example "Under Graduate › Engineering". */
   async branches(): Promise<BranchOption[]> {
     const rows = await this.prisma.programme.findMany({
-      select: { id: true, parentId: true, kind: true, code: true, name: true, academicYear: true },
+      select: { id: true, parentId: true, kind: true, code: true, name: true },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
     return canonicalBranches(rows).map((b) => ({ id: b.id, name: b.name, path: b.ancestors.join(' › ') }));

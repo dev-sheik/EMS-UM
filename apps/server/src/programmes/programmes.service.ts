@@ -163,31 +163,44 @@ export class ProgrammesService {
     const existing = await this.prisma.programme.findUnique({ where: { id }, include: { versions: true } });
     if (!existing) throw new NotFoundException('Programme not found');
     if (existing.code !== input.code) await this.assertCodeFree(existing.parentId, input.code, id);
-    const had = existing.versions.some((v) => v.academicYear === input.academicYear);
+    const target = input.academicYear;
+    const source = input.fromYear ?? target;
+    const had = existing.versions.some((v) => v.academicYear === target);
+    // The year field was edited: the details opened under `source` move to `target`.
+    const moving = source !== target && existing.versions.some((v) => v.academicYear === source);
+    if (moving && had) throw new ConflictException(`This record already has details for ${target}. Choose another year, or remove those details first.`);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.programme.update({ where: { id }, data: { code: input.code, name: input.name, shortName: input.shortName } });
       const data = versionData(input.config ?? emptyLevelConfig());
-      await tx.programmeVersion.upsert({
-        where: { programmeId_academicYear: { programmeId: id, academicYear: input.academicYear } },
-        create: { programmeId: id, academicYear: input.academicYear, ...data },
-        update: data,
-      });
+      if (moving) {
+        await tx.programmeVersion.update({
+          where: { programmeId_academicYear: { programmeId: id, academicYear: source } },
+          data: { academicYear: target, ...data },
+        });
+      } else {
+        await tx.programmeVersion.upsert({
+          where: { programmeId_academicYear: { programmeId: id, academicYear: target } },
+          create: { programmeId: id, academicYear: target, ...data },
+          update: data,
+        });
+      }
       await tx.auditLog.create({
         data: {
           userId: actorId,
-          action: had ? 'PROGRAMME_UPDATED' : 'PROGRAMME_VERSION_ADDED',
+          action: moving ? 'PROGRAMME_YEAR_CHANGED' : had ? 'PROGRAMME_UPDATED' : 'PROGRAMME_VERSION_ADDED',
           entity: 'programme',
           entityId: String(id),
           details: {
             before: { code: existing.code, name: existing.name, shortName: existing.shortName },
             after: { code: input.code, name: input.name, shortName: input.shortName },
-            academicYear: input.academicYear,
+            academicYear: target,
+            ...(moving ? { fromYear: source } : {}),
           },
         },
       });
     });
-    return this.detail(id, input.academicYear);
+    return this.detail(id, target);
   }
 
   /** Removes one academic year's own details; that year then follows the previous version again. */
@@ -271,17 +284,54 @@ export class ProgrammesService {
     return { academicYear: batchYear, fees: emptyLevelConfig().fees };
   }
 
-  async remove(id: number, actorId: number): Promise<void> {
-    const existing = await this.prisma.programme.findUnique({ where: { id }, include: { _count: { select: { children: true } } } });
+  /**
+   * Delete, with the academic year on screen. A record that has details for several years only loses that year's details.
+   * Otherwise the record is deleted, provided nothing uses it (otherwise what uses it is named, by year).
+   */
+  async remove(id: number, actorId: number, year?: number): Promise<{ deleted: boolean }> {
+    const existing = await this.prisma.programme.findUnique({
+      where: { id },
+      include: {
+        versions: { select: { academicYear: true } },
+        _count: { select: { children: true, students: true, subjects: true, internalTests: true, nominalRolls: true, movementsFrom: true, movementsTo: true, moderationRuns: true } },
+      },
+    });
     if (!existing) throw new NotFoundException('Programme not found');
     if (existing._count.children > 0) {
       throw new ConflictException('Remove what is under it first: this one still has categories or branches.');
+    }
+    if (year !== undefined && existing.versions.length > 1 && existing.versions.some((v) => v.academicYear === year)) {
+      await this.removeVersion(id, year, actorId);
+      return { deleted: false };
+    }
+
+    const c = existing._count;
+    const used = [
+      [c.students, 'student'], [c.subjects, 'subject'], [c.internalTests, 'internal test'], [c.nominalRolls, 'nominal roll'],
+      [c.movementsFrom + c.movementsTo, 'transfer / rejoin record'], [c.moderationRuns, 'moderation run'],
+    ].filter(([n]) => (n as number) > 0).map(([n, label]) => `${n} ${label}${n === 1 ? '' : 's'}`);
+    if (used.length > 0) {
+      // Say in which years, so it is clear that the year on screen itself may have nothing.
+      const [studentYears, subjectYears] = await Promise.all([
+        this.prisma.student.groupBy({ by: ['academicYear'], where: { branchId: id }, _count: true, orderBy: { academicYear: 'asc' } }),
+        this.prisma.subject.groupBy({ by: ['academicYear'], where: { branchId: id }, _count: true, orderBy: { academicYear: 'asc' } }),
+      ]);
+      const yearsOf = (rows: { academicYear: number; _count: number }[]) => rows.map((r) => `${r._count} in ${r.academicYear}`).join(', ');
+      const where = [
+        studentYears.length > 0 ? `students: ${yearsOf(studentYears)}` : '',
+        subjectYears.length > 0 ? `subjects: ${yearsOf(subjectYears)}` : '',
+      ].filter(Boolean).join('; ');
+      const here = year !== undefined && !existing.versions.some((v) => v.academicYear === year)
+        ? ` It has no details of its own for ${year}; ${year} only follows an earlier year's details.` : '';
+      throw new ConflictException(
+        `"${existing.name}" cannot be deleted because it is used in other academic years (${used.join(', ')}). ${where ? `By year, ${where}.` : ''}${here}`,
+      );
     }
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.programme.delete({ where: { id } });
         await tx.auditLog.create({
-          data: { userId: actorId, action: 'PROGRAMME_DELETED', entity: 'programme', entityId: String(id), details: { code: existing.code, name: existing.name } },
+          data: { userId: actorId, action: 'PROGRAMME_DELETED', entity: 'programme', entityId: String(id), details: { code: existing.code, name: existing.name, academicYear: year ?? null } },
         });
       });
     } catch (error) {
@@ -290,6 +340,38 @@ export class ProgrammesService {
       }
       throw error;
     }
+    return { deleted: true };
+  }
+
+  /**
+   * Brings down, for an academic year, what sits directly under a record: each category of a level, or each branch of a
+   * category, gets its own details for that year, taking this record's configuration for the year (including its fees).
+   * Records that already have details for the year, that start later, or that stop before it are left alone.
+   */
+  async copyChildren(id: number, year: number, actorId: number): Promise<{ created: number; skipped: number }> {
+    const target = await this.prisma.programme.findUnique({ where: { id }, include: { versions: true, children: { include: { versions: true } } } });
+    if (!target) throw new NotFoundException('Programme not found');
+    if (!CHILD_KIND[target.kind]) throw new BadRequestException('A branch cannot have anything under it');
+    if (!target.versions.some((v) => v.academicYear === year)) {
+      throw new BadRequestException(`Save the details of ${year} for "${target.name}" first. They are what the ${year} details of what is under it start from.`);
+    }
+    const data = versionData(readConfig(target.versions.find((v) => v.academicYear === year) ?? null));
+
+    const offered = target.children.filter(
+      (c) => c.versions.length > 0 && Math.min(...c.versions.map((v) => v.academicYear)) <= year,
+    );
+    const fresh = offered.filter((c) => !c.versions.some((v) => v.academicYear === year));
+    if (offered.length === 0) throw new BadRequestException(`Nothing under "${target.name}" is offered in ${year} yet.`);
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const child of fresh) {
+        await tx.programmeVersion.create({ data: { programmeId: child.id, academicYear: year, ...data } });
+      }
+      await tx.auditLog.create({
+        data: { userId: actorId, action: 'PROGRAMME_CHILDREN_COPIED', entity: 'programme', entityId: String(id), details: { academicYear: year, created: fresh.length, skipped: offered.length - fresh.length } },
+      });
+    });
+    return { created: fresh.length, skipped: offered.length - fresh.length };
   }
 
   /* ---------- helpers ---------- */

@@ -20,10 +20,6 @@ interface Props {
   parentLabel?: string;
   form: FormState;
   onChange: (next: FormState) => void;
-  /** Academic years offered in the dropdown. */
-  years: number[];
-  /** For an existing record: viewing another academic year (the details of that year are loaded). */
-  onYear?: (year: number) => void;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
@@ -41,7 +37,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, onChange, years, onYear }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -78,19 +74,17 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange, year
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
         <Field label="Academic year" htmlFor="p-academic-year">
-          <select
+          <input
             id="p-academic-year"
             className={inputCls}
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="e.g. 2026"
+            autoComplete="off"
             value={form.academicYear}
-            onChange={(e) => (onYear ? onYear(Number(e.target.value)) : set({ academicYear: e.target.value }))}
-          >
-            {form.academicYear === '' && <option value="">Select academic year</option>}
-            {years.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => set({ academicYear: e.target.value.replace(/D/g, '').slice(0, 4) })}
+          />
         </Field>
         <Field label="Short name" htmlFor="p-short">
           <input id="p-short" className={inputCls} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />
