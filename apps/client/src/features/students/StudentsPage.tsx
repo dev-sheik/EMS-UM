@@ -65,9 +65,9 @@ export default function StudentsPage() {
   const list: StudentsList | undefined = startsHere ? screen.data : listQuery.data;
   const students = useMemo(() => list?.students ?? [], [list]);
 
+  // Only the academic years that students exist for (the year on screen is kept so it never shows blank).
   const years = useMemo(() => {
-    const thisYear = new Date().getFullYear();
-    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+    const all = new Set(screen.data?.years ?? []);
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);

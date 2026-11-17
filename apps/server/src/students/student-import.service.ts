@@ -15,6 +15,7 @@ import {
 } from '@ems/shared';
 import { cellText, norm, resolveBranch, toIsoDate, type ImportBranch } from '../common/import-helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { canonicalBranches } from '../lookups/branches.js';
 import { fieldsData } from './students.service.js';
 
 /* ---------- column names ---------- */
@@ -382,18 +383,11 @@ export class StudentImportService {
 
   private async loadLookups(): Promise<Lookups> {
     const [programmes, partOnes] = await Promise.all([
-      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true } }),
+      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true, academicYear: true } }),
       this.prisma.partOneOption.findMany(),
     ]);
-    const byId = new Map(programmes.map((p) => [p.id, p]));
-    const parentOf = (p: { parentId: number | null }) => (p.parentId === null ? undefined : byId.get(p.parentId));
-    const branches = programmes
-      .filter((p) => p.kind === 'BRANCH')
-      .map((p) => {
-        const path: string[] = [p.name];
-        for (let up = parentOf(p); up; up = parentOf(up)) path.unshift(up.name);
-        return { id: p.id, code: p.code.trim(), name: p.name.trim(), path: path.join(' › ') };
-      });
+    // Each branch once: its yearly copies (one per academic year) are the same branch.
+    const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' › ') }));
     return { branches, partOnes: new Map(partOnes.map((o) => [o.name.toLowerCase(), o.id])) };
   }
 

@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { BranchOption, LookupOption } from '@ems/shared';
+import { canonicalBranches } from './branches.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** Pick-lists shared by several screens: boards and departments. */
@@ -7,21 +8,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export class LookupsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Every branch with where it sits, for example "Under Graduate › Engineering". */
+  /** Every branch once, with where it sits, for example "Under Graduate › Engineering" (its yearly copies are one branch). */
   async branches(): Promise<BranchOption[]> {
     const rows = await this.prisma.programme.findMany({
-      select: { id: true, parentId: true, kind: true, name: true },
+      select: { id: true, parentId: true, kind: true, code: true, name: true, academicYear: true },
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
     });
-    const byId = new Map(rows.map((r) => [r.id, r]));
-    const parentOf = (r: { parentId: number | null }) => (r.parentId === null ? undefined : byId.get(r.parentId));
-    return rows
-      .filter((r) => r.kind === 'BRANCH')
-      .map((r) => {
-        const path: string[] = [];
-        for (let up = parentOf(r); up; up = parentOf(up)) path.unshift(up.name);
-        return { id: r.id, name: r.name, path: path.join(' › ') };
-      });
+    return canonicalBranches(rows).map((b) => ({ id: b.id, name: b.name, path: b.ancestors.join(' › ') }));
   }
 
   boards(): Promise<LookupOption[]> {

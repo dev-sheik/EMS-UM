@@ -74,9 +74,9 @@ export default function SubjectsPage() {
     return option;
   };
 
-  const years = useMemo(() => {
-    const thisYear = new Date().getFullYear();
-    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+  // The year filter lists only the academic years that subjects exist for (the year on screen is kept so it never shows blank).
+  const filterYears = useMemo(() => {
+    const all = new Set(screen.data?.years ?? []);
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);
@@ -206,7 +206,7 @@ export default function SubjectsPage() {
       }
       list={
         <SubjectList
-          years={years}
+          years={filterYears}
           year={year ?? new Date().getFullYear()}
           onYear={(y) => changeFilter({ year: y })}
           branches={branches}
@@ -278,7 +278,7 @@ export default function SubjectsPage() {
       <SubjectMigrationDialog
         open={migrating}
         onClose={() => setMigrating(false)}
-        years={years}
+        years={filterYears}
         branches={branches}
         defaultYear={year ?? new Date().getFullYear()}
         defaultBranchId={branchId}
