@@ -383,7 +383,7 @@ export class StudentImportService {
 
   private async loadLookups(): Promise<Lookups> {
     const [programmes, partOnes] = await Promise.all([
-      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true, academicYear: true } }),
+      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true } }),
       this.prisma.partOneOption.findMany(),
     ]);
     // Each branch once: its yearly copies (one per academic year) are the same branch.

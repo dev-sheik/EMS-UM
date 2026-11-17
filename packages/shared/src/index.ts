@@ -8,6 +8,7 @@ export * from './subjects.js';
 export * from './staff.js';
 export * from './grades.js';
 export * from './students.js';
+export * from './register-numbers.js';
 export * from './exam-halls.js';
 export * from './holidays.js';
 export * from './internal-tests.js';

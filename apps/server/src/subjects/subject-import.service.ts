@@ -499,7 +499,7 @@ export class SubjectImportService {
 
   private async loadLookups(): Promise<Lookups> {
     const [programmes, boards, departments, staff] = await Promise.all([
-      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true, academicYear: true } }),
+      this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true } }),
       this.prisma.board.findMany(),
       this.prisma.department.findMany(),
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, loginId: true, code: true } }),

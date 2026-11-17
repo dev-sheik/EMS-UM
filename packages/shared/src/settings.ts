@@ -103,6 +103,10 @@ export const INSTITUTION_GROUPS: readonly SettingGroup[] = [
         title: 'Institution details',
         fields: [
           text('institution.name', 'Name of the institution'),
+          text('institution.code', 'Institution code', {
+            maxLength: 4, pattern: '^\\d{4}$', patternMessage: 'Enter exactly 4 digits', numeric: true,
+            help: 'The 4-digit code the register numbers start with, for example 7312.',
+          }),
           text('institution.affiliation', 'Affiliation'),
           text('institution.approval', 'Approval'),
           text('institution.accreditation', 'Accreditation'),

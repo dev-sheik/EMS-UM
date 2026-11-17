@@ -52,6 +52,14 @@ export const ExportAllIcon = (
   </svg>
 );
 
+/** A hash sign: numbering (register numbers). */
+export const NumberIcon = (
+  <svg {...svg}>
+    <path d="M5 9h15M4 15h15" />
+    <path d="m10 4-2 16M16 4l-2 16" />
+  </svg>
+);
+
 /**
  * A slim panel on the left edge of a screen. It shows only icons; resting the pointer on it (or tabbing into it) opens it
  * to show what each button does. Hidden when there is nothing to show.
