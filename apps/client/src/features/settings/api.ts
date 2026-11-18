@@ -1,5 +1,6 @@
 import type {
-  CurrentExam,
+  CycleCreateInput,
+  CycleRow,
   RateRow,
   SettingsScope,
   SettingsScreenResponse,
@@ -8,7 +9,7 @@ import type {
 import { api } from '../../lib/api';
 
 export const settingsApi = (scope: SettingsScope) => ({
-  /** First view: every group's values plus the rates or the current exam, in one call. */
+  /** First view: every group's values plus the rates or cycles table, in one call. */
   screen: async () => (await api.get<SettingsScreenResponse>(`/settings/${scope}`)).data,
 
   saveGroup: async (groupId: string, values: Record<string, SettingValue>) =>
@@ -24,6 +25,9 @@ export const settingsApi = (scope: SettingsScope) => ({
       })
     ).data.rates,
 
-  saveCurrentExam: async (body: CurrentExam) =>
-    (await api.put<{ currentExam: CurrentExam }>('/settings/exam/current-exam', body)).data.currentExam,
+  createCycle: async (body: CycleCreateInput) =>
+    (await api.post<{ cycles: CycleRow[] }>('/settings/exam/cycles', body)).data.cycles,
+
+  setCurrentCycle: async (id: number) =>
+    (await api.post<{ cycles: CycleRow[] }>(`/settings/exam/cycles/${id}/current`)).data.cycles,
 });

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   paperMismatches,
+  studentSemester,
   type ExamSession,
   type ScheduleClash,
   type ScheduleData,
@@ -64,7 +65,7 @@ export class ExamScheduleService {
       GROUP BY ns."subjectId", ns.kind, r."batchYear"`);
     const registeredIds = [...new Set(registrations.map((r) => r.subjectId))];
 
-    const [subjects, entries, holidays] = await Promise.all([
+    const [subjects, entries, holidays, students] = await Promise.all([
       this.prisma.subject.findMany({
         where: { OR: [{ id: { in: registeredIds } }, { academicYear: cycle.year }] },
         include: { branch: { select: { name: true } } },
@@ -75,10 +76,20 @@ export class ExamScheduleService {
         where: { date: { gte: toDate(`${cycle.year}-01-01`), lte: toDate(`${cycle.year + 1}-12-31`) } },
         orderBy: { date: 'asc' },
       }),
+      this.prisma.student.findMany({ where: { status: 'ALIVE' }, select: { branchId: true, academicYear: true, semesterAdmitted: true } }),
     ]);
+    // Students per branch and semester for this cycle: the total a subject's registered count is out of.
+    const inSemester = new Map<string, number>();
+    for (const st of students) {
+      const key = `${st.branchId}:${studentSemester(cycle, st.academicYear, st.semesterAdmitted)}`;
+      inSemester.set(key, (inSemester.get(key) ?? 0) + 1);
+    }
     const entryBySubject = new Map(entries.map((e) => [e.subjectId, e]));
 
-    const rows: ScheduleRow[] = subjects.map((s) => {
+    // An odd-semester cycle examines odd semesters only (and the reverse). Anything registered for in the cycle is kept regardless.
+    const inCycle = subjects.filter((s) => registeredIds.includes(s.id) || (s.semesterNo % 2 === 1) === (cycle.semester === 'ODD'));
+
+    const rows: ScheduleRow[] = inCycle.map((s) => {
       const mine = registrations.filter((r) => r.subjectId === s.id);
       const entry = entryBySubject.get(s.id);
       return {
@@ -91,6 +102,7 @@ export class ExamScheduleService {
         branch: s.branch.name,
         regular: mine.filter((r) => r.kind === 'REGULAR').reduce((n, r) => n + r.n, 0),
         arrear: mine.filter((r) => r.kind !== 'REGULAR').reduce((n, r) => n + r.n, 0),
+        eligible: inSemester.get(`${s.branchId}:${s.semesterNo}`) ?? 0,
         batches: [...new Set(mine.map((r) => r.batchYear))].sort((a, b) => a - b),
         qpCode: entry?.qpCode ?? '',
         examDate: isoDate(entry?.examDate ?? null),

@@ -23,6 +23,8 @@ export interface ScheduleRow {
   regular: number;
   /** Students registered as arrear or improvement. */
   arrear: number;
+  /** Students of the branch who are in this subject's semester in this cycle, registered or not. */
+  eligible: number;
   /** The batches those students belong to, oldest first. */
   batches: number[];
   qpCode: string;

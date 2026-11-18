@@ -146,7 +146,7 @@ export default function QpCodesPage() {
                     <tr key={r.subjectId} className="border-t border-line">
                       <td className="px-2 py-1.5">{i + 1}</td>
                       <td className="px-2 py-1.5">{r.branch}</td>
-                      <td className="px-2 py-1.5">{r.batches.join(', ')}</td>
+                      <td className="px-2 py-1.5">{r.batches.length > 0 ? r.batches.join(', ') : r.subjectYear}</td>
                       <td className="px-2 py-1.5">{r.semesterNo}</td>
                       <td className="px-2 py-1.5 font-mono text-xs">{r.code}</td>
                       <td className="px-2 py-1.5">{r.name}</td>

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import {
   findGroup,
   groupFields,
@@ -6,7 +6,8 @@ import {
   scopeDefaults,
   SECRET_MASK,
   SETTING_GROUPS,
-  type CurrentExam,
+  type CycleCreateInput,
+  type CycleRow,
   type RateRow,
   type RatesSaveInput,
   type SettingsScope,
@@ -71,7 +72,7 @@ export class SettingsService implements OnModuleInit {
     const values = this.masked(Object.fromEntries(Object.keys(scopeDefaults(scope)).map((key) => [key, all[key] ?? null])));
     return scope === 'institution'
       ? { values, rates: await this.rates() }
-      : { values, currentExam: await this.currentExam() };
+      : { values, cycles: await this.cycles() };
   }
 
   async saveGroup(
@@ -202,36 +203,51 @@ export class SettingsService implements OnModuleInit {
     return this.rates();
   }
 
-  /* ---------- current exam ---------- */
+  /* ---------- exam cycles ---------- */
 
-  /** The exam marked current, or null before one has been set. */
-  async currentExam(): Promise<CurrentExam | null> {
-    const c = await this.prisma.examCycle.findFirst({ where: { isCurrent: true }, orderBy: { id: 'desc' } });
-    return c ? { name: c.name, year: c.year, semester: c.semester, term: c.term } : null;
+  async cycles(): Promise<CycleRow[]> {
+    const rows = await this.prisma.examCycle.findMany({
+      orderBy: [{ year: 'desc' }, { semester: 'desc' }, { term: 'asc' }],
+    });
+    return rows.map((c) => ({
+      id: c.id, year: c.year, semester: c.semester, term: c.term, name: c.name, isCurrent: c.isCurrent,
+    }));
   }
 
-  /**
-   * Makes the given exam current. An earlier exam with the same year, semester and term is reused, so its
-   * published results and other records stay attached; otherwise a new one is created.
-   */
-  async saveCurrentExam(input: CurrentExam, actorId: number): Promise<CurrentExam> {
-    const before = await this.currentExam();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
-      const cycle = await tx.examCycle.upsert({
-        where: { year_semester_term: { year: input.year, semester: input.semester, term: input.term } },
-        update: { name: input.name, isCurrent: true },
-        create: { year: input.year, semester: input.semester, term: input.term, name: input.name, isCurrent: true },
-      });
-      if (JSON.stringify(before) !== JSON.stringify(input)) {
+  async createCycle(input: CycleCreateInput, actorId: number): Promise<CycleRow[]> {
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const makeCurrent = input.makeCurrent || (await tx.examCycle.count({ where: { isCurrent: true } })) === 0;
+        if (makeCurrent) await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
+        const created = await tx.examCycle.create({
+          data: { year: input.year, semester: input.semester, term: input.term, name: input.name, isCurrent: makeCurrent },
+        });
         await tx.auditLog.create({
           data: {
-            userId: actorId, action: 'EXAM_CURRENT_CHANGED', entity: 'exam_cycle', entityId: String(cycle.id),
-            details: { before, after: input } as unknown as Prisma.InputJsonValue,
+            userId: actorId, action: 'EXAM_CYCLE_CREATED', entity: 'exam_cycle', entityId: String(created.id),
+            details: { year: input.year, semester: input.semester, term: input.term, current: makeCurrent },
           },
         });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException('That year, semester and term already exists.');
       }
+      throw error;
+    }
+    return this.cycles();
+  }
+
+  async setCurrentCycle(id: number, actorId: number): Promise<CycleRow[]> {
+    await this.prisma.$transaction(async (tx) => {
+      const cycle = await tx.examCycle.findUnique({ where: { id } });
+      if (!cycle) throw new NotFoundException('Exam cycle not found');
+      await tx.examCycle.updateMany({ where: { isCurrent: true }, data: { isCurrent: false } });
+      await tx.examCycle.update({ where: { id }, data: { isCurrent: true } });
+      await tx.auditLog.create({
+        data: { userId: actorId, action: 'EXAM_CYCLE_SET_CURRENT', entity: 'exam_cycle', entityId: String(id) },
+      });
     });
-    return input;
+    return this.cycles();
   }
 }

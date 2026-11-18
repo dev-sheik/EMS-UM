@@ -9,6 +9,7 @@ import {
   type QpOffer,
   type QpOfferInput,
   type QpOrder,
+  type QpSetterOption,
   type QpPaper,
   type QpSettingData,
   type QpSettingScreen,
@@ -19,6 +20,7 @@ import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 import { QpOrderSheet } from './QpOrderSheet';
+import { SetterPicker } from './SetterPicker';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -32,13 +34,13 @@ const plain = `${btn} border-line bg-surface text-fg`;
 const primary =
   'border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface';
 
-const blankOffer = (cycleId: number, paper: QpPaper, setName: string): QpOfferInput => ({
+const blankOffer = (cycleId: number, paper: QpPaper, setName: string, refNo: string): QpOfferInput => ({
   cycleId,
   qpCode: paper.qpCode,
   subjectId: paper.subjectId,
   setName,
   setterId: 0,
-  refNo: '',
+  refNo,
   letterDate: today(),
   expectedDate: '',
   maxMarks: null,
@@ -135,7 +137,7 @@ export default function QpSettingPage() {
   const [paperCode, setPaperCode] = useState<string | null>(null);
   const [form, setForm] = useState<QpOfferInput | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [setterFilter, setSetterFilter] = useState('');
+  const [departmentName, setDepartmentName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [printing, setPrinting] = useState<QpOrder | null>(null);
@@ -218,12 +220,14 @@ export default function QpSettingPage() {
     setErrors([]);
     setSaved(false);
     setEditingId(null);
-    setForm(blankOffer(cycleId, paper, nextSet(offers)));
+    setDepartmentName('');
+    setForm(blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? ''));
   };
   const startEdit = (o: QpOffer) => {
     setErrors([]);
     setSaved(false);
     setEditingId(o.id);
+    setDepartmentName('');
     setForm(toInput(o));
   };
   const cancel = () => {
@@ -235,7 +239,7 @@ export default function QpSettingPage() {
   const useExisting = (row: QpHistoryRow) => {
     if (!paper || cycleId === null) return;
     const earlier = history.data?.subject.find((r) => r.id === row.id);
-    const base = blankOffer(cycleId, paper, nextSet(offers));
+    const base = blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? '');
     setEditingId(null);
     setErrors([]);
     setForm({ ...base, reusedFromId: row.id, setterId: setters.find((s) => s.name === earlier?.setterName)?.id ?? 0, remarks: `Reused from ${row.cycleName}, set ${row.setName}` });
@@ -250,7 +254,8 @@ export default function QpSettingPage() {
     save.mutate(parsed.data);
   };
 
-  const visibleSetters = setters.filter((s) => s.id === form?.setterId || `${s.name} ${s.department}`.toLowerCase().includes(setterFilter.trim().toLowerCase()));
+  const visibleSetters = setters.filter((s) => s.id === form?.setterId || departmentName === '' || s.department === departmentName);
+  const chosenSetter: QpSetterOption | undefined = setters.find((s) => s.id === form?.setterId);
   const status = form ? 'EDITING' : saved ? 'SAVED' : '';
 
   let emptyText = 'No papers match.';
@@ -376,6 +381,9 @@ export default function QpSettingPage() {
                     <span className="flex-1" />
                     {o.usage && <StatusBadge>{QP_USAGES.find((u) => u.value === o.usage)?.label ?? ''}</StatusBadge>}
                     <button type="button" className={plain} onClick={() => void printOrder(o.id)}>Print appointment</button>
+                    {canEdit && (
+                      <button type="button" className={plain} disabled title="Mailing is not available yet">Mail this</button>
+                    )}
                     {canEdit && <button type="button" className={plain} onClick={() => startEdit(o)}>Edit</button>}
                     {canEdit && (
                       <button
@@ -399,21 +407,38 @@ export default function QpSettingPage() {
                 <fieldset disabled={save.isPending} className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-3 rounded border border-line p-3">
                   <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-muted">{editingId === null ? 'New setting' : 'Edit setting'}</legend>
                   <div className="col-span-full">
-                    <Field id="qs-setter-filter" label="Find a setter">
-                      <input id="qs-setter-filter" className={inputCls} value={setterFilter} onChange={(e) => setSetterFilter(e.target.value)} placeholder="Type part of a name or department" />
+                    <Field id="qs-department" label="Board / department">
+                      <select id="qs-department" className={inputCls} value={departmentName} onChange={(e) => setDepartmentName(e.target.value)}>
+                        <option value="">All</option>
+                        {(screen.data?.departments ?? []).map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
                     </Field>
                   </div>
                   <div className="col-span-full">
                     <Field id="qs-setter" label="Question paper setter">
-                      <select id="qs-setter" className={inputCls} value={form.setterId || ''} onChange={(e) => set('setterId', Number(e.target.value))}>
-                        <option value="">Choose…</option>
-                        {visibleSetters.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}{s.designation ? `, ${s.designation}` : ''}{s.department ? ` (${s.department})` : ''}{s.qpSettingUg || s.qpSettingPg ? ` · QP ${[s.qpSettingUg && 'UG', s.qpSettingPg && 'PG'].filter(Boolean).join('/')}` : ''}
-                          </option>
-                        ))}
-                      </select>
+                      <SetterPicker id="qs-setter" setters={visibleSetters} value={form.setterId} onChange={(id) => set('setterId', id)} className={inputCls} />
                     </Field>
+                  </div>
+                  <div className="col-span-full">
+                    <span className="mb-0.5 block text-xs text-muted">Profile</span>
+                    <dl aria-label="Setter profile" className="grid min-h-[3.25rem] grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded border border-line bg-surface-2 px-3 py-2 text-[12.5px]">
+                      {chosenSetter ? (
+                        <>
+                          <dt className="text-muted">Staff</dt><dd>{chosenSetter.category === 'EXTERNAL' ? 'External' : 'Internal'}</dd>
+                          <dt className="text-muted">Designation</dt><dd>{chosenSetter.designation || '—'}</dd>
+                          <dt className="text-muted">Qualification</dt><dd>{chosenSetter.qualification || '—'}</dd>
+                          <dt className="text-muted">Department</dt><dd>{chosenSetter.department || '—'}</dd>
+                          <dt className="text-muted">Institution</dt><dd>{chosenSetter.institution || '—'}</dd>
+                          <dt className="text-muted">Experience</dt><dd>{chosenSetter.yearsOfExperience === null ? '—' : `${chosenSetter.yearsOfExperience} years`}</dd>
+                          <dt className="text-muted">Email</dt><dd>{chosenSetter.email || <span className="text-bad">No email address on file</span>}</dd>
+                          <dt className="text-muted">Phone</dt><dd>{chosenSetter.phone || '—'}</dd>
+                        </>
+                      ) : (
+                        <p className="col-span-2 text-muted">Choose a setter to see the profile.</p>
+                      )}
+                    </dl>
                   </div>
                   <Field id="qs-set" label="Set"><input id="qs-set" className={inputCls} maxLength={10} value={form.setName} onChange={(e) => set('setName', e.target.value)} /></Field>
                   <Field id="qs-ref" label="Reference number">

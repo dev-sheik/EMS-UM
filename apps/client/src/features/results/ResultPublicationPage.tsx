@@ -69,7 +69,7 @@ export default function ResultPublicationPage() {
   let emptyText = 'Choose an examination year on the left.';
   if (publications.isError) emptyText = 'Could not load this screen.';
   else if (publications.isLoading) emptyText = 'Loading…';
-  else if (rows.length === 0) emptyText = 'There are no examination cycles yet. Set the current exam under Setup → Exam Settings first.';
+  else if (rows.length === 0) emptyText = 'There are no examination cycles yet. Add them under Setup → Exam Settings first.';
 
   return (
     <MasterDetail

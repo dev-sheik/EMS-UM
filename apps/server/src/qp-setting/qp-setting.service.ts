@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  nextRefNo,
+  newRefNo,
   type QpHistory,
   type QpHistoryRow,
   type QpOffer,
@@ -50,6 +50,13 @@ const toOffer = (o: OfferRow): QpOffer => ({
   reusedFromLabel: o.reusedFrom ? `${o.reusedFrom.cycle.name} – set ${o.reusedFrom.setName}` : '',
 });
 
+/** "Web Technology -1, Software Engineering -2": each subject once, with how many sections of it the person handles. */
+const handlingText = (names: string[]): string => {
+  const counts = new Map<string, number>();
+  for (const n of names) counts.set(n, (counts.get(n) ?? 0) + 1);
+  return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([n, c]) => `${n} -${c}`).join(', ');
+};
+
 const asText = (v: unknown, fallback = ''): string => (typeof v === 'string' && v.trim() !== '' ? v : fallback);
 const asNumber = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
@@ -65,13 +72,19 @@ export class QpSettingService {
 
   /** First view: cycles, branches and setters plus the papers and requests of the starting cycle, in one response. */
   async screen(cycleId?: number): Promise<QpSettingScreen> {
-    const [cycles, branches, staff] = await Promise.all([
+    const [cycles, branches, departments, boards, staff] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
+      this.lookups.departments(),
+      this.lookups.boards(),
       this.prisma.staff.findMany({
-        where: { status: 'ACTIVE' },
+        where: { status: 'ACTIVE', OR: [{ qpSettingUg: true }, { qpSettingPg: true }] },
         select: {
-          id: true, name: true, designation: true, institution: true, qpSettingUg: true, qpSettingPg: true, department: { select: { name: true } },
+          id: true, name: true, designation: true, institution: true, qpSettingUg: true, qpSettingPg: true, qualification: true, category: true,
+          yearsOfExperience: true, collegeEmail: true, residentialEmail: true, collegePhone: true, residentialPhone: true,
+          department: { select: { name: true } },
+          board: { select: { name: true } },
+          subjects: { select: { subject: { select: { name: true } } } },
         },
         orderBy: { name: 'asc' },
       }),
@@ -82,9 +95,11 @@ export class QpSettingService {
       ...data,
       cycles: cycles.map(toCycleOption),
       branches,
+      departments: [...new Set([...departments, ...boards].map((d) => d.name))].sort((a, b) => a.localeCompare(b)),
       setters: staff.map((s) => ({
-        id: s.id, name: s.name, designation: s.designation, department: s.department?.name ?? '', institution: s.institution,
-        qpSettingUg: s.qpSettingUg, qpSettingPg: s.qpSettingPg,
+        id: s.id, name: s.name, designation: s.designation, department: s.department?.name ?? s.board?.name ?? '', institution: s.institution,
+        category: s.category, handling: handlingText(s.subjects.map((h) => h.subject.name)), qualification: s.qualification, yearsOfExperience: s.yearsOfExperience, email: s.collegeEmail || s.residentialEmail,
+        phone: s.collegePhone || s.residentialPhone, qpSettingUg: s.qpSettingUg, qpSettingPg: s.qpSettingPg,
       })),
     };
   }
@@ -129,7 +144,7 @@ export class QpSettingService {
       cycleId,
       papers: [...byCode.values()],
       offers: offers.map(toOffer),
-      nextRefNo: nextRefNo(this.prefix(cycle.year), refs.map((r) => r.refNo)),
+      nextRefNo: newRefNo(await this.shortName(), cycle.year, refs.map((r) => r.refNo)),
     };
   }
 
@@ -238,11 +253,21 @@ export class QpSettingService {
     };
   }
 
-  private prefix = (year: number) => `QPS/${year}`;
+  /** The institution's short name for reference numbers: the one set in Institution Settings, else the initials of its name. */
+  private async shortName(): Promise<string> {
+    const short = asText(await this.settings.get('institution.shortName')).replace(/[^A-Za-z0-9]/g, '');
+    if (short) return short.toUpperCase();
+    const initials = asText(await this.settings.get('institution.name'))
+      .split(/\s+/)
+      .map((w) => w[0] ?? '')
+      .join('')
+      .replace(/[^A-Za-z0-9]/g, '');
+    return initials.toUpperCase().slice(0, 8);
+  }
 
   private async freshRef(year: number, cycleId: number): Promise<string> {
     const refs = await this.prisma.qpSettingOffer.findMany({ where: { cycleId }, select: { refNo: true } });
-    return nextRefNo(this.prefix(year), refs.map((r) => r.refNo));
+    return newRefNo(await this.shortName(), year, refs.map((r) => r.refNo));
   }
 
   /** The cycle exists and the paper is on its timetable under that code. */

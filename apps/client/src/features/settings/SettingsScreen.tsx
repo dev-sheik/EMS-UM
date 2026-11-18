@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   SETTING_GROUPS,
   groupFields,
-  type CurrentExam,
+  type CycleRow,
   type RateRow,
   type SettingGroup,
   type SettingsScope,
@@ -13,16 +13,9 @@ import {
 import { MasterDetail } from '../../components/MasterDetail';
 import { errorLines } from '../../lib/errors';
 import { settingsApi } from './api';
-import { CurrentExamPanel } from './CurrentExamPanel';
+import { CyclesPanel } from './CyclesPanel';
 import { FormFields } from './FormFields';
 import { RatesPanel } from './RatesPanel';
-
-const NEW_EXAM: CurrentExam = {
-  name: 'END SEMESTER',
-  year: new Date().getFullYear(),
-  semester: 'ODD',
-  term: 'END_SEMESTER',
-};
 
 const pickValues = (group: SettingGroup, values: Record<string, SettingValue>) =>
   Object.fromEntries(groupFields(group).map((f) => [f.key, values[f.key] ?? null]));
@@ -37,7 +30,7 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
   const queryClient = useQueryClient();
   const queryKey = ['settings', scope];
 
-  // One call for the first view: every group's values plus the rates or the current exam.
+  // One call for the first view: every group's values plus the rates or cycles.
   const screen = useQuery({ queryKey, queryFn: api.screen });
   const data = screen.data;
 
@@ -49,14 +42,12 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
   // The editable copy is reloaded when the group changes or fresh data arrives.
   const [draft, setDraft] = useState<Record<string, SettingValue>>({});
   const [rateDraft, setRateDraft] = useState<RateRow[]>([]);
-  const [examDraft, setExamDraft] = useState<CurrentExam>(NEW_EXAM);
   const [loadedKey, setLoadedKey] = useState('');
   const dataKey = `${group.id}:${screen.dataUpdatedAt}`;
   if (data && loadedKey !== dataKey) {
     setLoadedKey(dataKey);
     setDraft(pickValues(group, data.values));
     setRateDraft(data.rates ?? []);
-    setExamDraft(data.currentExam ?? NEW_EXAM);
   }
 
   const initialValues = data ? pickValues(group, data.values) : {};
@@ -64,11 +55,7 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
     !!data &&
     (group.kind === 'form'
       ? JSON.stringify(draft) !== JSON.stringify(initialValues)
-      : group.kind === 'rates'
-        ? JSON.stringify(rateDraft) !== JSON.stringify(data.rates ?? [])
-        : JSON.stringify(examDraft) !== JSON.stringify(data.currentExam ?? NEW_EXAM));
-  // Before any exam has been set, the starting values can be saved as they are.
-  const canSave = dirty || (group.kind === 'currentExam' && !!data && !data.currentExam);
+      : group.kind === 'rates' && JSON.stringify(rateDraft) !== JSON.stringify(data.rates ?? []));
 
   const update = (change: (old: SettingsScreenResponse) => SettingsScreenResponse) =>
     queryClient.setQueryData<SettingsScreenResponse>(queryKey, (old) => (old ? change(old) : old));
@@ -76,7 +63,6 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
   const save = useMutation({
     mutationFn: async () => {
       if (group.kind === 'rates') return { rates: await api.saveRates(rateDraft) };
-      if (group.kind === 'currentExam') return { currentExam: await api.saveCurrentExam(examDraft) };
       return { values: await api.saveGroup(group.id, draft) };
     },
     onSuccess: (result) => {
@@ -84,7 +70,6 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
         ...old,
         values: 'values' in result ? { ...old.values, ...result.values } : old.values,
         rates: 'rates' in result ? result.rates : old.rates,
-        currentExam: 'currentExam' in result ? result.currentExam : old.currentExam,
       }));
       setErrors([]);
       setSaved(true);
@@ -119,6 +104,7 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
   );
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
+  const editable = group.kind !== 'cycles';
 
   return (
     <MasterDetail
@@ -128,7 +114,7 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
       detailTitle={group.name}
       detailStatus={status}
       detailActions={
-        (
+        editable ? (
           <>
             <button
               type="button"
@@ -143,14 +129,14 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
             </button>
             <button
               type="button"
-              disabled={!canSave || save.isPending}
+              disabled={!dirty || save.isPending}
               onClick={() => save.mutate()}
               className="rounded border border-brand bg-brand px-3 py-1 text-xs font-medium text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface"
             >
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
           </>
-        )
+        ) : undefined
       }
     >
       {errors.length > 0 && (
@@ -173,14 +159,8 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
             setSaved(false);
           }}
         />
-      ) : group.kind === 'currentExam' ? (
-        <CurrentExamPanel
-          exam={examDraft}
-          onChange={(exam) => {
-            setExamDraft(exam);
-            setSaved(false);
-          }}
-        />
+      ) : group.kind === 'cycles' ? (
+        <CyclesPanel cycles={data.cycles ?? []} onChange={(cycles: CycleRow[]) => update((old) => ({ ...old, cycles }))} />
       ) : (
         <FormFields
           group={group}
