@@ -302,6 +302,8 @@ export const EXAM_GROUPS: readonly SettingGroup[] = [
         fields: [
           pick('exam.forenoonOrder', 'Forenoon timetable semester order', ORDER, 'DESC'),
           pick('exam.afternoonOrder', 'Afternoon timetable semester order', ORDER, 'DESC'),
+          text('exam.forenoonTime', 'Forenoon session timing', { default: '09:30 AM TO 12:30 PM', maxLength: 40, help: 'Printed on the examiner appointment order.' }),
+          text('exam.afternoonTime', 'Afternoon session timing', { default: '01:30 PM TO 04:30 PM', maxLength: 40, help: 'Printed on the examiner appointment order.' }),
         ],
       },
     ],

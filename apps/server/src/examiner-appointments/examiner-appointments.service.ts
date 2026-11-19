@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
-  nextRefNo,
+  examinerRefNo,
+  refTermOf,
+  type ValuationDate,
   type ExaminerAppointment,
   type ExaminerAppointmentInput,
   type ExaminerData,
@@ -17,10 +19,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
+const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 const toDate = (value: string) => (value === '' ? null : new Date(`${value}T00:00:00.000Z`));
 
 const include = {
   examiner: { select: { name: true, designation: true, collegePhone: true, residentialPhone: true, preferredContact: true } },
+  dates: { orderBy: [{ date: 'asc' }, { session: 'asc' }] },
 } satisfies Prisma.ExaminerAppointmentInclude;
 type Row = Prisma.ExaminerAppointmentGetPayload<{ include: typeof include }>;
 
@@ -44,7 +48,9 @@ export class ExaminerAppointmentsService {
         where: { status: 'ACTIVE' },
         select: {
           id: true, name: true, designation: true, institution: true, valuationUg: true, valuationPg: true, practicalUg: true, practicalPg: true,
+          category: true, qualification: true, yearsOfExperience: true, collegeEmail: true, residentialEmail: true, collegePhone: true, residentialPhone: true,
           department: { select: { name: true } },
+          board: { select: { name: true } },
         },
         orderBy: { name: 'asc' },
       }),
@@ -56,8 +62,11 @@ export class ExaminerAppointmentsService {
       cycles: cycles.map(toCycleOption),
       branches,
       boards,
+      departments: [...new Set([...(await this.lookups.departments()), ...boards].map((d) => d.name))].sort((a, b) => a.localeCompare(b)),
       examiners: staff.map((s) => ({
-        id: s.id, name: s.name, designation: s.designation, department: s.department?.name ?? '', institution: s.institution,
+        id: s.id, name: s.name, designation: s.designation, department: s.department?.name ?? s.board?.name ?? '', institution: s.institution,
+        category: s.category, qualification: s.qualification, yearsOfExperience: s.yearsOfExperience,
+        email: data.contactHidden ? '' : s.collegeEmail || s.residentialEmail, phone: data.contactHidden ? '' : s.collegePhone || s.residentialPhone,
         valuationUg: s.valuationUg, valuationPg: s.valuationPg, practicalUg: s.practicalUg, practicalPg: s.practicalPg,
       })),
     };
@@ -67,7 +76,7 @@ export class ExaminerAppointmentsService {
   async data(userId: number, cycleId: number | null): Promise<ExaminerData> {
     const map = await this.access.getAccessMap(userId);
     const contactHidden = map['examiner-appointments'] !== 'FULL';
-    const empty: ExaminerData = { cycleId, subjects: [], appointments: [], nextRefNo: '', contactHidden };
+    const empty: ExaminerData = { cycleId, subjects: [], appointments: [], refBase: '', refTerm: '', refs: [], contactHidden };
     if (cycleId === null) return empty;
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: cycleId } });
     if (!cycle) return empty;
@@ -90,22 +99,24 @@ export class ExaminerAppointmentsService {
     ]);
     const rows: ExaminerSubject[] = subjects.map((s) => ({
       subjectId: s.id, code: s.code, name: s.name, semesterNo: s.semesterNo, branchId: s.branchId, branch: s.branch.name,
-      boardId: s.boardId, board: s.board?.name ?? '', category: s.category, registered: registered.get(s.id) ?? 0,
+      boardId: s.boardId, board: s.board?.name ?? '', category: s.category, registered: registered.get(s.id) ?? 0, scripts: registered.get(s.id) ?? 0,
     }));
     return {
       cycleId,
       subjects: rows,
       appointments: appointments.map((a) => this.toAppointment(a, contactHidden)),
-      nextRefNo: nextRefNo(this.prefix(cycle.year), appointments.map((a) => a.refNo)),
+      refBase: `${await this.settings.institutionShortName()}/COE`,
+      refTerm: refTermOf(cycle),
+      refs: appointments.map((a) => a.refNo),
       contactHidden,
     };
   }
 
   async create(userId: number, input: ExaminerAppointmentInput): Promise<ExaminerData> {
     const cycle = await this.checked(input);
-    const refNo = input.refNo !== '' ? input.refNo : await this.freshRef(cycle.year, cycle.id);
+    const refNo = input.refNo !== '' ? input.refNo : await this.freshRef(cycle, input);
     try {
-      const created = await this.prisma.examinerAppointment.create({ data: { ...this.fields(input), refNo, createdById: userId } });
+      const created = await this.prisma.examinerAppointment.create({ data: { ...this.fields(input), refNo, createdById: userId, dates: { create: this.dateRows(input.dates) } } });
       await this.audit(userId, 'EXAMINER_APPOINTED', created.id, { subjectId: input.subjectId, examinerId: input.examinerId, refNo });
     } catch (error) {
       this.translate(error);
@@ -119,7 +130,10 @@ export class ExaminerAppointmentsService {
     if (existing.cycleId !== input.cycleId) throw new BadRequestException('An appointment cannot be moved to another exam cycle.');
     const cycle = await this.checked(input);
     try {
-      await this.prisma.examinerAppointment.update({ where: { id }, data: { ...this.fields(input), refNo: input.refNo !== '' ? input.refNo : existing.refNo } });
+      await this.prisma.examinerAppointment.update({
+        where: { id },
+        data: { ...this.fields(input), refNo: input.refNo !== '' ? input.refNo : existing.refNo, dates: { deleteMany: {}, create: this.dateRows(input.dates) } },
+      });
       await this.audit(userId, 'EXAMINER_APPOINTMENT_UPDATED', id, { subjectId: input.subjectId, examinerId: input.examinerId });
     } catch (error) {
       this.translate(error);
@@ -146,6 +160,7 @@ export class ExaminerAppointmentsService {
         cycle: true,
         subject: { include: { branch: { select: { name: true } } } },
         examiner: { include: { department: { select: { name: true } } } },
+        dates: { orderBy: [{ date: 'asc' }, { session: 'asc' }] },
       },
     });
     if (!a) throw new NotFoundException('This appointment no longer exists. Reload the screen.');
@@ -155,9 +170,23 @@ export class ExaminerAppointmentsService {
       institution: await this.applications.institution(),
       refNo: a.refNo,
       letterDate: isoDate(a.letterDate),
-      valuationDate: isoDate(a.valuationDate),
-      examiner: { name: a.examiner.name, designation: a.examiner.designation, institution: a.examiner.institution, department: a.examiner.department?.name ?? '' },
+      valuationDates: a.dates.map((d): ValuationDate => ({ date: isoDate(d.date), session: d.session })),
+      examiner: {
+        name: a.examiner.name, designation: a.examiner.designation, institution: a.examiner.institution, department: a.examiner.department?.name ?? '',
+        address: a.examiner.collegeAddress,
+        phone: a.examiner.preferredContact === 'RESIDENTIAL' ? a.examiner.residentialPhone || a.examiner.collegePhone : a.examiner.collegePhone || a.examiner.residentialPhone,
+        email: a.examiner.preferredContact === 'RESIDENTIAL' ? a.examiner.residentialEmail || a.examiner.collegeEmail : a.examiner.collegeEmail || a.examiner.residentialEmail,
+      },
       examName: a.cycle.name,
+      termName: a.cycle.term === 'SUPPLEMENTARY' ? 'Supplementary' : 'End Semester',
+      examMonths: `${a.cycle.semester === 'ODD' ? 'NOVEMBER/DECEMBER' : 'APRIL/MAY'} ${a.cycle.year}`,
+      institutionPhone: text(await this.settings.get('institution.phone')),
+      institutionEmail: text(await this.settings.get('institution.email')),
+      coeName: text(await this.settings.get('institution.coeName')),
+      sessionTimes: {
+        forenoon: text(await this.settings.get('exam.forenoonTime')) || '09:30 AM TO 12:30 PM',
+        afternoon: text(await this.settings.get('exam.afternoonTime')) || '01:30 PM TO 04:30 PM',
+      },
       branch: a.subject.branch.name,
       regulation: a.subject.regulation,
       subjectCode: a.subject.code,
@@ -168,15 +197,20 @@ export class ExaminerAppointmentsService {
     };
   }
 
-  private prefix = (year: number) => `EXA/${year}`;
-
   private registered(cycleId: number, subjectId: number): Promise<number> {
     return this.prisma.nominalRollSubject.count({ where: { subjectId, rollStudent: { roll: { cycleId } } } });
   }
 
-  private async freshRef(year: number, cycleId: number): Promise<string> {
-    const refs = await this.prisma.examinerAppointment.findMany({ where: { cycleId }, select: { refNo: true } });
-    return nextRefNo(this.prefix(year), refs.map((r) => r.refNo));
+  private async freshRef(cycle: { id: number; year: number; semester: 'ODD' | 'EVEN'; term: 'END_SEMESTER' | 'SUPPLEMENTARY' }, input: ExaminerAppointmentInput): Promise<string> {
+    const [refs, subject] = await Promise.all([
+      this.prisma.examinerAppointment.findMany({ where: { cycleId: cycle.id }, select: { refNo: true } }),
+      this.prisma.subject.findUnique({ where: { id: input.subjectId }, select: { board: { select: { name: true } } } }),
+    ]);
+    return examinerRefNo(`${await this.settings.institutionShortName()}/COE`, subject?.board?.name ?? '', input.mode, refTermOf(cycle), refs.map((r) => r.refNo));
+  }
+
+  private dateRows(dates: ValuationDate[]) {
+    return dates.map((d) => ({ date: toDate(d.date)!, session: d.session }));
   }
 
   private async checked(input: ExaminerAppointmentInput) {
@@ -192,7 +226,9 @@ export class ExaminerAppointmentsService {
   private fields(input: ExaminerAppointmentInput) {
     return {
       cycleId: input.cycleId, subjectId: input.subjectId, mode: input.mode, examinerId: input.examinerId,
-      letterDate: toDate(input.letterDate), valuationDate: toDate(input.valuationDate), scripts: input.scripts,
+      letterDate: toDate(input.letterDate),
+      valuationDate: toDate([...input.dates].map((d) => d.date).sort()[0] ?? ''),
+      scripts: input.scripts,
     };
   }
 
@@ -202,6 +238,7 @@ export class ExaminerAppointmentsService {
     return {
       id: a.id, cycleId: a.cycleId, subjectId: a.subjectId, mode: a.mode, examinerId: a.examinerId, refNo: a.refNo,
       letterDate: isoDate(a.letterDate), valuationDate: isoDate(a.valuationDate), scripts: a.scripts,
+      dates: a.dates.map((d): ValuationDate => ({ date: isoDate(d.date), session: d.session })),
       examinerName: e.name, examinerDesignation: e.designation, contact: contactHidden ? '' : phone,
     };
   }

@@ -995,26 +995,40 @@ enum ExaminerMode {
 
 /// An examiner appointed to value the answer scripts of one subject in an exam cycle.
 model ExaminerAppointment {
-  id            Int          @id @default(autoincrement())
+  id            Int                       @id @default(autoincrement())
   cycleId       Int
-  cycle         ExamCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  cycle         ExamCycle                 @relation(fields: [cycleId], references: [id], onDelete: Restrict)
   subjectId     Int
-  subject       Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
-  mode          ExaminerMode @default(THEORY)
+  subject       Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  mode          ExaminerMode              @default(THEORY)
   examinerId    Int
-  examiner      Staff        @relation(fields: [examinerId], references: [id], onDelete: Restrict)
+  examiner      Staff                     @relation(fields: [examinerId], references: [id], onDelete: Restrict)
   refNo         String
-  letterDate    DateTime?    @db.Date
-  valuationDate DateTime?    @db.Date
+  letterDate    DateTime?                 @db.Date
+  valuationDate DateTime?                 @db.Date
   /// Scripts given to this examiner; empty means all the students registered for the subject.
   scripts       Int?
-  createdAt     DateTime     @default(now())
+  /// The valuation dates and sessions (up to five); valuationDate above is the earliest of them.
+  dates         ExaminerAppointmentDate[]
+  createdAt     DateTime                  @default(now())
   createdById   Int?
-  updatedAt     DateTime     @updatedAt
+  updatedAt     DateTime                  @updatedAt
 
   @@unique([cycleId, subjectId, examinerId])
   @@unique([cycleId, refNo])
   @@map("examiner_appointments")
+}
+
+/// One valuation date of an examiner appointment, forenoon or afternoon.
+model ExaminerAppointmentDate {
+  id            Int                 @id @default(autoincrement())
+  appointmentId Int
+  appointment   ExaminerAppointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  date          DateTime            @db.Date
+  session       ExamSession
+
+  @@unique([appointmentId, date, session])
+  @@map("examiner_appointment_dates")
 }
 
 /// The date and session of one subject in one internal test (CIA-I and so on) of an exam cycle.

@@ -54,6 +54,19 @@ export class SettingsService implements OnModuleInit {
     return values;
   }
 
+  /** The institution's short name for reference numbers: the one set in Institution Settings, else the initials of its name. */
+  async institutionShortName(): Promise<string> {
+    const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+    const short = text(await this.get('institution.shortName')).replace(/[^A-Za-z0-9]/g, '');
+    if (short) return short.toUpperCase();
+    const initials = text(await this.get('institution.name'))
+      .split(/\s+/)
+      .map((w) => w[0] ?? '')
+      .join('')
+      .replace(/[^A-Za-z0-9]/g, '');
+    return initials.toUpperCase().slice(0, 8);
+  }
+
   /** For other modules that need one setting, for example the decimal places in marks. */
   async get(key: string): Promise<SettingValue | undefined> {
     return (await this.loadAll())[key];

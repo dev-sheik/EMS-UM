@@ -92,7 +92,7 @@ export function MasterDetail({
 
   return (
     <div
-      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none lg:h-full lg:grid-rows-[minmax(0,1fr)] ${rail.length > 0 ? 'lg:pl-12' : ''} ${
+      className={`grid items-start gap-3 transition-[grid-template-columns] duration-200 motion-reduce:transition-none lg:h-full lg:items-stretch lg:grid-rows-[minmax(0,1fr)] ${rail.length > 0 ? 'lg:pl-12' : ''} ${
         collapsed ? 'lg:grid-cols-[46px_minmax(0,1fr)]' : 'lg:grid-cols-[380px_minmax(0,1fr)]'
       }`}
     >
@@ -119,7 +119,7 @@ export function MasterDetail({
             {listActions}
           </span>
         </div>
-        <div className={`relative min-h-0 lg:overflow-y-auto ${collapsed ? 'lg:hidden' : ''}`}>{list}</div>
+        <div className={`relative min-h-0 lg:flex-1 lg:overflow-y-auto ${collapsed ? 'lg:hidden' : ''}`}>{list}</div>
       </aside>
 
       <section aria-label={detailTitle} className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
@@ -129,7 +129,7 @@ export function MasterDetail({
           {detailStatus && <StatusBadge>{detailStatus}</StatusBadge>}
           <span className="flex gap-2 normal-case tracking-normal">{detailActions}</span>
         </div>
-        <div ref={detailBody} className="relative min-h-0 pb-2 lg:overflow-y-auto">{children}</div>
+        <div ref={detailBody} className="relative min-h-0 pb-2 lg:flex-1 lg:overflow-y-auto">{children}</div>
       </section>
       <ActionRail actions={rail} />
     </div>

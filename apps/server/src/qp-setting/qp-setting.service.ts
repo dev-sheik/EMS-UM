@@ -144,7 +144,7 @@ export class QpSettingService {
       cycleId,
       papers: [...byCode.values()],
       offers: offers.map(toOffer),
-      nextRefNo: newRefNo(await this.shortName(), cycle.year, refs.map((r) => r.refNo)),
+      nextRefNo: newRefNo(await this.settings.institutionShortName(), cycle.year, refs.map((r) => r.refNo)),
     };
   }
 
@@ -253,21 +253,9 @@ export class QpSettingService {
     };
   }
 
-  /** The institution's short name for reference numbers: the one set in Institution Settings, else the initials of its name. */
-  private async shortName(): Promise<string> {
-    const short = asText(await this.settings.get('institution.shortName')).replace(/[^A-Za-z0-9]/g, '');
-    if (short) return short.toUpperCase();
-    const initials = asText(await this.settings.get('institution.name'))
-      .split(/\s+/)
-      .map((w) => w[0] ?? '')
-      .join('')
-      .replace(/[^A-Za-z0-9]/g, '');
-    return initials.toUpperCase().slice(0, 8);
-  }
-
   private async freshRef(year: number, cycleId: number): Promise<string> {
     const refs = await this.prisma.qpSettingOffer.findMany({ where: { cycleId }, select: { refNo: true } });
-    return newRefNo(await this.shortName(), year, refs.map((r) => r.refNo));
+    return newRefNo(await this.settings.institutionShortName(), year, refs.map((r) => r.refNo));
   }
 
   /** The cycle exists and the paper is on its timetable under that code. */
