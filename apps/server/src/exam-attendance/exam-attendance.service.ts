@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import ExcelJS from 'exceljs';
 import type { AttendanceData, AttendancePaper, AttendanceSaveInput, AttendanceScreen, AttendanceStudents, DummySetup } from '@ems/shared';
 import { ExamApplicationsService } from '../exam-applications/exam-applications.service.js';
+import { SeatingLookupService } from '../seating-plans/seating-lookup.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -15,6 +16,7 @@ export class ExamAttendanceService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly applications: ExamApplicationsService,
+    private readonly seating: SeatingLookupService,
   ) {}
 
   async screen(cycleId?: number): Promise<AttendanceScreen> {
@@ -63,7 +65,9 @@ export class ExamAttendanceService {
 
   /** The students registered for the paper in register number order, with their saved attendance (present when not taken). */
   async students(cycleId: number, qpCode: string): Promise<AttendanceStudents> {
-    const subjects = await this.prisma.examTimetableEntry.findMany({ where: { cycleId, qpCode }, select: { subjectId: true } });
+    const subjects = await this.prisma.examTimetableEntry.findMany({ where: { cycleId, qpCode }, select: { subjectId: true, examDate: true, session: true } });
+    const dated = subjects.find((s) => s.examDate !== null && s.session !== null);
+    const plan = dated ? await this.seating.forSession({ cycleId, kind: 'END_SEMESTER', testId: null, date: dated.examDate as Date, session: dated.session as 'FORENOON' | 'AFTERNOON' }) : null;
     const [rows, marks] = await Promise.all([
       this.prisma.nominalRollStudent.findMany({
         where: { roll: { cycleId }, subjects: { some: { subjectId: { in: subjects.map((s) => s.subjectId) } } } },
@@ -75,9 +79,9 @@ export class ExamAttendanceService {
     const seen = new Set<number>();
     const students = rows
       .filter((r) => !seen.has(r.studentId) && seen.add(r.studentId))
-      .map((r) => ({ studentId: r.studentId, registerNo: r.student.registerNo ?? r.student.admissionNo, name: r.student.name, present: byStudent.get(r.studentId) ?? true }))
+      .map((r) => ({ studentId: r.studentId, registerNo: r.student.registerNo ?? r.student.admissionNo, name: r.student.name, present: byStudent.get(r.studentId) ?? true, hallId: plan?.byStudent.get(r.studentId)?.hallId ?? null, hallName: plan?.byStudent.get(r.studentId)?.hallName ?? '', seatNo: plan?.byStudent.get(r.studentId)?.seatNo ?? null }))
       .sort((a, b) => a.registerNo.localeCompare(b.registerNo, undefined, { numeric: true }));
-    return { qpCode, taken: marks.length > 0, students };
+    return { qpCode, taken: marks.length > 0, students, halls: plan?.halls ?? [] };
   }
 
   /** Replaces the paper's attendance sheet. */
@@ -108,11 +112,12 @@ export class ExamAttendanceService {
   }
 
   /** Absentees, or the barcode label data of those who appeared, as an Excel file. */
-  async export(cycleId: number, qpCode: string, kind: 'absentees' | 'labels'): Promise<Buffer> {
-    const [{ students }, paper] = await Promise.all([
+  async export(cycleId: number, qpCode: string, kind: 'absentees' | 'labels', hallId: number | null = null): Promise<Buffer> {
+    const [{ students: everyone }, paper] = await Promise.all([
       this.students(cycleId, qpCode),
       this.prisma.examTimetableEntry.findFirst({ where: { cycleId, qpCode }, include: { subject: { select: { code: true, name: true } } }, orderBy: { subjectId: 'asc' } }),
     ]);
+    const students = hallId === null ? everyone : everyone.filter((s) => s.hallId === hallId);
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet(kind === 'absentees' ? 'Absentees' : 'BC labels');
     const date = isoDate(paper?.examDate ?? null);

@@ -4,7 +4,7 @@ import { Barcode } from '../exam-applications/Barcode';
 const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('-') : '');
 const cell = 'border border-black px-2 py-0.5';
 
-function Header({ setup, title, paper }: Readonly<{ setup: DummySetup; title: string; paper: AttendancePaper }>) {
+function Header({ setup, title, paper, hallName }: Readonly<{ setup: DummySetup; title: string; paper: AttendancePaper; hallName: string }>) {
   const { institution: inst } = setup;
   return (
     <>
@@ -18,6 +18,7 @@ function Header({ setup, title, paper }: Readonly<{ setup: DummySetup; title: st
         Question paper: <b>{paper.qpCode}</b> · {paper.subjectName}
         {paper.examDate ? ` · ${dmy(paper.examDate)}` : ''}
         {paper.session ? ` ${sessionLabel(paper.session)}` : ''}
+        {hallName ? ` · Hall: ${hallName}` : ''}
       </p>
     </>
   );
@@ -29,19 +30,21 @@ export function AttendanceReport({
   paper,
   students,
   absenteesOnly,
-}: Readonly<{ setup: DummySetup; paper: AttendancePaper; students: AttendanceStudent[]; absenteesOnly: boolean }>) {
+  hallName = '',
+}: Readonly<{ setup: DummySetup; paper: AttendancePaper; students: AttendanceStudent[]; absenteesOnly: boolean; hallName?: string }>) {
   const absent = students.filter((s) => !s.present);
   const rows = absenteesOnly ? absent : students;
+  const seats = students.some((s) => s.hallName !== '');
   return (
     <article className="application-sheet mx-auto box-border w-[190mm] bg-white p-[6mm] text-[12px] leading-snug text-black">
-      <Header setup={setup} title={absenteesOnly ? 'Absentees' : 'Attendance report'} paper={paper} />
+      <Header setup={setup} title={absenteesOnly ? 'Absentees' : 'Attendance report'} paper={paper} hallName={hallName} />
       <p>
         Registered: <b>{students.length}</b> · Present: <b>{students.length - absent.length}</b> · Absent: <b>{absent.length}</b>
       </p>
       <table className="mt-3 w-full border-collapse">
         <thead>
           <tr className="bg-neutral-200 text-left">
-            {(absenteesOnly ? ['S.No', 'Register No.', 'Name of the student'] : ['S.No', 'Register No.', 'Name of the student', 'Attendance']).map((h) => <th key={h} className={cell}>{h}</th>)}
+            {[...(absenteesOnly ? ['S.No', 'Register No.', 'Name of the student'] : ['S.No', 'Register No.', 'Name of the student', 'Attendance']), ...(seats ? ['Hall', 'Seat'] : [])].map((h) => <th key={h} className={cell}>{h}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -51,6 +54,8 @@ export function AttendanceReport({
               <td className={`${cell} font-mono`}>{s.registerNo}</td>
               <td className={cell}>{s.name}</td>
               {!absenteesOnly && <td className={cell}>{s.present ? 'Present' : 'Absent'}</td>}
+              {seats && <td className={cell}>{s.hallName}</td>}
+              {seats && <td className={cell}>{s.seatNo ?? ''}</td>}
             </tr>
           ))}
         </tbody>
@@ -79,6 +84,7 @@ export function BarcodeLabels({ paper, students }: Readonly<{ paper: AttendanceP
                 <div className="mt-1 font-semibold">{s.name}</div>
                 <div>{paper.qpCode} · {paper.subjectCode}</div>
                 <div>{dmy(paper.examDate)} {paper.session ? sessionLabel(paper.session) : ''}</div>
+                {s.hallName && <div>{s.hallName} · seat {s.seatNo}</div>}
               </div>
             ))}
           </div>

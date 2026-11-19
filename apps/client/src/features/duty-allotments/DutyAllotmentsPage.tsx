@@ -11,6 +11,7 @@ import {
   type DutyAllotment,
   type DutyAllotmentInput,
   type DutyData,
+  type DutyHallHint,
   type DutyScreen,
   type DutySetup,
 } from '@ems/shared';
@@ -104,6 +105,14 @@ export default function DutyAllotmentsPage() {
   const claim = useMemo(() => computeClaims(shown, rates), [shown, rates]);
   const abstract = useMemo(() => dutyAbstract(shown), [shown]);
   const rate = rates.find((r) => r.id === form?.rateId);
+  // Halls with a seating plan on the chosen date and session, to suggest for a hall duty.
+  const hintQuery = useQuery({
+    queryKey: ['duties', 'halls', cycleId, form?.examDate, form?.session],
+    queryFn: async () => (await api.get<DutyHallHint[]>('/duty-allotments/halls', { params: { cycleId, date: form?.examDate, session: form?.session } })).data,
+    enabled: form !== null && cycleId !== null && form.examDate !== '',
+  });
+  const hints = hintQuery.data ?? [];
+  const uncovered = hints.filter((h) => h.duties === 0);
 
   const store = (result: DutyData) => {
     queryClient.setQueryData(['duties', 'data', result.cycleId], result);
@@ -343,9 +352,21 @@ export default function DutyAllotmentsPage() {
                     <Field id="du-f-hall" label="Hall">
                       <select id="du-f-hall" className={inputCls} value={form.hallId ?? ''} onChange={(e) => set('hallId', e.target.value === '' ? null : Number(e.target.value))}>
                         <option value="">None</option>
-                        {(screen.data?.halls ?? []).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                        {hints.length > 0 && (
+                          <optgroup label="Seating plan on this date and session">
+                            {hints.map((h) => <option key={h.hallId} value={h.hallId}>{h.name} · {h.seated} students{h.duties === 0 ? ' · no duty yet' : ` · ${h.duties} duty`}</option>)}
+                          </optgroup>
+                        )}
+                        <optgroup label={hints.length > 0 ? 'Other halls' : 'Halls'}>
+                          {(screen.data?.halls ?? []).filter((h) => !hints.some((x) => x.hallId === h.id)).map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                        </optgroup>
                       </select>
                     </Field>
+                    {uncovered.length > 0 && (
+                      <p className="col-span-full -mt-1 text-[12.5px] text-muted">
+                        Seating plan halls with no duty yet on this date and session: {uncovered.map((h) => h.name).join(', ')}.
+                      </p>
+                    )}
                     <Field id="du-f-subject" label="Subject">
                       <select id="du-f-subject" className={inputCls} value={form.subjectId ?? ''} onChange={(e) => set('subjectId', e.target.value === '' ? null : Number(e.target.value))}>
                         <option value="">None</option>

@@ -10,9 +10,11 @@ export function TestAttendanceReport({
   testName,
   paper,
   students,
-}: Readonly<{ setup: DummySetup; testName: string; paper: TestAttendancePaper; students: TestAttendanceStudent[] }>) {
+  hallName = '',
+}: Readonly<{ setup: DummySetup; testName: string; paper: TestAttendancePaper; students: TestAttendanceStudent[]; hallName?: string }>) {
   const { institution: inst } = setup;
   const absent = students.filter((s) => !s.present);
+  const seats = students.some((s) => s.hallName !== '');
   return (
     <article className="application-sheet mx-auto box-border w-[190mm] bg-white p-[6mm] text-[12px] leading-snug text-black">
       <header className="border-b-2 border-black pb-2 text-center">
@@ -22,7 +24,7 @@ export function TestAttendanceReport({
       <h2 className="my-3 text-center text-[14px] font-bold uppercase">{testName}: attendance report</h2>
       <p className="text-center">{setup.examName}</p>
       <p className="mt-2">
-        Subject: <b>{paper.subjectCode}</b> · {paper.subjectName} · {paper.branch} · {dmy(paper.examDate)} {paper.session ? sessionLabel(paper.session) : ''}
+        Subject: <b>{paper.subjectCode}</b> · {paper.subjectName} · {paper.branch} · {dmy(paper.examDate)} {paper.session ? sessionLabel(paper.session) : ''}{hallName ? ` · Hall: ${hallName}` : ''}
       </p>
       <p>
         Registered: <b>{students.length}</b> · Present: <b>{students.length - absent.length}</b> · Absent: <b>{absent.length}</b>
@@ -30,7 +32,7 @@ export function TestAttendanceReport({
       <table className="mt-3 w-full border-collapse">
         <thead>
           <tr className="bg-neutral-200 text-left">
-            {['S.No', 'Register No.', 'Name of the student', 'Attendance'].map((h) => <th key={h} className={cell}>{h}</th>)}
+            {['S.No', 'Register No.', 'Name of the student', 'Attendance', ...(seats ? ['Hall', 'Seat'] : [])].map((h) => <th key={h} className={cell}>{h}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -40,6 +42,8 @@ export function TestAttendanceReport({
               <td className={`${cell} font-mono`}>{s.registerNo}</td>
               <td className={cell}>{s.name}</td>
               <td className={cell}>{s.present ? 'Present' : 'Absent'}</td>
+              {seats && <td className={cell}>{s.hallName}</td>}
+              {seats && <td className={cell}>{s.seatNo ?? ''}</td>}
             </tr>
           ))}
         </tbody>
@@ -68,6 +72,7 @@ export function CoverLabels({ testName, paper, students }: Readonly<{ testName: 
                 <div className="mt-1 font-semibold">{s.name}</div>
                 <div>{testName} · {paper.subjectCode}</div>
                 <div>{dmy(paper.examDate)} {paper.session ? sessionLabel(paper.session) : ''}</div>
+                {s.hallName && <div>{s.hallName} · seat {s.seatNo}</div>}
               </div>
             ))}
           </div>

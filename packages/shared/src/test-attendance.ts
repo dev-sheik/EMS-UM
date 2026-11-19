@@ -36,11 +36,17 @@ export interface TestAttendanceStudent {
   name: string;
   /** Present unless the saved sheet says otherwise; everyone is present on a subject whose attendance is not taken yet. */
   present: boolean;
+  /** The hall and seat from the saved seating plan; empty when there is no plan. */
+  hallId: number | null;
+  hallName: string;
+  seatNo: number | null;
 }
 
 export interface TestAttendanceStudents {
   taken: boolean;
   students: TestAttendanceStudent[];
+  /** The halls of the saved seating plan for the subject's session, in fill order. */
+  halls: { id: number; name: string }[];
 }
 
 export const testAttendanceSaveSchema = z
