@@ -175,6 +175,7 @@ model ExamCycle {
   nominalRolls         NominalRoll[]
   subjectChanges       StudentSubjectChange[]
   timetableEntries     ExamTimetableEntry[]
+  branchStarts         ExamBranchStart[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
   practicalSchedules   PracticalSchedule[]
@@ -224,6 +225,7 @@ model Programme {
   children       Programme[]        @relation("ProgrammeTree")
   subjects       Subject[]
   students       Student[]
+  examStarts     ExamBranchStart[]
   internalTests  InternalTest[]
   nominalRolls   NominalRoll[]
   movementsFrom  StudentMovement[]  @relation("MovementFrom")
@@ -941,6 +943,19 @@ model ExamTimetableEntry {
   @@unique([cycleId, subjectId])
   @@index([cycleId, examDate])
   @@map("exam_timetable_entries")
+}
+
+/// The date a branch's examinations of a cycle start; the timetable is scheduled from it.
+model ExamBranchStart {
+  id        Int       @id @default(autoincrement())
+  cycleId   Int
+  cycle     ExamCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  branchId  Int
+  branch    Programme @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  startDate DateTime  @db.Date
+
+  @@unique([cycleId, branchId])
+  @@map("exam_branch_start_dates")
 }
 
 enum QpUsage {

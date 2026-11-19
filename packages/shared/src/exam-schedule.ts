@@ -27,6 +27,8 @@ export interface ScheduleRow {
   eligible: number;
   /** The batches those students belong to, oldest first. */
   batches: number[];
+  /** The same counts for each batch, so a screen filtered to one batch shows that batch's students only. */
+  byBatch: { batchYear: number; regular: number; arrear: number }[];
   qpCode: string;
   /** yyyy-mm-dd, or empty */
   examDate: string;
@@ -57,6 +59,8 @@ export interface ScheduleData {
   /** Up to 100 clashes; `clashTotal` is how many there are in all. */
   clashes: ScheduleClash[];
   clashTotal: number;
+  /** The date each branch's examinations of the cycle start. */
+  starts: { branchId: number; date: string }[];
 }
 
 export interface ScheduleScreen extends ScheduleData {
@@ -102,7 +106,11 @@ export interface ScheduleFilter {
  * for; a regular or arrear filter keeps only subjects with students of that kind; Unregistered keeps subjects nobody registered for.
  */
 export function filterScheduleRows(rows: ScheduleRow[], f: ScheduleFilter): ScheduleRow[] {
-  return rows.filter((r) => {
+  const scoped = f.batchYear === null ? rows : rows.map((r) => {
+    const mine = r.byBatch.find((b) => b.batchYear === f.batchYear);
+    return { ...r, regular: mine?.regular ?? 0, arrear: mine?.arrear ?? 0 };
+  });
+  return scoped.filter((r) => {
     const registered = r.regular + r.arrear > 0;
     if (f.branchId !== null && r.branchId !== f.branchId) return false;
     if (f.batchYear !== null && !r.batches.includes(f.batchYear)) return false;
@@ -159,4 +167,30 @@ export function paperMismatches(
     groups.set(key, group);
   }
   return [...groups.values()].filter((g) => g.slots.size > 1).map((g) => ({ qpCode: g.qpCode, subjects: g.subjects }));
+}
+
+export const scheduleStartsSchema = z.object({
+  cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
+  starts: z
+    .array(z.object({ branchId: z.number().int().positive(), date: z.union([z.literal(''), z.string().refine(isRealIsoDate, { error: 'Choose a real start date' })]) }))
+    .max(500),
+});
+export type ScheduleStartsInput = z.infer<typeof scheduleStartsSchema>;
+
+export const scheduleGenerateSchema = z.object({
+  cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
+  /** Schedule one branch, or every branch when null. */
+  branchId: z.number().int().positive().nullable(),
+  batchYear: z.number().int().nullable(),
+  kind: z.enum(['BOTH', 'REGULAR', 'ARREAR']),
+  /** Place again the papers that already have a date; without it they are left as they are. */
+  replace: z.boolean(),
+});
+export type ScheduleGenerateInput = z.infer<typeof scheduleGenerateSchema>;
+
+export interface ScheduleGenerateResult {
+  /** What to set on each subject. The screen shows these as unsaved edits. */
+  entries: { subjectId: number; examDate: string; session: ExamSession }[];
+  /** Papers that could not be placed, with the subjects' codes and why. */
+  unplaced: { subjects: string[]; reason: string }[];
 }

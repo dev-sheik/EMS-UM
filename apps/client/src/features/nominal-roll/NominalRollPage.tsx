@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CycleOption, NominalRollData, NominalRollFilter, RollImportResult, RollStudent } from '@ems/shared';
 import { StatusBadge } from '../../components/MasterDetail';
@@ -389,6 +389,7 @@ export default function NominalRollPage() {
           <fieldset disabled={!canEdit || !editing} className="contents">
             <p className="px-3.5 pt-3 text-[12.5px] text-muted">
               {students.length} students · {registrations} registrations
+              {students.reduce((n, st) => n + st.subjects.filter((x) => x.kind !== 'REGULAR').length, 0) > 0 ? ` (${students.reduce((n, st) => n + st.subjects.filter((x) => x.kind !== 'REGULAR').length, 0)} arrear)` : ''}
               {base && !base.exists && base.saved === false ? ' · not saved yet' : ''}
               {cycle?.term === 'SUPPLEMENTARY' ? ' · ticks in a supplementary cycle are arrears' : ''}
             </p>
@@ -409,8 +410,25 @@ export default function NominalRollPage() {
                 <tbody>
                   {students.map((s, i) => {
                     const extras = s.subjects.filter((x) => !s.candidateIds.includes(x.subjectId));
+                    // Arrears (and improvements) go on a line of their own under the student; other added subjects stay in the row.
+                    const arrears = extras.filter((x) => x.kind !== 'REGULAR');
+                    // One line per arrear semester, its papers in the paper columns (wrapping to another line when there are more than the columns).
+                    const arrearLines: { sem: number; items: typeof arrears }[] = [];
+                    for (const sem of [...new Set(arrears.map((x) => subjectById.get(x.subjectId)?.semesterNo ?? 0))].sort((p, q) => p - q)) {
+                      const inSem = arrears.filter((x) => (subjectById.get(x.subjectId)?.semesterNo ?? 0) === sem);
+                      for (let at = 0; at < inSem.length; at += Math.max(1, paperColumns)) arrearLines.push({ sem, items: inSem.slice(at, at + Math.max(1, paperColumns)) });
+                    }
+                    const others = extras.filter((x) => x.kind === 'REGULAR');
+                    const chip = (x: (typeof extras)[number]) => (
+                      <span key={x.subjectId} className={`mr-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-xs ${x.kind === 'REGULAR' ? 'border-line bg-surface-2' : 'border-warn bg-warn-bg text-warn'}`} title={`${subjectById.get(x.subjectId)?.name ?? ''} · semester ${subjectById.get(x.subjectId)?.semesterNo ?? '?'} · ${KIND_LABEL[x.kind]}`}>
+                        {x.kind !== 'REGULAR' && <span className="font-semibold">Sem {subjectById.get(x.subjectId)?.semesterNo ?? '?'}</span>}
+                        <span className="font-mono">{subjectById.get(x.subjectId)?.code ?? x.subjectId}</span>
+                        <span className={x.kind === 'REGULAR' ? 'text-muted' : 'font-semibold'}>{KIND_LABEL[x.kind]}</span>
+                      </span>
+                    );
                     return (
-                      <tr key={s.studentId}>
+                      <Fragment key={s.studentId}>
+                      <tr>
                         <td className="px-2 py-1.5">{i + 1}</td>
                         <td className="px-2 py-1.5 font-mono text-xs">{s.registerNo || s.admissionNo}</td>
                         <td className="px-2 py-1.5">{s.name}</td>
@@ -426,19 +444,37 @@ export default function NominalRollPage() {
                                 <input type="checkbox" aria-label={`${s.name}: ${subject.code}`} checked={ticked} onChange={() => toggle(s.studentId, subject.id)} />
                                 <span className="font-mono text-xs">{subject.code}</span>
                                 {subject.subjectType === 'OPTIONAL' && <span className="text-[11px] text-muted">opt.</span>}
+                                {ticked && s.subjects.find((x) => x.subjectId === subject.id)?.kind !== 'REGULAR' && <span className="rounded border border-warn bg-warn-bg px-1 text-[11px] font-semibold text-warn">{KIND_LABEL[s.subjects.find((x) => x.subjectId === subject.id)?.kind ?? 'ARREAR']}</span>}
                               </label>
                             </td>
                           );
                         })}
-                        <td className="px-2 py-1.5">
-                          {extras.map((x) => (
-                            <span key={x.subjectId} className="mr-1.5 inline-flex items-center gap-1 rounded border border-line bg-surface-2 px-1.5 py-0.5 text-xs" title={subjectById.get(x.subjectId)?.name}>
-                              <span className="font-mono">{subjectById.get(x.subjectId)?.code ?? x.subjectId}</span>
-                              <span className="text-muted">{KIND_LABEL[x.kind]}</span>
-                            </span>
-                          ))}
-                        </td>
+                        <td className="px-2 py-1.5">{others.map(chip)}</td>
                       </tr>
+                      {arrearLines.map((line, n) => (
+                        <tr key={`${line.sem}-${n}`} className="bg-warn-bg/40">
+                          <td className="px-2 py-1.5" />
+                          <td className="px-2 py-1.5" />
+                          <td className="px-2 py-1.5 text-xs font-semibold text-warn">{n === 0 || arrearLines[n - 1]?.sem !== line.sem ? 'Arrear' : ''}</td>
+                          <td className="px-2 py-1.5 font-semibold text-warn">{line.sem}</td>
+                          {Array.from({ length: paperColumns }, (_, col) => {
+                            const x = line.items[col];
+                            const subject = x === undefined ? undefined : subjectById.get(x.subjectId);
+                            if (!x || !subject) return <td key={col} className="px-2 py-1.5" />;
+                            return (
+                              <td key={col} className="px-2 py-1.5">
+                                <label className="inline-flex items-center gap-1.5" title={`${subject.name} · semester ${subject.semesterNo} · ${KIND_LABEL[x.kind]}`}>
+                                  <input type="checkbox" aria-label={`${s.name}: arrear ${subject.code}`} checked onChange={() => toggle(s.studentId, subject.id)} />
+                                  <span className="font-mono text-xs">{subject.code}</span>
+                                  <span className="rounded border border-warn bg-warn-bg px-1 text-[11px] font-semibold text-warn">{KIND_LABEL[x.kind]}</span>
+                                </label>
+                              </td>
+                            );
+                          })}
+                          <td className="px-2 py-1.5" />
+                        </tr>
+                      ))}
+                      </Fragment>
                     );
                   })}
                 </tbody>

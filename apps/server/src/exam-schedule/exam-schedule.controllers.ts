@@ -1,7 +1,12 @@
-import { BadRequestException, Body, Controller, Get, Header, Put, Query, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, Post, Put, Query, StreamableFile } from '@nestjs/common';
 import {
+  scheduleGenerateSchema,
   scheduleSaveSchema,
+  scheduleStartsSchema,
   type ScheduleData,
+  type ScheduleGenerateInput,
+  type ScheduleGenerateResult,
+  type ScheduleStartsInput,
   type ScheduleFilter,
   type ScheduleKindFilter,
   type ScheduleSaveInput,
@@ -84,6 +89,20 @@ export class ExamTimetableController {
   @RequireAccess('exam-timetable', 'READ')
   rows(@Query('cycleId') cycleId?: string): Promise<ScheduleData> {
     return this.schedule.data(positiveInt(cycleId) ?? null);
+  }
+
+  /** Sets the date each branch's examinations of a cycle start. */
+  @Put('starts')
+  @RequireAccess('exam-timetable', 'FULL')
+  starts(@Body(new ZodPipe(scheduleStartsSchema)) body: ScheduleStartsInput, @CurrentUser() actor: AuthUser): Promise<ScheduleData> {
+    return this.schedule.saveStarts(body, actor.id);
+  }
+
+  /** Works out dates and sessions for the papers in scope. Nothing is saved; the screen shows the result for review. */
+  @Post('generate')
+  @RequireAccess('exam-timetable', 'FULL')
+  generate(@Body(new ZodPipe(scheduleGenerateSchema)) body: ScheduleGenerateInput): Promise<ScheduleGenerateResult> {
+    return this.schedule.generate(body);
   }
 
   /** Saves question paper codes, exam dates and sessions. */

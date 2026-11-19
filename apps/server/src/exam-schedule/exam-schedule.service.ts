@@ -1,8 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  paperKey,
   paperMismatches,
+  paperSession,
+  scheduleTimetable,
   studentSemester,
+  timetableConflicts,
   type ExamSession,
+  type SchedulerPaper,
+  type ScheduleGenerateInput,
+  type ScheduleGenerateResult,
+  type ScheduleStartsInput,
+  type StudentKind,
   type ScheduleClash,
   type ScheduleData,
   type ScheduleRow,
@@ -13,6 +22,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
 const toDate = (value: string) => new Date(`${value}T00:00:00.000Z`);
@@ -33,6 +43,7 @@ export class ExamScheduleService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly lookups: LookupsService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** First view: the exam cycles and branches plus every subject of the starting cycle, in one response. */
@@ -51,7 +62,7 @@ export class ExamScheduleService {
    * question paper code, date and session. Filtering by branch, batch and so on is done on the screen, so changing a filter needs no call.
    */
   async data(cycleId: number | null): Promise<ScheduleData> {
-    const empty: ScheduleData = { cycleId, rows: [], holidays: [], clashes: [], clashTotal: 0 };
+    const empty: ScheduleData = { cycleId, rows: [], holidays: [], clashes: [], clashTotal: 0, starts: [] };
     if (cycleId === null) return empty;
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: cycleId } });
     if (!cycle) return empty;
@@ -104,6 +115,11 @@ export class ExamScheduleService {
         arrear: mine.filter((r) => r.kind !== 'REGULAR').reduce((n, r) => n + r.n, 0),
         eligible: inSemester.get(`${s.branchId}:${s.semesterNo}`) ?? 0,
         batches: [...new Set(mine.map((r) => r.batchYear))].sort((a, b) => a - b),
+        byBatch: [...new Set(mine.map((r) => r.batchYear))].sort((a, b) => a - b).map((batchYear) => ({
+          batchYear,
+          regular: mine.filter((r) => r.batchYear === batchYear && r.kind === 'REGULAR').reduce((n, r) => n + r.n, 0),
+          arrear: mine.filter((r) => r.batchYear === batchYear && r.kind !== 'REGULAR').reduce((n, r) => n + r.n, 0),
+        })),
         qpCode: entry?.qpCode ?? '',
         examDate: isoDate(entry?.examDate ?? null),
         session: entry?.session ?? null,
@@ -117,6 +133,7 @@ export class ExamScheduleService {
       holidays: holidays.map((h) => ({ date: isoDate(h.date), nature: h.nature, isFullDay: h.isFullDay })),
       clashes,
       clashTotal,
+      starts: (await this.prisma.examBranchStart.findMany({ where: { cycleId } })).map((x) => ({ branchId: x.branchId, date: isoDate(x.startDate) })),
     };
   }
 
@@ -153,6 +170,8 @@ export class ExamScheduleService {
       );
     }
 
+    if (scope === 'all') await this.assertNoStudentClash(cycle.id, next, new Set(ids));
+
     await this.prisma.$transaction(async (tx) => {
       for (const e of input.entries) {
         const value = next.get(e.subjectId)!;
@@ -178,6 +197,149 @@ export class ExamScheduleService {
       });
     });
     return this.data(cycle.id);
+  }
+
+  /** The start dates of each branch's examinations: a blank date removes the branch's. */
+  async saveStarts(input: ScheduleStartsInput, actorId: number): Promise<ScheduleData> {
+    const cycle = await this.prisma.examCycle.findUnique({ where: { id: input.cycleId } });
+    if (!cycle) throw new NotFoundException('Exam cycle not found');
+    const branchIds = [...new Set(input.starts.map((x) => x.branchId))];
+    const known = await this.prisma.programme.count({ where: { id: { in: branchIds } } });
+    if (known !== branchIds.length) throw new BadRequestException('A department no longer exists. Reload the screen.');
+    await this.prisma.$transaction(async (tx) => {
+      for (const x of input.starts) {
+        if (x.date === '') {
+          await tx.examBranchStart.deleteMany({ where: { cycleId: cycle.id, branchId: x.branchId } });
+          continue;
+        }
+        await tx.examBranchStart.upsert({
+          where: { cycleId_branchId: { cycleId: cycle.id, branchId: x.branchId } },
+          create: { cycleId: cycle.id, branchId: x.branchId, startDate: toDate(x.date) },
+          update: { startDate: toDate(x.date) },
+        });
+      }
+      await tx.auditLog.create({ data: { userId: actorId, action: 'EXAM_START_DATES_SAVED', entity: 'exam_cycle', entityId: String(cycle.id), details: { branches: input.starts.length } } });
+    });
+    return this.data(cycle.id);
+  }
+
+  /**
+   * Every paper of the cycle with its students. Subjects that share a question paper code are one paper; a subject with
+   * no code is a paper of its own. A paper that already has a date and session carries them as fixed.
+   */
+  private async papers(cycleId: number): Promise<{ papers: (SchedulerPaper & { codes: string[]; batches: Set<number> })[]; bySubject: Map<number, string> }> {
+    const regs = await this.prisma.$queryRaw<{ subjectId: number; studentId: number; kind: string; batchYear: number }[]>(Prisma.sql`
+      SELECT ns."subjectId" AS "subjectId", rs."studentId" AS "studentId", ns.kind::text AS kind, r."batchYear" AS "batchYear"
+      FROM nominal_roll_subjects ns
+      JOIN nominal_roll_students rs ON rs.id = ns."rollStudentId"
+      JOIN nominal_rolls r ON r.id = rs."rollId"
+      WHERE r."cycleId" = ${cycleId}`);
+    const ids = [...new Set(regs.map((r) => r.subjectId))];
+    const [subjects, entries] = await Promise.all([
+      this.prisma.subject.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, branchId: true, semesterNo: true } }),
+      this.prisma.examTimetableEntry.findMany({ where: { cycleId } }),
+    ]);
+    const entryOf = new Map(entries.map((e) => [e.subjectId, e]));
+    const bySubject = new Map<number, string>();
+    const papers = new Map<string, SchedulerPaper & { codes: string[]; batches: Set<number> }>();
+    for (const s of subjects) {
+      const entry = entryOf.get(s.id);
+      const key = entry && paperKey(entry.qpCode) !== '' ? `qp:${paperKey(entry.qpCode)}` : `subject:${s.id}`;
+      bySubject.set(s.id, key);
+      const paper = papers.get(key) ?? { key, subjectIds: [], branchIds: [], semesterNo: s.semesterNo, students: new Map<number, StudentKind>(), fixed: null, codes: [], batches: new Set<number>() };
+      paper.subjectIds.push(s.id);
+      paper.codes.push(s.code);
+      if (!paper.branchIds.includes(s.branchId)) paper.branchIds.push(s.branchId);
+      paper.semesterNo = Math.min(paper.semesterNo, s.semesterNo);
+      if (entry?.examDate && entry.session && !paper.fixed) paper.fixed = { date: isoDate(entry.examDate), session: entry.session };
+      papers.set(key, paper);
+    }
+    for (const r of regs) {
+      const paper = papers.get(bySubject.get(r.subjectId) as string);
+      if (!paper) continue;
+      const kind: StudentKind = r.kind === 'REGULAR' ? 'REGULAR' : 'ARREAR';
+      // A student with a regular registration in any subject of the paper takes the paper as a regular.
+      if (paper.students.get(r.studentId) !== 'REGULAR') paper.students.set(r.studentId, kind);
+      paper.batches.add(r.batchYear);
+    }
+    return { papers: [...papers.values()], bySubject };
+  }
+
+  /**
+   * Works out a date and session for each paper in scope, from the start date of its department. Nothing is saved.
+   * Regular papers go in the forenoon, arrear papers in the afternoon; common papers get one date for every department.
+   */
+  async generate(input: ScheduleGenerateInput): Promise<ScheduleGenerateResult> {
+    const cycle = await this.prisma.examCycle.findUnique({ where: { id: input.cycleId } });
+    if (!cycle) throw new NotFoundException('Exam cycle not found');
+    const { papers } = await this.papers(cycle.id);
+
+    const inScope = papers.filter((p) => {
+      if (input.branchId !== null && !p.branchIds.includes(input.branchId)) return false;
+      if (input.batchYear !== null && !p.batches.has(input.batchYear)) return false;
+      const session = paperSession(p);
+      if (input.kind === 'REGULAR' && session !== 'FORENOON') return false;
+      if (input.kind === 'ARREAR' && session !== 'AFTERNOON') return false;
+      return input.replace || !p.fixed;
+    });
+    if (inScope.length === 0) return { entries: [], unplaced: [] };
+
+    const startRows = await this.prisma.examBranchStart.findMany({ where: { cycleId: cycle.id } });
+    const startDates = new Map(startRows.map((x) => [x.branchId, isoDate(x.startDate)]));
+    const missing = [...new Set(inScope.flatMap((p) => p.branchIds))].filter((b) => !startDates.has(b));
+    if (missing.length > 0) {
+      const names = (await this.prisma.programme.findMany({ where: { id: { in: missing } }, select: { name: true } })).map((b) => b.name).sort();
+      throw new BadRequestException(`Set the exam start date of: ${names.join(', ')}.`);
+    }
+
+    const holidays = await this.prisma.holiday.findMany({
+      where: { isFullDay: true, date: { gte: toDate(`${cycle.year}-01-01`), lte: toDate(`${cycle.year + 2}-12-31`) } },
+      select: { date: true },
+    });
+    const text = (v: unknown, fallback: 'ASC' | 'DESC') => (v === 'ASC' || v === 'DESC' ? v : fallback);
+    const targets = new Set(inScope.map((p) => p.key));
+    const result = scheduleTimetable({
+      // A paper being placed again must not hold on to its old place while the others are placed.
+      papers: papers.map((p) => (targets.has(p.key) ? { ...p, fixed: null } : p)),
+      targets,
+      startDates,
+      holidays: new Set(holidays.map((h) => isoDate(h.date))),
+      forenoonOrder: text(await this.settings.get('exam.forenoonOrder'), 'DESC'),
+      afternoonOrder: text(await this.settings.get('exam.afternoonOrder'), 'DESC'),
+    });
+    const byKey = new Map(papers.map((p) => [p.key, p]));
+    return {
+      entries: result.placements.flatMap((pl) => (byKey.get(pl.key)?.subjectIds ?? []).map((subjectId) => ({ subjectId, examDate: pl.date, session: pl.session }))),
+      unplaced: result.unplaced.map((u) => ({ subjects: byKey.get(u.key)?.codes ?? [u.key], reason: u.reason })),
+    };
+  }
+
+  /**
+   * A save may not leave a student with a regular and an arrear paper on one date, or two papers in one session. Only
+   * papers touched by this save are checked, so older clashes elsewhere do not block it.
+   */
+  private async assertNoStudentClash(
+    cycleId: number,
+    next: Map<number, { examDate: string; session: ExamSession | null; code: string }>,
+    touched: Set<number>,
+  ): Promise<void> {
+    const { papers, bySubject } = await this.papers(cycleId);
+    const touchedKeys = new Set([...touched].map((id) => bySubject.get(id)).filter((k): k is string => k !== undefined));
+    if (touchedKeys.size === 0) return;
+    const slotOf = (p: SchedulerPaper) => {
+      for (const id of p.subjectIds) {
+        const v = next.get(id);
+        if (v && v.examDate !== '' && v.session !== null) return { date: v.examDate, session: v.session };
+      }
+      return null;
+    };
+    const conflicts = timetableConflicts(papers.map((p) => ({ key: p.key, students: p.students, slot: slotOf(p) }))).filter((c) => touchedKeys.has(c.a) || touchedKeys.has(c.b));
+    if (conflicts.length === 0) return;
+    const label = (key: string) => papers.find((p) => p.key === key)?.codes.join(' / ') ?? key;
+    const lines = conflicts.slice(0, 5).map((c) => `${label(c.a)} and ${label(c.b)} on ${c.date.split('-').reverse().join('-')} (${c.students} student${c.students === 1 ? '' : 's'}, ${c.reason === 'SAME_SESSION' ? 'same session' : 'one regular and one arrear paper'})`);
+    throw new BadRequestException(
+      `A student cannot have a regular and an arrear paper on one date, or two papers in one session. Change: ${lines.join('; ')}${conflicts.length > 5 ? `; and ${conflicts.length - 5} more` : ''}.`,
+    );
   }
 
   /** Students with two different papers in the same date and session. Subjects sharing a question paper code are one paper. */
