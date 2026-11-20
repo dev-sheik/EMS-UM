@@ -950,6 +950,19 @@ model ExamTimetableEntry {
   @@map("exam_timetable_entries")
 }
 
+/// The question paper code of a subject code, kept from one exam to the next: a subject code has one code and a code
+/// belongs to one subject code. Each cycle's timetable entries copy it, so a subject comes back (as an arrear) with its code.
+model SubjectQpCode {
+  id          Int      @id @default(autoincrement())
+  subjectCode String   @unique
+  qpCode      String
+  /// The code trimmed and in small letters, so "R261003" and "r261003 " count as the same code.
+  qpKey       String   @unique
+  updatedAt   DateTime @updatedAt
+
+  @@map("subject_qp_codes")
+}
+
 /// The date a branch's examinations of a cycle start; the timetable is scheduled from it.
 model ExamBranchStart {
   id        Int       @id @default(autoincrement())

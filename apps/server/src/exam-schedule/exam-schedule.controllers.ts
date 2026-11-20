@@ -10,6 +10,7 @@ import {
   type ScheduleFilter,
   type ScheduleKindFilter,
   type ScheduleSaveInput,
+  type ScheduleRegistrations,
   type ScheduleScreen,
 } from '@ems/shared';
 import { RequireAccess } from '../access/require-access.decorator.js';
@@ -89,6 +90,15 @@ export class ExamTimetableController {
   @RequireAccess('exam-timetable', 'READ')
   rows(@Query('cycleId') cycleId?: string): Promise<ScheduleData> {
     return this.schedule.data(positiveInt(cycleId) ?? null);
+  }
+
+  /** Every student of the cycle and the papers each writes, for the clash check. */
+  @Get('students')
+  @RequireAccess('exam-timetable', 'READ')
+  students(@Query('cycleId') cycleId?: string): Promise<ScheduleRegistrations> {
+    const cycle = positiveInt(cycleId);
+    if (cycle === undefined) throw new BadRequestException('Choose the exam cycle first.');
+    return this.schedule.registrations(cycle);
   }
 
   /** Sets the date each branch's examinations of a cycle start. */

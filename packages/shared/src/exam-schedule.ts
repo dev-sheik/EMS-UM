@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isRealIsoDate } from './holidays.js';
 import type { CycleOption } from './nominal-roll.js';
-import type { BranchOption } from './subjects.js';
+import type { BranchOption, SubjectCategory } from './subjects.js';
 
 export const EXAM_SESSIONS = [
   { value: 'FORENOON', label: 'FN' },
@@ -15,10 +15,14 @@ export interface ScheduleRow {
   code: string;
   name: string;
   semesterNo: number;
+  /** Theory, practical and so on: only written papers (theory, theory cum practical) are scheduled automatically. */
+  category: SubjectCategory;
   /** The academic year the subject was offered. */
   subjectYear: number;
   branchId: number;
   branch: string;
+  /** The department's code, shown as the course (for example 104). */
+  branchCode: string;
   /** Students registered as regular for it in this cycle. */
   regular: number;
   /** Students registered as arrear or improvement. */
@@ -28,7 +32,7 @@ export interface ScheduleRow {
   /** The batches those students belong to, oldest first. */
   batches: number[];
   /** The same counts for each batch, so a screen filtered to one batch shows that batch's students only. */
-  byBatch: { batchYear: number; regular: number; arrear: number }[];
+  byBatch: { batchYear: number; regular: number; arrear: number; eligible: number }[];
   qpCode: string;
   /** yyyy-mm-dd, or empty */
   examDate: string;
@@ -122,6 +126,63 @@ export function filterScheduleRows(rows: ScheduleRow[], f: ScheduleFilter): Sche
   });
 }
 
+/** One line of the Question Paper Codes screen: a subject as one batch of one department writes it. */
+export interface QpCodeLine {
+  key: string;
+  row: ScheduleRow;
+  /** The batch of the students registered, or null for a subject nobody has registered for. */
+  batchYear: number | null;
+  /** Regular for the batch writing it this semester, arrear (or improvement) for an older batch. */
+  kind: 'REGULAR' | 'ARREAR' | null;
+  /** Students of the batch registered for it in the nominal roll, and how many it could be (the "units"). */
+  registered: number;
+  eligible: number;
+}
+
+/**
+ * The Question Paper Codes screen lists every subject once per batch registered for it in each department, as the
+ * legacy screen does: the current batch writes it as regular, older batches as arrear (often under another regulation,
+ * so another subject code). Sorted by subject name, then course, then the newest batch first.
+ */
+export function qpCodeLines(rows: ScheduleRow[], f: Pick<ScheduleFilter, 'branchId' | 'kind' | 'registration'>): QpCodeLine[] {
+  const lines: QpCodeLine[] = [];
+  for (const row of rows) {
+    if (f.branchId !== null && row.branchId !== f.branchId) continue;
+    if (row.byBatch.length === 0) {
+      if (f.registration === 'REGISTERED' || f.kind === 'ARREAR') continue;
+      lines.push({ key: `${row.subjectId}:-`, row, batchYear: null, kind: null, registered: 0, eligible: row.eligible });
+      continue;
+    }
+    if (f.registration === 'UNREGISTERED') continue;
+    for (const b of row.byBatch) {
+      if (f.kind === 'REGULAR' && b.regular === 0) continue;
+      if (f.kind === 'ARREAR' && b.arrear === 0) continue;
+      lines.push({ key: `${row.subjectId}:${b.batchYear}`, row, batchYear: b.batchYear, kind: b.regular > 0 ? 'REGULAR' : 'ARREAR', registered: b.regular + b.arrear, eligible: b.eligible });
+    }
+  }
+  return lines.sort(
+    (a, b) =>
+      a.row.name.localeCompare(b.row.name) ||
+      a.row.branchCode.localeCompare(b.row.branchCode, undefined, { numeric: true }) ||
+      (b.batchYear ?? 0) - (a.batchYear ?? 0) ||
+      a.row.code.localeCompare(b.row.code),
+  );
+}
+
+/**
+ * Question paper codes that break "one code for one subject code" among the rows on screen: the code, and the subject
+ * codes it is typed against.
+ */
+export function qpCodeOwners(rows: Pick<ScheduleRow, 'code' | 'qpCode'>[]): Map<string, string[]> {
+  const owners = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const key = paperKey(r.qpCode);
+    if (key === '') continue;
+    owners.set(key, new Set([...(owners.get(key) ?? []), r.code]));
+  }
+  return new Map([...owners].filter(([, codes]) => codes.size > 1).map(([key, codes]) => [key, [...codes].sort()]));
+}
+
 export interface AbstractLine {
   date: string;
   session: ExamSession;
@@ -185,6 +246,10 @@ export const scheduleGenerateSchema = z.object({
   kind: z.enum(['BOTH', 'REGULAR', 'ARREAR']),
   /** Place again the papers that already have a date; without it they are left as they are. */
   replace: z.boolean(),
+  /** Free days a student gets between two regular papers. */
+  gapDays: z.number({ error: 'Enter the days between papers' }).int().min(0, { error: 'Days between papers cannot be negative' }).max(7, { error: 'Up to 7 days between papers' }),
+  /** The most students one session can seat, or null for no limit. */
+  seatsPerSession: z.number().int().min(1, { error: 'Seats per session must be at least 1' }).max(100000).nullable(),
 });
 export type ScheduleGenerateInput = z.infer<typeof scheduleGenerateSchema>;
 
@@ -193,4 +258,8 @@ export interface ScheduleGenerateResult {
   entries: { subjectId: number; examDate: string; session: ExamSession }[];
   /** Papers that could not be placed, with the subjects' codes and why. */
   unplaced: { subjects: string[]; reason: string }[];
+  /** Practical, project and other papers that are not written examinations, left for their own schedule. */
+  skipped: number;
+  /** Rule breaks among dates that were already set and were kept (tick "Schedule again" to replace them). */
+  warnings: string[];
 }

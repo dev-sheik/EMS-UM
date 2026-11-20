@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   EXAM_SESSIONS,
   filterScheduleRows,
+  isWrittenCategory,
   paperKey,
   scheduleAbstract,
   type CycleOption,
@@ -16,6 +17,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
+import TimetableCheck from './TimetableCheck';
 import { useSchedule } from './useSchedule';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -76,7 +78,14 @@ function Panel({ title, count, rows, picked, onPick, holidays, onEdit }: Readonl
                   </td>
                   <td className="px-2 py-1.5">{r.semesterNo}</td>
                   <td className="px-2 py-1.5 font-mono text-xs">{r.code}</td>
-                  <td className="px-2 py-1.5">{r.name}</td>
+                  <td className="px-2 py-1.5">
+                    {r.name}
+                    {!isWrittenCategory(r.category) && (
+                      <span className="ml-1.5 rounded border border-dashed border-line px-1 text-[10.5px] text-muted" title="Not a written examination: Generate leaves it out">
+                        Practical
+                      </span>
+                    )}
+                  </td>
                   <td className="px-2 py-1.5 text-right">{r[count]}</td>
                   <td className="px-2 py-1.5">
                     <input aria-label={`Q.P. code of ${r.code}`} className="w-28 rounded border border-line bg-surface px-2 py-1 font-mono text-xs" maxLength={30} value={r.qpCode} onChange={(e) => onEdit(r.subjectId, { qpCode: e.target.value })} />
@@ -127,7 +136,10 @@ export default function ExamTimetablePage() {
   const [showStarts, setShowStarts] = useState(false);
   const [allStart, setAllStart] = useState('');
   const [replace, setReplace] = useState(false);
+  const [gapDays, setGapDays] = useState('0');
+  const [seats, setSeats] = useState('');
   const [notice, setNotice] = useState<string[]>([]);
+  const [view, setView] = useState<'subjects' | 'check'>('subjects');
 
   const storedStarts = useMemo(() => Object.fromEntries((s.data?.starts ?? []).map((x) => [x.branchId, x.date])) as Record<number, string>, [s.data]);
   // The start dates shown follow what is stored, until the user edits one.
@@ -182,14 +194,28 @@ export default function ExamTimetablePage() {
 
   const generate = useMutation({
     mutationFn: async () =>
-      (await api.post<ScheduleGenerateResult>('/exam-timetable/generate', { cycleId: s.cycleId, branchId, batchYear, kind, replace })).data,
+      (
+        await api.post<ScheduleGenerateResult>('/exam-timetable/generate', {
+          cycleId: s.cycleId,
+          branchId,
+          batchYear,
+          kind,
+          replace,
+          gapDays: Number(gapDays) || 0,
+          seatsPerSession: seats.trim() === '' ? null : Number(seats),
+        })
+      ).data,
     onSuccess: (result) => {
       s.setErrors([]);
       for (const e of result.entries) s.edit(e.subjectId, { examDate: e.examDate, session: e.session });
       const placed = new Set(result.entries.map((e) => e.subjectId)).size;
       setNotice([
-        placed === 0 && result.unplaced.length === 0 ? 'Nothing to schedule: every subject shown already has a date. Tick "Schedule again" to replace them.' : `${placed} subject${placed === 1 ? '' : 's'} scheduled. Review the dates, then Save.`,
+        placed === 0 && result.unplaced.length === 0
+          ? 'Nothing to schedule: every written paper shown already has a date. Tick "Schedule again" to replace them.'
+          : `${placed} subject${placed === 1 ? '' : 's'} scheduled. Check them under "Clash check", then Save.`,
         ...result.unplaced.map((u) => `Not placed: ${u.subjects.join(', ')} (${u.reason}).`),
+        ...(result.skipped > 0 ? [`${result.skipped} practical or project paper${result.skipped === 1 ? ' was' : 's were'} left out: they are not written examinations. Set their dates by hand if needed.`] : []),
+        ...result.warnings.map((w) => `Already set, and clashing: ${w}. Tick "Schedule again" to move them.`),
       ]);
     },
     onError: (error) => {
@@ -389,6 +415,7 @@ export default function ExamTimetablePage() {
         {filtered.length === 0 ? (
           <p className="p-4 text-muted">{s.loading ? 'Loading…' : emptyText}</p>
         ) : (
+          <>
           <fieldset disabled={!canEdit} className="contents">
             {canEdit && (
               <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 print:hidden">
@@ -397,6 +424,14 @@ export default function ExamTimetablePage() {
                 </button>
                 <label className="flex items-center gap-1.5 text-xs text-muted">
                   <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Schedule again (replace dates already set)
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-muted" title="Free days a student gets between two regular papers">
+                  Days between papers
+                  <input type="number" min={0} max={7} className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={gapDays} onChange={(e) => setGapDays(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-muted" title="The most students the halls seat in one session; leave blank for no limit">
+                  Seats per session
+                  <input type="number" min={1} placeholder="No limit" className="w-24 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={seats} onChange={(e) => setSeats(e.target.value)} />
                 </label>
                 <button type="button" aria-expanded={showStarts} onClick={() => setShowStarts(!showStarts)} className={small}>
                   Start dates{startsDirty ? ' (unsaved)' : ''}
@@ -468,11 +503,35 @@ export default function ExamTimetablePage() {
                 <button type="button" onClick={() => window.confirm(`Clear the exam dates and sessions of ${targetNote}?`) && s.editMany(target, { examDate: '', session: null })} className={small}>Clear dates</button>
               </div>
             )}
-            <div className="grid gap-3 px-3.5 py-3 xl:grid-cols-2 print:grid-cols-1">
-              {kind !== 'ARREAR' && <Panel title="Current subjects" count="regular" rows={current} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
-              {kind !== 'REGULAR' && <Panel title="Arrear subjects" count="arrear" rows={arrears} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
-            </div>
           </fieldset>
+            <div role="tablist" aria-label="View" className="flex gap-1 border-b border-line px-3.5 pt-2 print:hidden">
+              {(
+                [
+                  ['subjects', 'Subjects'],
+                  ['check', 'Clash check (calendar)'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === value}
+                  onClick={() => setView(value)}
+                  className={`-mb-px rounded-t border px-3 py-1 text-xs font-medium ${view === value ? 'border-line border-b-surface bg-surface text-fg' : 'border-transparent text-muted hover:text-fg'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === 'subjects' ? (
+              <fieldset disabled={!canEdit} className="grid min-w-0 gap-3 px-3.5 py-3 xl:grid-cols-2 print:grid-cols-1">
+                {kind !== 'ARREAR' && <Panel title="Current subjects" count="regular" rows={current} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
+                {kind !== 'REGULAR' && <Panel title="Arrear subjects" count="arrear" rows={arrears} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
+              </fieldset>
+            ) : (
+              <TimetableCheck cycleId={s.cycleId} rows={s.rows} branches={s.branches} branchId={branchId} dirty={s.dirty} />
+            )}
+          </>
         )}
       </div>
     </section>
