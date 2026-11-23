@@ -8,7 +8,6 @@ import {
   type ApplicationForm,
   type ApplicationInstitution,
   type ApplicationPaper,
-  type ApplicationPicture,
   type ApplicationsData,
   type ApplicationsScreen,
   type RegistrationKind,
@@ -17,22 +16,10 @@ import { AccessService } from '../access/access.service.js';
 import { LookupsService } from '../lookups/lookups.service.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { applicableVersion, loadChain } from '../programmes/versions.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { loadInstitution, loadProgrammeFees } from './programme-fees.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
-const asNumber = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const asText = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-const NO_FEES: ApplicationFees = {
-  applicationFee: null,
-  theoryFee: null,
-  practicalRegularFee: null,
-  projectVivaFee: null,
-  internshipFee: null,
-  arrearPerPaperFee: null,
-  improvementFee: null,
-};
 
 /** Examination application forms: one per student of a cycle, batch and branch, worked out from the saved nominal roll. */
 @Injectable()
@@ -102,7 +89,7 @@ export class ExamApplicationsService {
         .map((e) => {
           const subject = subjects.get(e.subjectId)!;
           const fee = paperFee(
-            { kind: e.kind, category: subject.category, examFee: subject.examFee === null ? null : subject.examFee.toNumber(), arrearFee: subject.arrearFee === null ? null : subject.arrearFee.toNumber() },
+            { kind: e.kind, category: subject.category, examFee: subject.examFee?.toNumber() ?? null, arrearFee: subject.arrearFee?.toNumber() ?? null },
             fees,
           );
           for (const m of fee.missing) missingAll.add(m);
@@ -177,40 +164,13 @@ export class ExamApplicationsService {
     return rows.map((r) => r.academicYear);
   }
 
-  /** The fee structure the batch follows (its branch, else category, else level, in the batch's academic year), with the level's and the branch's names. */
-  private async programmeFees(branchId: number, batchYear: number | null): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
-    const chain = await loadChain(this.prisma, branchId);
-    const year = batchYear ?? new Date().getFullYear();
-    const withFees = chain.map((n) => applicableVersion(n.versions, year)).find((v) => v?.fees);
-    const stored = (withFees?.fees ?? {}) as Record<string, unknown>;
-    const fees: ApplicationFees = { ...NO_FEES };
-    for (const key of Object.keys(NO_FEES) as (keyof ApplicationFees)[]) fees[key] = asNumber(stored[key]);
-    return { fees, level: chain.find((n) => n.kind === 'LEVEL')?.name ?? '', branch: chain[0]?.name ?? '' };
+  /** The fee structure the batch follows, with the level's and the branch's names. */
+  private programmeFees(branchId: number, batchYear: number | null): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
+    return loadProgrammeFees(this.prisma, branchId, batchYear);
   }
 
   /** The institution's name, approvals, address, logos and signatures from Setup → Institution Settings. */
-  async institution(): Promise<ApplicationInstitution> {
-    const get = async (key: string) => asText(await this.settings.get(key));
-    const picture = async (key: string): Promise<ApplicationPicture | null> => {
-      const src = await get(`institution.${key}`);
-      if (src === '') return null;
-      const width = asNumber(await this.settings.get(`institution.${key}Width`)) ?? 80;
-      const height = asNumber(await this.settings.get(`institution.${key}Height`)) ?? 80;
-      return { src, width, height };
-    };
-    const place = [await get('institution.location'), await get('institution.state')].filter(Boolean).join(', ');
-    const pin = await get('institution.pincode');
-    const address = [await get('institution.address'), [place, pin].filter(Boolean).join(' - ')].filter(Boolean).join(', ');
-    return {
-      name: await get('institution.name'),
-      affiliation: await get('institution.affiliation'),
-      approval: await get('institution.approval'),
-      accreditation: await get('institution.accreditation'),
-      address,
-      logoLeft: await picture('logoLeft'),
-      logoRight: await picture('logoRight'),
-      principalSignature: (await get('institution.principalSignature')) || null,
-      coeSignature: (await get('institution.coeSignature')) || null,
-    };
+  institution(): Promise<ApplicationInstitution> {
+    return loadInstitution(this.settings);
   }
 }

@@ -442,22 +442,31 @@ export default function SeatingPlansPage() {
                       onDragEnd={() => setDragKey(null)}
                       className={`border-t-2 border-line ${dragKey === k ? 'opacity-50' : ''}`}
                     >
-                      {(splitUp.get(k) ?? [{ branch: '', section: '', count: 0 }]).map((r, j) => (
-                        <tr key={`${r.branch}-${r.section}`} className="border-t border-line">
-                          <td className="px-2 py-1">
+                      {(() => {
+                        const rows = splitUp.get(k) ?? [{ branch: '', section: '', count: 0 }];
+                        // A common paper has one subject record per branch, all with the same code: list each code once.
+                        const codes = [...new Set(paperOf.get(k)?.subjects ?? [])].join(', ');
+                        return rows.map((r, j) => (
+                          <tr key={`${r.branch}-${r.section}`} className="border-t border-line">
                             {j === 0 && (
-                              <span className="flex items-center gap-1">
-                                <button type="button" aria-label={`Move ${paperOf.get(k)?.label} up`} className="rounded border border-line px-1.5 text-xs disabled:opacity-40" disabled={locked || i === 0} onClick={() => movePaper(k, -1)}>↑</button>
-                                <button type="button" aria-label={`Move ${paperOf.get(k)?.label} down`} className="rounded border border-line px-1.5 text-xs disabled:opacity-40" disabled={locked || i === settings.paperOrder.length - 1} onClick={() => movePaper(k, 1)}>↓</button>
-                              </span>
+                              <>
+                                <td rowSpan={rows.length} className="px-2 py-1 align-top">
+                                  <span className="flex items-center gap-1">
+                                    <button type="button" aria-label={`Move ${paperOf.get(k)?.label} up`} className="rounded border border-line px-1.5 text-xs disabled:opacity-40" disabled={locked || i === 0} onClick={() => movePaper(k, -1)}>↑</button>
+                                    <button type="button" aria-label={`Move ${paperOf.get(k)?.label} down`} className="rounded border border-line px-1.5 text-xs disabled:opacity-40" disabled={locked || i === settings.paperOrder.length - 1} onClick={() => movePaper(k, 1)}>↓</button>
+                                  </span>
+                                </td>
+                                <td rowSpan={rows.length} className="border-r border-line px-2 py-1 align-top font-mono text-xs">
+                                  {paperOf.get(k)?.label} / {codes}
+                                </td>
+                              </>
                             )}
-                          </td>
-                          <td className="px-2 py-1 font-mono text-xs">{j === 0 ? `${paperOf.get(k)?.label} / ${(paperOf.get(k)?.subjects ?? []).join(', ')}` : ''}</td>
-                          <td className="px-2 py-1">{r.branch}</td>
-                          <td className="px-2 py-1">{r.section}</td>
-                          <td className="px-2 py-1 text-right">{r.count}</td>
-                        </tr>
-                      ))}
+                            <td className="px-2 py-1">{r.branch}</td>
+                            <td className="px-2 py-1">{r.section}</td>
+                            <td className="px-2 py-1 text-right">{r.count}</td>
+                          </tr>
+                        ));
+                      })()}
                     </tbody>
                   ))}
                 </table>

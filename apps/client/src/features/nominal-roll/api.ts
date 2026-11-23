@@ -1,4 +1,13 @@
-import type { NominalRollData, NominalRollFilter, NominalRollSaveInput, NominalRollScreen, RollImportResult } from '@ems/shared';
+import type {
+  AddableSubjects,
+  NominalRollData,
+  NominalRollFilter,
+  NominalRollOptions,
+  NominalRollPrintData,
+  NominalRollSaveInput,
+  NominalRollScreen,
+  RollSubjectChange,
+} from '@ems/shared';
 import { api } from '../../lib/api';
 
 const params = (f: NominalRollFilter) => ({
@@ -14,15 +23,17 @@ export const nominalRollApi = {
   load: async (f: NominalRollFilter) => (await api.get<NominalRollData>('/nominal-roll', { params: params(f) })).data,
   /** Builds a roll without saving it. */
   auto: async (f: NominalRollFilter) => (await api.post<NominalRollData>('/nominal-roll/auto', null, { params: params(f) })).data,
-  /** The stored roll as an Excel file. */
-  exportFile: async (f: NominalRollFilter) => (await api.get<Blob>('/nominal-roll/export', { params: params(f), responseType: 'blob' })).data,
-  /** Checks (dryRun) or adds the arrear and improvement subjects in an uploaded workbook. */
-  importFile: async (file: File, f: NominalRollFilter, dryRun: boolean, skipInvalid: boolean) => {
-    const body = new FormData();
-    body.append('file', file);
-    return (await api.post<RollImportResult>('/nominal-roll/import', body, { params: { ...params(f), dryRun, skipInvalid } })).data;
-  },
-  importTemplate: async () => (await api.get<Blob>('/nominal-roll/import/template', { responseType: 'blob' })).data,
+  /** The stored roll as an Excel file: "grid" (Export #1, papers in columns) or "list" (Export #2, with the fees). */
+  exportFile: async (f: NominalRollFilter, format: 'grid' | 'list') =>
+    (await api.get<Blob>('/nominal-roll/export', { params: { ...params(f), format }, responseType: 'blob' })).data,
+  /** The institution heading and the students' photos, for printing. */
+  print: async (f: NominalRollFilter) => (await api.get<NominalRollPrintData>('/nominal-roll/print', { params: params(f) })).data,
+  /** Subjects of a student's earlier semesters, to add for improvement. */
+  addable: async (cycleId: number, studentId: number) => (await api.get<AddableSubjects>('/nominal-roll/addable', { params: { cycleId, studentId } })).data,
+  /** A student's active subject changes in the cycle. */
+  changes: async (cycleId: number, studentId: number) => (await api.get<RollSubjectChange[]>('/nominal-roll/changes', { params: { cycleId, studentId } })).data,
+  cancelChanges: async (ids: number[]) => (await api.post<{ cancelled: number }>('/nominal-roll/changes/cancel', { ids })).data,
+  saveOptions: async (body: NominalRollOptions) => (await api.put<NominalRollOptions>('/nominal-roll/options', body)).data,
   /** One call saves the whole roll. */
   save: async (body: NominalRollSaveInput) => (await api.put<NominalRollData>('/nominal-roll', body)).data,
 };

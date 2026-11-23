@@ -19,6 +19,7 @@ export * from './student-import.js';
 export * from './subject-migration.js';
 export * from './staff-import.js';
 export * from './nominal-roll.js';
+export * from './nominal-roll-fees.js';
 export * from './exam-schedule.js';
 export * from './exam-scheduler.js';
 export * from './timetable-check.js';
