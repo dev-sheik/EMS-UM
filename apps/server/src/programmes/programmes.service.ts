@@ -75,6 +75,7 @@ function toDetail(row: Row, year: number): ProgrammeDetail {
     childCount: row._count.children,
     year,
     versionYear: version?.academicYear ?? null,
+    regulationYear: version ? (version.regulationYear ?? version.academicYear) : null,
     config: readConfig(version),
     updatedAt: changed.toISOString(),
   };
@@ -170,19 +171,25 @@ export class ProgrammesService {
     const moving = source !== target && existing.versions.some((v) => v.academicYear === source);
     if (moving && had) throw new ConflictException(`This record already has details for ${target}. Choose another year, or remove those details first.`);
 
+    // The regulation the batch is under is a label: every batch keeps its own details, and saving one never changes another.
+    const sent = input.regulationYear;
+    if (sent !== undefined && sent > target) throw new BadRequestException(`A batch cannot be under a regulation that starts later (${sent}).`);
+    const regulationYear = sent === undefined ? undefined : sent === target ? null : sent;
+
     await this.prisma.$transaction(async (tx) => {
       await tx.programme.update({ where: { id }, data: { code: input.code, name: input.name, shortName: input.shortName } });
       const data = versionData(input.config ?? emptyLevelConfig());
+      const label = regulationYear === undefined ? {} : { regulationYear };
       if (moving) {
         await tx.programmeVersion.update({
           where: { programmeId_academicYear: { programmeId: id, academicYear: source } },
-          data: { academicYear: target, ...data },
+          data: { academicYear: target, ...label, ...data },
         });
       } else {
         await tx.programmeVersion.upsert({
           where: { programmeId_academicYear: { programmeId: id, academicYear: target } },
-          create: { programmeId: id, academicYear: target, ...data },
-          update: data,
+          create: { programmeId: id, academicYear: target, ...label, ...data },
+          update: { ...label, ...data },
         });
       }
       await tx.auditLog.create({
@@ -288,6 +295,7 @@ export class ProgrammesService {
           versions: {
             create: source.versions.map((v) => ({
               academicYear: v.academicYear,
+              regulationYear: v.regulationYear,
               years: v.years,
               semesters: v.semesters,
               needPartNumber: v.needPartNumber,
@@ -400,7 +408,10 @@ export class ProgrammesService {
     if (!target.versions.some((v) => v.academicYear === year)) {
       throw new BadRequestException(`Save the details of ${year} for "${target.name}" first. They are what the ${year} details of what is under it start from.`);
     }
-    const data = versionData(readConfig(target.versions.find((v) => v.academicYear === year) ?? null));
+    const parentVersion = target.versions.find((v) => v.academicYear === year) ?? null;
+    const data = versionData(readConfig(parentVersion));
+    // When this batch follows an earlier regulation, what is under it follows that regulation too.
+    const regulation = parentVersion?.regulationYear ?? null;
 
     const offered = target.children.filter(
       (c) => c.versions.length > 0 && Math.min(...c.versions.map((v) => v.academicYear)) <= year,
@@ -410,7 +421,8 @@ export class ProgrammesService {
 
     await this.prisma.$transaction(async (tx) => {
       for (const child of fresh) {
-        await tx.programmeVersion.create({ data: { programmeId: child.id, academicYear: year, ...data } });
+        // The details come from this batch (the parent); the regulation year is the parent's.
+        await tx.programmeVersion.create({ data: { programmeId: child.id, academicYear: year, ...(regulation === null ? {} : { regulationYear: regulation }), ...data } });
       }
       await tx.auditLog.create({
         data: { userId: actorId, action: 'PROGRAMME_CHILDREN_COPIED', entity: 'programme', entityId: String(id), details: { academicYear: year, created: fresh.length, skipped: offered.length - fresh.length } },

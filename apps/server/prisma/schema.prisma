@@ -252,7 +252,10 @@ model ProgrammeVersion {
   programmeId    Int
   programme      Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
   /// The academic year (start year, for example 2025) the details apply from.
-  academicYear   Int
+  academicYear   Int            @map("batch")
+  /// The batch's regulation when it follows one that started in an earlier year (its details are kept equal to that
+  /// regulation's). Null: this year's details are a regulation of their own.
+  regulationYear Int?
   years          Int?
   semesters      Int?
   needPartNumber Boolean   @default(false)
@@ -333,7 +336,7 @@ enum ReattemptRule {
 /// A subject offered for one branch in one academic year.
 model Subject {
   id                   Int                          @id @default(autoincrement())
-  academicYear         Int
+  academicYear         Int                          @map("batch")
   branchId             Int
   branch               Programme                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
   semesterNo           Int
@@ -637,7 +640,7 @@ enum NcrfEligibility {
 /// A student admitted to a branch in an academic year.
 model Student {
   id                Int                      @id @default(autoincrement())
-  academicYear      Int
+  academicYear      Int                      @map("batch")
   branchId          Int
   branch            Programme                @relation(fields: [branchId], references: [id], onDelete: Restrict)
   movements         StudentMovement[]

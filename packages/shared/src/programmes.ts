@@ -175,7 +175,11 @@ export const programmeCreateSchema = baseSchema.extend({ parentId: z.number().in
 export type ProgrammeCreateInput = z.infer<typeof programmeCreateSchema>;
 
 /** `academicYear` is the year the details are saved under; `fromYear` is the year they were opened under, so that a different value moves them. */
-export const programmeUpdateSchema = baseSchema.extend({ fromYear: z.number().int().min(2000).max(2100).optional() });
+export const programmeUpdateSchema = baseSchema.extend({
+  fromYear: z.number().int().min(2000).max(2100).optional(),
+  /** A new batch only: the regulation (an earlier year's details) it follows. Blank, or the batch's own year, starts a regulation of its own. */
+  regulationYear: z.number().int().min(2000).max(2100).optional(),
+});
 export type ProgrammeUpdateInput = z.infer<typeof programmeUpdateSchema>;
 
 /* ---------- screen payloads ---------- */
@@ -202,6 +206,8 @@ export interface ProgrammeDetail extends ProgrammeNode {
    * only starts after the viewed year (the details are then empty).
    */
   versionYear: number | null;
+  /** The regulation that year follows: the year its details started from (the year itself when they are its own). */
+  regulationYear: number | null;
   config: LevelConfig;
   updatedAt: string;
 }

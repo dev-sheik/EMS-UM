@@ -69,11 +69,14 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onC
 
   return (
     <>
+      <label htmlFor="programme-batch" className="mx-2 mt-2 block text-xs text-muted">
+        Batch
+      </label>
       <select
-        aria-label="Academic year"
+        id="programme-batch"
         value={year}
         onChange={(e) => onYear(Number(e.target.value))}
-        className="mx-2 mt-2 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
+        className="mx-2 mt-0.5 block w-[calc(100%-1rem)] rounded border border-line bg-surface-2 px-2.5 py-1.5"
       >
         {years.map((y) => (
           <option key={y} value={y}>

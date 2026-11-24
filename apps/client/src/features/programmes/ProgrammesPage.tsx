@@ -105,10 +105,9 @@ export default function ProgrammesPage() {
     }
     if (!detail) return null;
     const form = fromDetail(detail);
-    // A new regulation keeps the basic and academic details of what applied so far; the fees start empty.
-    if (forceNew) form.config = { ...structuredClone(form.config), fees: emptyForm().config.fees };
+    // A new batch starts on the regulation that applied so far (its details are kept); the regulation year can be changed.
     return form;
-  }, [isNew, newParentId, parentDetail, detail, year, forceNew]);
+  }, [isNew, newParentId, parentDetail, detail, year]);
   const initialKey = isNew
     ? `new:${active.parentId}:${year}`
     : detail ? `${detail.id}:${detail.year}:${detail.updatedAt}:${forceNew}` : 'none';
@@ -127,6 +126,18 @@ export default function ProgrammesPage() {
     setSelection(id === null ? null : { type: 'node', id });
     setForceNew(false);
     setErrors([]);
+  };
+  /**
+   * After a year's details were removed: reload the list, and when no record has details for that year any more, move
+   * to the nearest earlier batch so the dropdown no longer offers the year that is gone.
+   */
+  const leaveRemovedYear = async (removed: number) => {
+    await queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
+    const left = queryClient.getQueryData<{ years: number[] }>(['programmes', 'screen'])?.years ?? [];
+    if (left.includes(removed)) return;
+    const next = left.filter((y) => y < removed).sort((a, b) => b - a)[0] ?? left[0];
+    setDraftFrom(null);
+    setPickedYear(next ?? null);
   };
 
   const save = useMutation({
@@ -161,6 +172,7 @@ export default function ProgrammesPage() {
       queryClient.removeQueries({ queryKey: ['programmes', 'detail', activeId] });
       // A record with other years only loses this year's details and stays selected.
       afterChange(result.deleted ? null : activeId);
+      void leaveRemovedYear(year);
     },
     onError: (error) => setErrors(errorLines(error)),
   });
@@ -171,6 +183,7 @@ export default function ProgrammesPage() {
       queryClient.setQueryData(['programmes', 'detail', result.id, result.year], result);
       afterChange(result.id);
       setSaved(false);
+      void leaveRemovedYear(year);
     },
     onError: (error) => setErrors(errorLines(error)),
   });
@@ -225,6 +238,20 @@ export default function ProgrammesPage() {
     setForm(next);
     setSaved(false);
   };
+  /**
+   * The regulation of a new batch was edited. The batch's own year starts a regulation of its own, with empty fees; an
+   * earlier year the record has details for brings that regulation's details in.
+   */
+  const changeRegulation = async (value: string) => {
+    change({ ...form, regulationYear: value });
+    if (value.length !== 4 || activeId === null) return;
+    if (value === form.academicYear) {
+      change({ ...form, regulationYear: value, config: { ...structuredClone(form.config), fees: emptyForm().config.fees } });
+    } else if (detail?.versionYears.includes(Number(value))) {
+      const regulation = await programmesApi.detail(activeId, Number(value));
+      change({ ...form, regulationYear: value, config: structuredClone(regulation.config) });
+    }
+  };
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
@@ -245,9 +272,9 @@ export default function ProgrammesPage() {
               disabled={busy || isNew || detail?.kind !== 'LEVEL'}
               onClick={startNewRegulation}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50"
-              title={detail?.kind === 'LEVEL' ? 'Start the same level for the next academic year: basic and academic details are kept, fees start empty. Then bring its categories and branches down with the arrow icons.' : 'Select a level to start a new regulation'}
+              title={detail?.kind === 'LEVEL' ? 'Start the same level for the next academic year: basic and academic details are kept, fees start empty. Then bring its categories and branches down with the arrow icons.' : 'Select a level to start a new batch'}
             >
-              New regulation
+              New Batch
             </button>
           </>
         )
@@ -343,6 +370,8 @@ export default function ProgrammesPage() {
             context={context}
             parentLabel={parentLabel}
             form={form}
+            regulationEditable={forceNew}
+            onRegulation={(v) => void changeRegulation(v)}
             onChange={change}
           />
         </fieldset>
