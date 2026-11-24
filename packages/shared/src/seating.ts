@@ -102,11 +102,11 @@ interface Cursor {
 }
 
 /**
- * Seats students in the halls, in the given order. Papers are taken two at a time (A and B): the first two papers first, then
- * the next two. The pattern says how the two papers share the seats, a bench being two consecutive seats of a hall:
+ * Seats students in the halls, in the given order. Papers are taken two at a time (A and B): the first two papers first;
+ * when one of them runs out, the next paper takes its place, so the pair pattern never breaks. The pattern says how the two papers share the seats, a bench being two consecutive seats of a hall:
  * A,B → A,B puts A then B on every bench; A,B → B,A flips the order on every other bench; A,A → B,B gives whole
  * benches to one paper and alternates benches. FIT has no pattern: students simply fill the seats in order.
- * When one paper of a pair runs out, the other takes the rest of the seats. The same input always gives the same plan.
+ * Only when the last papers are left and nothing remains to pair with does one paper take the remaining seats. The same input always gives the same plan.
  */
 export function generateSeating(input: {
   paperOrder: readonly string[];
@@ -152,23 +152,25 @@ export function generateSeating(input: {
   if (input.pattern === 'FIT') {
     for (const paper of papers) for (const s of paper) place(s);
   } else {
-    for (let i = 0; i < papers.length; i += 2) {
-      const a = [...(papers[i] ?? [])];
-      const b = [...(papers[i + 1] ?? [])];
-      // A pair starts on a fresh bench: an odd seat position in a hall is skipped.
-      if (cursor.seat % 2 === 1) cursor.seat++;
-      let bench = 0;
-      let first = true;
-      while (a.length + b.length > 0) {
-        // The seat's position on its bench: 0 for the first seat, 1 for the second.
-        const position = cursor.seat % 2;
-        if (!first && position === 0) bench++;
-        first = false;
-        const wantsA =
-          input.pattern === 'AB_AB' ? position === 0 : input.pattern === 'AB_BA' ? (bench % 2 === 0) === (position === 0) : bench % 2 === 0;
-        const queue = (wantsA ? a : b).length > 0 ? (wantsA ? a : b) : wantsA ? b : a;
-        if (!place(queue.shift() as SeatStudent)) break;
-      }
+    // Two papers are on the benches at a time (A and B). When one runs out, the next paper in the order takes its place,
+    // so the pattern carries on; the other side only fills alone once no paper is left to pair with.
+    let nextPaper = 0;
+    const load = () => [...(papers[nextPaper++] ?? [])];
+    let a = load();
+    let b = load();
+    let bench = 0;
+    let first = true;
+    while (a.length + b.length > 0) {
+      if (a.length === 0 && nextPaper < papers.length) a = load();
+      if (b.length === 0 && nextPaper < papers.length) b = load();
+      // The seat's position on its bench: 0 for the first seat, 1 for the second.
+      const position = cursor.seat % 2;
+      if (!first && position === 0) bench++;
+      first = false;
+      const wantsA =
+        input.pattern === 'AB_AB' ? position === 0 : input.pattern === 'AB_BA' ? (bench % 2 === 0) === (position === 0) : bench % 2 === 0;
+      const queue = (wantsA ? a : b).length > 0 ? (wantsA ? a : b) : wantsA ? b : a;
+      if (!place(queue.shift() as SeatStudent)) break;
     }
   }
 

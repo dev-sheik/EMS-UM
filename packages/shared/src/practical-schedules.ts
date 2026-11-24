@@ -58,9 +58,12 @@ export interface PracticalSubject {
   code: string;
   name: string;
   semesterNo: number;
+  /** The batch (admission year) the course belongs to. */
+  batchYear: number;
   branchId: number;
   branch: string;
   department: string;
+  departmentId: number | null;
 }
 
 export interface StaffPick {
@@ -68,6 +71,7 @@ export interface StaffPick {
   name: string;
   designation: string;
   category: string;
+  departmentId: number | null;
 }
 
 export interface PracticalData {

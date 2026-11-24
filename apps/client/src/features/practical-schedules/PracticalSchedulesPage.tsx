@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   EXAM_SESSIONS,
@@ -62,6 +62,9 @@ export default function PracticalSchedulesPage() {
   const [branchFilter, setBranchFilter] = useState<number | null>(null);
   const [courseFilter, setCourseFilter] = useState<number | null>(null);
   const [sectionFilter, setSectionFilter] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  // The department chosen in the sitting dialog; with the batch it narrows the course list.
+  const [dialogBranch, setDialogBranch] = useState<number | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [form, setForm] = useState<PracticalScheduleInput | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -78,9 +81,20 @@ export default function PracticalSchedulesPage() {
     enabled: screen.data !== undefined && cycleId !== null && cycleId !== startCycle,
   });
   const data: PracticalData | undefined = cycleId === startCycle ? screen.data : loaded.data;
-  const staff = screen.data?.staff ?? [];
-
   const subjects = data?.subjects ?? [];
+  const staff = screen.data?.staff ?? [];
+  // Examiners for the sitting's department (that of the chosen course, else of the chosen department): internal staff of it;
+  // external staff of it too. A person already chosen always stays listed.
+  const sittingDepartments = (() => {
+    if (!form) return new Set<number>();
+    const course = subjects.find((x) => x.subjectId === form.subjectId);
+    const rows = course ? [course] : subjects.filter((x) => dialogBranch !== null && x.branchId === dialogBranch);
+    return new Set(rows.map((x) => x.departmentId).filter((d): d is number => d !== null));
+  })();
+  const filtered = sittingDepartments.size > 0;
+  const keep = (id: number | null | undefined) => (s: (typeof staff)[number]) => s.id === id;
+  const internalStaff = staff.filter((s) => s.category === 'INTERNAL' && (!filtered || (s.departmentId !== null && sittingDepartments.has(s.departmentId)) || keep(form?.internalExaminerId)(s)));
+  const externalStaff = staff.filter((s) => s.category === 'EXTERNAL' && (!filtered || (s.departmentId !== null && sittingDepartments.has(s.departmentId)) || keep(form?.externalExaminerId)(s)));
   const shown = useMemo(
     () =>
       (data?.schedules ?? []).filter(
@@ -167,6 +181,7 @@ export default function PracticalSchedulesPage() {
     cancel();
     setSaved(false);
     setPicked(null);
+    setDialogBranch(branchFilter ?? subjects.find((x) => x.subjectId === courseFilter)?.branchId ?? null);
     setForm({ ...blank(cycleId, batchFilter ?? screen.data?.batches[0] ?? new Date().getFullYear()), subjectId: courseFilter ?? 0, section: sectionFilter });
   };
   const pick = (s: PracticalSchedule) => {
@@ -174,6 +189,7 @@ export default function PracticalSchedulesPage() {
     setEditingId(s.id);
     setSaved(false);
     setErrors([]);
+    setDialogBranch(s.branchId);
     setForm(toInput(s));
   };
   const submit = () => {
@@ -185,18 +201,50 @@ export default function PracticalSchedulesPage() {
     }
     save.mutate(parsed.data);
   };
-  /** Counts the students in the section and register number range, so the strength can be checked before saving. */
-  const recount = async () => {
-    if (!form || form.subjectId === 0 || cycleId === null) return;
-    try {
-      const { strength } = (await api.get<{ strength: number }>('/practical-schedules/count', { params: { ...form, cycleId } })).data;
-      set('strength', strength);
-    } catch (error) {
-      setErrors(errorLines(error));
-    }
-  };
 
-  const status = form ? 'EDITING' : saved ? 'SAVED' : '';
+  // The strength follows the register number range: once both ends are given, count the students in it (after a short pause in typing).
+  // The values the sitting opened with do not trigger a count, so a saved strength is not overwritten just by opening it.
+  const countedFor = useRef<string | null>(null);
+  const rangeKey = form ? [form.subjectId, form.batchYear, form.section, form.regFrom.trim(), form.regTo.trim()].join('|') : null;
+  useEffect(() => {
+    if (rangeKey === null) {
+      countedFor.current = null;
+      return;
+    }
+    if (countedFor.current === null) {
+      countedFor.current = rangeKey;
+      return;
+    }
+    if (countedFor.current === rangeKey || !form || form.subjectId === 0 || form.regFrom.trim() === '' || form.regTo.trim() === '' || cycleId === null) return;
+    const wanted = rangeKey;
+    // Numeric register numbers: the strength is the size of the range (to - from + 1), as soon as it is typed.
+    const from = form.regFrom.trim();
+    const to = form.regTo.trim();
+    if (/^\d+$/.test(from) && /^\d+$/.test(to) && BigInt(to) >= BigInt(from)) {
+      countedFor.current = wanted;
+      const size = Number(BigInt(to) - BigInt(from) + 1n);
+      setForm((f) => (f ? { ...f, strength: size } : f));
+      return;
+    }
+    const snapshot = { ...form, cycleId };
+    const timer = setTimeout(() => {
+      api
+        .get<{ strength: number }>('/practical-schedules/count', { params: snapshot })
+        .then(({ data: r }) => {
+          countedFor.current = wanted;
+          setForm((f) => (f ? { ...f, strength: r.strength } : f));
+        })
+        .catch(() => undefined);
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [rangeKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    if (form && !el.open) el.showModal();
+    if (!form && el.open) el.close();
+  }, [form]);
   let emptyText = 'No practical sittings match these filters.';
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
@@ -207,7 +255,23 @@ export default function PracticalSchedulesPage() {
   return (
     <>
       <div className="flex min-h-0 flex-col gap-3 print:hidden lg:h-full">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] items-end gap-3 rounded border border-line bg-surface px-3.5 py-3">
+        <section aria-label="Practical exam schedule" className="flex min-h-0 flex-1 flex-col rounded border border-line bg-surface">
+        <div className="flex min-h-9 shrink-0 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
+          <span>Practical exam schedule</span>
+          <span className="flex-1" />
+          {saved && !form && <StatusBadge>SAVED</StatusBadge>}
+          <span className="flex gap-2 normal-case tracking-normal">
+            {canEdit && <button type="button" onClick={startNew} className={`${btn} ${primary}`}>New</button>}
+            <button type="button" className={plain} disabled={shown.length === 0 || download.isPending} onClick={() => download.mutate()}>Consolidated report (Excel)</button>
+            <button type="button" className={plain} disabled={shown.length === 0} onClick={() => void printCovers(shown)}>Cover sheets ({shown.length})</button>
+          </span>
+        </div>
+        {!form && errors.length > 0 && (
+          <div role="alert" className="m-3 mb-0 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+            <ul className="list-disc pl-5">{errors.map((line) => <li key={line}>{line}</li>)}</ul>
+          </div>
+        )}
+        <div className="grid shrink-0 grid-cols-[repeat(auto-fit,minmax(160px,1fr))] items-end gap-3 border-b border-line px-3.5 py-3">
           <Field id="pr-cycle" label="Exam cycle">
             <select id="pr-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => (setCycleChoice(Number(e.target.value)), setPicked(null), cancel())}>
               {(screen.data?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
@@ -240,16 +304,8 @@ export default function PracticalSchedulesPage() {
           </Field>
         </div>
 
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <section aria-label="Sittings" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
-            <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
-              <span>Practical sittings</span>
-              <span className="flex-1" />
-              <span className="flex gap-2 normal-case tracking-normal">
-                <button type="button" className={plain} disabled={shown.length === 0 || download.isPending} onClick={() => download.mutate()}>Consolidated report (Excel)</button>
-                <button type="button" className={plain} disabled={shown.length === 0} onClick={() => void printCovers(shown)}>Cover sheets ({shown.length})</button>
-              </span>
-            </div>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {shown.length === 0 ? (
               <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
             ) : (
@@ -287,91 +343,117 @@ export default function PracticalSchedulesPage() {
                 </table>
               </div>
             )}
-          </section>
-
-          <section aria-label="Sitting" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
-            <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
-              <span>{editingId === null && form ? 'New sitting' : 'Sitting'}</span>
-              <span className="flex-1" />
-              {status && <StatusBadge>{status}</StatusBadge>}
-              {canEdit && !form && <button type="button" onClick={startNew} className={`${btn} ${primary} normal-case tracking-normal`}>New</button>}
-            </div>
-            <div className="min-h-0 overflow-y-auto px-3.5 py-3">
-              {errors.length > 0 && (
-                <div role="alert" className="mb-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
-                  <b>That could not be done.</b>
-                  <ul className="mt-1 list-disc pl-5">{errors.map((line) => <li key={line}>{line}</li>)}</ul>
-                </div>
-              )}
-              {!form && <p className="text-muted">Choose a sitting on the left{canEdit ? ', or New to schedule one' : ''}.</p>}
-              {form && (
-                <fieldset disabled={save.isPending || !canEdit} className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-4 gap-y-3">
-                  <div className="col-span-full">
-                    <Field id="pr-f-course" label="Course">
-                      <select id="pr-f-course" className={inputCls} value={form.subjectId || ''} onChange={(e) => set('subjectId', Number(e.target.value))}>
-                        <option value="">Choose…</option>
-                        {subjects.map((s) => <option key={s.subjectId} value={s.subjectId}>{s.code} · {s.name} ({s.branch})</option>)}
-                      </select>
-                    </Field>
-                  </div>
-                  <Field id="pr-f-batch" label="Batch">
-                    <select id="pr-f-batch" className={inputCls} value={form.batchYear} onChange={(e) => set('batchYear', Number(e.target.value))}>
-                      {(screen.data?.batches ?? [form.batchYear]).map((b) => <option key={b} value={b}>{b}</option>)}
-                    </select>
-                  </Field>
-                  <Field id="pr-f-section" label="Section (blank = all)">
-                    <input id="pr-f-section" list="pr-sections" className={inputCls} maxLength={20} value={form.section} onChange={(e) => set('section', e.target.value)} />
-                    <datalist id="pr-sections">{(screen.data?.sections ?? []).map((s) => <option key={s} value={s} />)}</datalist>
-                  </Field>
-                  <Field id="pr-f-date" label="Date"><input id="pr-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
-                  <Field id="pr-f-session" label="Session">
-                    <select id="pr-f-session" className={inputCls} value={form.session} onChange={(e) => set('session', e.target.value as PracticalScheduleInput['session'])}>
-                      {EXAM_SESSIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                    </select>
-                  </Field>
-                  <Field id="pr-f-from" label="From"><input id="pr-f-from" type="time" className={inputCls} value={form.fromTime} onChange={(e) => set('fromTime', e.target.value)} /></Field>
-                  <Field id="pr-f-to" label="To"><input id="pr-f-to" type="time" className={inputCls} value={form.toTime} onChange={(e) => set('toTime', e.target.value)} /></Field>
-                  <div className="col-span-full">
-                    <Field id="pr-f-venue" label="Venue"><input id="pr-f-venue" className={inputCls} maxLength={100} value={form.venue} onChange={(e) => set('venue', e.target.value)} /></Field>
-                  </div>
-                  <Field id="pr-f-regfrom" label="Reg. no. from"><input id="pr-f-regfrom" className={inputCls} maxLength={30} value={form.regFrom} onChange={(e) => set('regFrom', e.target.value)} /></Field>
-                  <Field id="pr-f-regto" label="Reg. no. to"><input id="pr-f-regto" className={inputCls} maxLength={30} value={form.regTo} onChange={(e) => set('regTo', e.target.value)} /></Field>
-                  <Field id="pr-f-internal" label="Internal examiner">
-                    <select id="pr-f-internal" className={inputCls} value={form.internalExaminerId ?? ''} onChange={(e) => set('internalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
-                      <option value="">None</option>
-                      {staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
-                    </select>
-                  </Field>
-                  <Field id="pr-f-external" label="External examiner">
-                    <select id="pr-f-external" className={inputCls} value={form.externalExaminerId ?? ''} onChange={(e) => set('externalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
-                      <option value="">None</option>
-                      {staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
-                    </select>
-                  </Field>
-                  <Field id="pr-f-strength" label="Strength (blank = count)">
-                    <div className="flex gap-2">
-                      <AmountInput id="pr-f-strength" decimals={0} className={inputCls} value={form.strength} onChange={(v) => set('strength', v)} />
-                      <button type="button" className={plain} onClick={() => void recount()} disabled={form.subjectId === 0}>Count</button>
-                    </div>
-                  </Field>
-                  <div className="col-span-full flex flex-wrap justify-end gap-2">
-                    {editingId !== null && (
-                      <>
-                        <button type="button" className={plain} onClick={() => { const s = data?.schedules.find((x) => x.id === editingId); if (s) void printCovers([s]); }}>Cover sheet</button>
-                        {canEdit && (
-                          <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Remove this sitting?') && remove.mutate(editingId)}>Remove</button>
-                        )}
-                      </>
-                    )}
-                    <button type="button" className={plain} onClick={cancel}>Cancel</button>
-                    {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}
-                  </div>
-                </fieldset>
-              )}
-            </div>
-          </section>
+          </div>
         </div>
+        </section>
       </div>
+
+      <dialog
+        ref={dialog}
+        onClose={cancel}
+        onCancel={(e) => save.isPending && e.preventDefault()}
+        className="m-auto max-h-[92vh] w-[min(820px,94vw)] flex-col overflow-hidden rounded border border-line bg-surface p-0 text-fg backdrop:bg-black/40 open:flex print:hidden"
+      >
+        <div className="flex shrink-0 items-center gap-2 border-b border-line bg-tint px-4 py-2 text-xs font-semibold uppercase tracking-wider text-tint-fg">
+          <span className="flex-1">{editingId === null ? 'New sitting' : 'Edit sitting'}</span>
+          <button type="button" onClick={cancel} aria-label="Close" className="grid size-7 place-items-center rounded hover:bg-surface">✕</button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {errors.length > 0 && (
+            <div role="alert" className="mb-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
+              <b>That could not be done.</b>
+              <ul className="mt-1 list-disc pl-5">{errors.map((line) => <li key={line}>{line}</li>)}</ul>
+            </div>
+          )}
+          {form && (
+            <fieldset disabled={save.isPending || !canEdit} className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-4 gap-y-3">
+              <div className="col-span-full grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-4 gap-y-3">
+                <Field id="pr-f-branch" label="Department">
+                  <select
+                    id="pr-f-branch"
+                    className={inputCls}
+                    value={dialogBranch ?? ''}
+                    onChange={(e) => {
+                      const next = e.target.value === '' ? null : Number(e.target.value);
+                      setDialogBranch(next);
+                      // A course of another department no longer applies.
+                      if (next !== null && subjects.find((x) => x.subjectId === form.subjectId)?.branchId !== next) set('subjectId', 0);
+                    }}
+                  >
+                    <option value="">All departments</option>
+                    {(screen.data?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                  </select>
+                </Field>
+                <Field id="pr-f-batch" label="Batch">
+                  <select
+                    id="pr-f-batch"
+                    className={inputCls}
+                    value={form.batchYear}
+                    onChange={(e) => {
+                      const next = Number(e.target.value);
+                      set('batchYear', next);
+                      if (subjects.find((x) => x.subjectId === form.subjectId)?.batchYear !== next) set('subjectId', 0);
+                    }}
+                  >
+                    {(screen.data?.batches ?? [form.batchYear]).map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <div className="col-span-full">
+                <Field id="pr-f-course" label="Course">
+                  <select id="pr-f-course" className={`${inputCls} truncate`} value={form.subjectId || ''} onChange={(e) => set('subjectId', Number(e.target.value))}>
+                    <option value="">Choose…</option>
+                    {subjects
+                      .filter((s) => s.subjectId === form.subjectId || ((dialogBranch === null || s.branchId === dialogBranch) && s.batchYear === form.batchYear))
+                      .map((s) => <option key={s.subjectId} value={s.subjectId}>{s.code} · {s.name}{dialogBranch === null ? ` (${s.branch})` : ''}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <Field id="pr-f-section" label="Section (blank = all)">
+                <input id="pr-f-section" list="pr-sections" className={inputCls} maxLength={20} value={form.section} onChange={(e) => set('section', e.target.value)} />
+                <datalist id="pr-sections">{(screen.data?.sections ?? []).map((s) => <option key={s} value={s} />)}</datalist>
+              </Field>
+              <Field id="pr-f-date" label="Date"><input id="pr-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
+              <Field id="pr-f-session" label="Session">
+                <select id="pr-f-session" className={inputCls} value={form.session} onChange={(e) => set('session', e.target.value as PracticalScheduleInput['session'])}>
+                  {EXAM_SESSIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                </select>
+              </Field>
+              <div className="col-span-full grid grid-cols-2 gap-x-4">
+                <Field id="pr-f-from" label="From"><input id="pr-f-from" type="time" className={inputCls} value={form.fromTime} onChange={(e) => set('fromTime', e.target.value)} /></Field>
+                <Field id="pr-f-to" label="To"><input id="pr-f-to" type="time" className={inputCls} value={form.toTime} onChange={(e) => set('toTime', e.target.value)} /></Field>
+              </div>
+              <div className="col-span-full">
+                <Field id="pr-f-venue" label="Venue"><input id="pr-f-venue" className={inputCls} maxLength={100} value={form.venue} onChange={(e) => set('venue', e.target.value)} /></Field>
+              </div>
+              <Field id="pr-f-regfrom" label="Reg. no. from"><input id="pr-f-regfrom" className={inputCls} maxLength={30} value={form.regFrom} onChange={(e) => set('regFrom', e.target.value)} /></Field>
+              <Field id="pr-f-regto" label="Reg. no. to"><input id="pr-f-regto" className={inputCls} maxLength={30} value={form.regTo} onChange={(e) => set('regTo', e.target.value)} /></Field>
+              <Field id="pr-f-internal" label="Internal examiner">
+                <select id="pr-f-internal" className={inputCls} value={form.internalExaminerId ?? ''} onChange={(e) => set('internalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
+                  <option value="">None</option>
+                  {internalStaff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
+                </select>
+              </Field>
+              <Field id="pr-f-external" label="External examiner">
+                <select id="pr-f-external" className={inputCls} value={form.externalExaminerId ?? ''} onChange={(e) => set('externalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
+                  <option value="">None</option>
+                  {externalStaff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
+                </select>
+              </Field>
+              <Field id="pr-f-strength" label="Strength (blank = count)">
+                <AmountInput id="pr-f-strength" decimals={0} className={inputCls} value={form.strength} onChange={(v) => set('strength', v)} />
+              </Field>
+            </fieldset>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3">
+          {editingId !== null && canEdit && (
+            <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Remove this sitting?') && remove.mutate(editingId)}>Remove</button>
+          )}
+          <button type="button" className={plain} onClick={cancel}>Cancel</button>
+          {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}
+        </div>
+      </dialog>
 
       {covers && (
         <div className="page-application hidden print:block">

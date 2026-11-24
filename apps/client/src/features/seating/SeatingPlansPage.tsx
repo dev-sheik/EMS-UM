@@ -407,7 +407,7 @@ export default function SeatingPlansPage() {
         {!source || source.papers.length === 0 ? (
           <p className="rounded border border-line bg-surface p-4 text-muted">{sourceQuery.isFetching ? 'Loading…' : emptyText}</p>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,2fr)]">
+          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,2fr)] lg:grid-rows-[minmax(0,1fr)]">
             <section aria-label="Question papers" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
               <div className="rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">Question papers</div>
               <div className="min-h-0 overflow-auto">
