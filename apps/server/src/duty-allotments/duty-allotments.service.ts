@@ -7,11 +7,13 @@ import {
   type DutyAllotmentInput,
   type DutyBulkInput,
   type DutyData,
+  type DutyHallHint,
   type DutyRate,
   type DutyScreen,
   type DutySetup,
 } from '@ems/shared';
 import { ExamApplicationsService } from '../exam-applications/exam-applications.service.js';
+import { SeatingLookupService } from '../seating-plans/seating-lookup.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -53,6 +55,7 @@ export class DutyAllotmentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly applications: ExamApplicationsService,
+    private readonly seating: SeatingLookupService,
   ) {}
 
   async screen(cycleId?: number): Promise<DutyScreen> {
@@ -72,6 +75,20 @@ export class DutyAllotmentsService {
     if (cycleId === null) return { cycleId, allotments: [] };
     const rows = await this.prisma.dutyAllotment.findMany({ where: { cycleId }, include, orderBy: [{ examDate: 'asc' }, { session: 'asc' }, { id: 'asc' }] });
     return { cycleId, allotments: rows.map(toAllotment) };
+  }
+
+  /** The halls with a seating plan on a date and session, with how many students sit in each and how many duties are already given for it. */
+  async hallHints(cycleId: number, date: string, session: 'FORENOON' | 'AFTERNOON'): Promise<DutyHallHint[]> {
+    const day = toDate(date);
+    const [seated, duties, halls] = await Promise.all([
+      this.seating.seatedByHall(cycleId, day, session),
+      this.prisma.dutyAllotment.groupBy({ by: ['hallId'], where: { cycleId, examDate: day, session, NOT: { hallId: null } }, _count: { _all: true } }),
+      this.prisma.examHall.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+    ]);
+    const dutyOf = new Map(duties.map((d) => [d.hallId, d._count._all]));
+    return halls
+      .filter((h) => seated.has(h.id))
+      .map((h) => ({ hallId: h.id, name: h.name, seated: seated.get(h.id) ?? 0, duties: dutyOf.get(h.id) ?? 0 }));
   }
 
   async create(input: DutyAllotmentInput, actorId: number): Promise<DutyData> {

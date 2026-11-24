@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "AdmissionMode" ADD VALUE 'TRANSFER_CUM_REJOIN';

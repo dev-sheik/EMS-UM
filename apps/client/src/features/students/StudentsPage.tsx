@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { emptyStudent, type LookupOption, type StudentCreateInput, type StudentDetail, type StudentFields, type StudentsList, type StudentsScreen, type StudentUpdateInput } from '@ems/shared';
 import { ActionMenu } from '../../components/ActionMenu';
-import { ExportAllIcon, ExportIcon, ImportIcon, type RailAction } from '../../components/ActionRail';
+import { ExportAllIcon, ExportIcon, ImportIcon, NumberIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines } from '../../lib/errors';
 import { studentsApi } from './api';
+import { RegisterNumberDialog } from './RegisterNumberDialog';
 import { StudentForm } from './StudentForm';
 import { StudentImportDialog } from './StudentImportDialog';
 import { StudentPhoto } from './StudentPhoto';
@@ -35,6 +36,7 @@ export default function StudentsPage() {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
+  const [numbering, setNumbering] = useState(false);
   // A photo picked for a student that is not saved yet; it is uploaded right after the first save.
   const [pendingPhoto, setPendingPhoto] = useState<Blob | null>(null);
   const [saved, setSaved] = useState(false);
@@ -65,9 +67,9 @@ export default function StudentsPage() {
   const list: StudentsList | undefined = startsHere ? screen.data : listQuery.data;
   const students = useMemo(() => list?.students ?? [], [list]);
 
+  // Only the academic years that students exist for (the year on screen is kept so it never shows blank).
   const years = useMemo(() => {
-    const thisYear = new Date().getFullYear();
-    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+    const all = new Set(screen.data?.years ?? []);
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);
@@ -178,6 +180,9 @@ export default function StudentsPage() {
   };
   const menuActions: RailAction[] = [
     ...(canEdit ? [{ key: 'import', label: 'Import students from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit && branchId !== null && year !== undefined
+      ? [{ key: 'register-numbers', label: 'Register numbers', icon: NumberIcon, onClick: () => confirmDiscard() && setNumbering(true) }]
+      : []),
     ...(canEdit && branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
       : []),
@@ -292,6 +297,16 @@ export default function StudentsPage() {
         </fieldset>
       )}
       <StudentImportDialog open={importing} onClose={() => setImporting(false)} />
+      {year !== undefined && branchId !== null && (
+        <RegisterNumberDialog
+          open={numbering}
+          onClose={() => setNumbering(false)}
+          year={year}
+          branchId={branchId}
+          branchName={branch?.name ?? ''}
+          students={students}
+        />
+      )}
     </MasterDetail>
   );
 }

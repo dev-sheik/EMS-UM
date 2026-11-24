@@ -19,6 +19,9 @@ interface Props {
   /** Where this node sits, for example "Under Graduate › Engineering"; empty for a top-level node. */
   parentLabel?: string;
   form: FormState;
+  /** True while a batch is being added: the regulation it follows can then be chosen. */
+  regulationEditable?: boolean;
+  onRegulation?: (value: string) => void;
   onChange: (next: FormState) => void;
 }
 
@@ -37,7 +40,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, regulationEditable, onRegulation, onChange }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -73,8 +76,33 @@ export function ProgrammeForm({ kind, context, parentLabel, form, onChange }: Pr
           <input id="p-branch" className={`${inputCls} bg-surface-2 text-muted`} readOnly tabIndex={-1}
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
-        <Field label="Academic year" htmlFor="p-academic-year">
-          <input id="p-academic-year" type="number" className={inputCls} min={2000} max={2100} value={form.academicYear} onChange={(e) => set({ academicYear: e.target.value })} />
+        <Field label="Batch" htmlFor="p-academic-year">
+          <input
+            id="p-academic-year"
+            className={inputCls}
+            inputMode="numeric"
+            maxLength={4}
+            placeholder="e.g. 2026"
+            autoComplete="off"
+            value={form.academicYear}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => set({ academicYear: e.target.value.replace(/D/g, '').slice(0, 4) })}
+          />
+        </Field>
+        <Field label="Regulation year" htmlFor="p-regulation-year">
+          <input
+            id="p-regulation-year"
+            className={regulationEditable ? inputCls : `${inputCls} bg-surface-2 text-muted`}
+            inputMode="numeric"
+            maxLength={4}
+            autoComplete="off"
+            readOnly={!regulationEditable}
+            tabIndex={regulationEditable ? undefined : -1}
+            value={form.regulationYear}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => onRegulation?.(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it, or the batch year to start a new regulation.' : 'The regulation this batch follows'}
+          />
         </Field>
         <Field label="Short name" htmlFor="p-short">
           <input id="p-short" className={inputCls} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />

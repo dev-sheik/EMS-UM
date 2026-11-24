@@ -1,4 +1,4 @@
-import type { LookupOption, StudentCreateInput, StudentImportResult, StudentDetail, StudentsList, StudentsScreen, StudentUpdateInput } from '@ems/shared';
+import type { RegisterCategory, RegisterSortDirection, RegisterGenerateInput, RegisterGenerateResult, RegisterPreview, RegisterSortOrder, LookupOption, StudentCreateInput, StudentImportResult, StudentDetail, StudentsList, StudentsScreen, StudentUpdateInput } from '@ems/shared';
 import { api } from '../../lib/api';
 
 export const studentsApi = {
@@ -32,6 +32,13 @@ export const studentsApi = {
   removePhoto: async (id: number) => {
     await api.delete(`/students/${id}/photo`);
   },
+  /** What a register-number run would do; saves nothing. */
+  registerPreview: async (year: number, branchId: number, sortBy: RegisterSortOrder, sortDir: RegisterSortDirection, startSerial?: number, admissionMode: RegisterCategory = 'REGULAR') =>
+    (await api.get<RegisterPreview>('/students/register-numbers/preview', { params: { year, branchId, sortBy, sortDir, startSerial, admissionMode } })).data,
+  registerGenerate: async (body: RegisterGenerateInput) =>
+    (await api.post<RegisterGenerateResult>('/students/register-numbers/generate', body)).data,
+  registerManual: async (id: number, registerNo: string) =>
+    (await api.put<{ studentId: number; registerNo: string }>(`/students/${id}/register-number`, { registerNo })).data,
   remove: async (id: number) => {
     await api.delete(`/students/${id}`);
   },

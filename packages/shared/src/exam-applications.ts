@@ -27,16 +27,18 @@ export const FEE_NAME: Record<keyof ApplicationFees, string> = {
 export interface PaperFeeInput {
   kind: RegistrationKind;
   category: SubjectCategory;
-  /** The subject's own exam fee, when it has one: it replaces the fee of its category. */
-  examFee: number | null;
-  /** The subject's own arrear fee, when it has one: it replaces the whole fee of an arrear paper. */
-  arrearFee: number | null;
+  /** The subject's own exam fee (Setup → Subjects); blank or zero means it has none. */
+  examFee?: number | null;
+  /** The subject's own arrear fee; blank or zero means it has none. */
+  arrearFee?: number | null;
 }
 
 /**
- * What one paper costs, and which programme fees were needed but are not set up (those count as zero).
- * Regular: the subject's own exam fee, else the fee of its category. Arrear: the subject's own arrear fee, else the
- * regular fee plus the additional arrear fee. Improvement: the improvement fee.
+ * What one paper costs, and which programme fees were needed but are not set up (those count as zero). The subject's
+ * own fee comes first; when it has none, the fee structure of the batch's programme (Setup → Programmes & Branches).
+ * Regular: the subject's exam fee, else the programme fee of its category. Arrear: the subject's arrear fee, else the
+ * regular fee plus the programme's additional fee to arrears per paper. Improvement / additional course: the subject's
+ * exam fee, else the programme's improvement fee.
  */
 export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount: number; missing: (keyof ApplicationFees)[] } {
   const missing = new Set<keyof ApplicationFees>();
@@ -58,13 +60,18 @@ export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount:
       case 'INTERNSHIP':
         return need('internshipFee');
       default:
-        return 0; // extension activities carry no examination fee
+        // Extension activities and SWAYAM courses (examined by SWAYAM / NPTEL) carry no programme examination fee;
+        // a fee set on the subject itself still applies.
+        return 0;
     }
   };
+  // A subject's fee left blank or at zero (the course list leaves it at 0) means it has none of its own.
+  const examFee = paper.examFee || null;
+  const arrearFee = paper.arrearFee || null;
   let amount: number;
-  if (paper.kind === 'IMPROVEMENT') amount = need('improvementFee');
-  else if (paper.kind === 'ARREAR') amount = paper.arrearFee ?? (paper.examFee ?? category()) + need('arrearPerPaperFee');
-  else amount = paper.examFee ?? category();
+  if (paper.kind === 'IMPROVEMENT') amount = examFee ?? need('improvementFee');
+  else if (paper.kind === 'ARREAR') amount = arrearFee ?? (examFee ?? category()) + need('arrearPerPaperFee');
+  else amount = examFee ?? category();
   return { amount: Math.round(amount * 100) / 100, missing: [...missing] };
 }
 

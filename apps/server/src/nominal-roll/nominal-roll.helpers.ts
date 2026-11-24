@@ -17,6 +17,9 @@ export const toRollSubject = (s: Subject): RollSubject => ({
   semesterNo: s.semesterNo,
   academicYear: s.academicYear,
   subjectType: s.subjectType,
+  category: s.category,
+  examFee: s.examFee === null ? null : s.examFee.toNumber(),
+  arrearFee: s.arrearFee === null ? null : s.arrearFee.toNumber(),
 });
 
 /** Subjects with no regulation apply to everyone; otherwise it must match the student's (when the student has one). */

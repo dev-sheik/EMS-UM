@@ -175,6 +175,7 @@ model ExamCycle {
   nominalRolls         NominalRoll[]
   subjectChanges       StudentSubjectChange[]
   timetableEntries     ExamTimetableEntry[]
+  branchStarts         ExamBranchStart[]
   qpOffers             QpSettingOffer[]
   examinerAppointments ExaminerAppointment[]
   practicalSchedules   PracticalSchedule[]
@@ -185,6 +186,7 @@ model ExamCycle {
   internalMarks        InternalMark[]
   externalMarks        ExternalMark[]
   moderationRuns       ModerationRun[]
+  seatingPlans         SeatingPlan[]
   internalTimetable    ExamInternalTimetableEntry[]
 
   @@unique([year, semester, term])
@@ -215,39 +217,56 @@ enum ProgrammeKind {
 }
 
 /// Programme hierarchy: level (for example Under Graduate), then category, then branch.
-/// Duration, fees, valuation scheme and term captions are set on levels and apply below them.
+/// A record is created once; what changes with the academic year (duration, fees, ...) lives in ProgrammeVersion.
 model Programme {
-  id             Int               @id @default(autoincrement())
+  id             Int                @id @default(autoincrement())
   moderationRuns ModerationRun[]
   parentId       Int?
-  parent         Programme?        @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children       Programme[]       @relation("ProgrammeTree")
+  parent         Programme?         @relation("ProgrammeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children       Programme[]        @relation("ProgrammeTree")
   subjects       Subject[]
   students       Student[]
+  examStarts     ExamBranchStart[]
   internalTests  InternalTest[]
   nominalRolls   NominalRoll[]
-  movementsFrom  StudentMovement[] @relation("MovementFrom")
-  movementsTo    StudentMovement[] @relation("MovementTo")
+  movementsFrom  StudentMovement[]  @relation("MovementFrom")
+  movementsTo    StudentMovement[]  @relation("MovementTo")
+  versions       ProgrammeVersion[]
   kind           ProgrammeKind
   code           String
   name           String
-  shortName      String            @default("")
-  /// Academic year (start year, for example 2025); records that existed before this column are 2025.
-  academicYear   Int               @default(2025)
-  sortOrder      Int               @default(0)
-  /// Level configuration (null on categories and branches).
+  shortName      String             @default("")
+  sortOrder      Int                @default(0)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([parentId, code])
+  @@index([parentId])
+  @@map("programmes")
+}
+
+/// The details of a programme / category / branch that apply from an academic year until the next version.
+/// A version exists only when something changed; a batch uses the newest version that is not later than its year.
+model ProgrammeVersion {
+  id             Int       @id @default(autoincrement())
+  programmeId    Int
+  programme      Programme @relation(fields: [programmeId], references: [id], onDelete: Cascade)
+  /// The academic year (start year, for example 2025) the details apply from.
+  academicYear   Int            @map("batch")
+  /// The batch's regulation when it follows one that started in an earlier year (its details are kept equal to that
+  /// regulation's). Null: this year's details are a regulation of their own.
+  regulationYear Int?
   years          Int?
   semesters      Int?
-  needPartNumber Boolean           @default(false)
+  needPartNumber Boolean   @default(false)
   fees           Json?
   valuation      Json?
   termCaptions   Json?
-  createdAt      DateTime          @default(now())
-  updatedAt      DateTime          @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  @@unique([parentId, code, academicYear])
-  @@index([parentId])
-  @@map("programmes")
+  @@unique([programmeId, academicYear])
+  @@map("programme_versions")
 }
 
 /// Allowed sign-in addresses for a user. MAC entries are stored but not enforced.
@@ -306,6 +325,7 @@ enum SubjectCategory {
   INTERNSHIP
   PROJECT_VIVA
   EXTENSION
+  SWAYAM
 }
 
 enum ReattemptRule {
@@ -316,7 +336,7 @@ enum ReattemptRule {
 /// A subject offered for one branch in one academic year.
 model Subject {
   id                   Int                          @id @default(autoincrement())
-  academicYear         Int
+  academicYear         Int                          @map("batch")
   branchId             Int
   branch               Programme                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
   semesterNo           Int
@@ -602,6 +622,7 @@ enum AdmissionMode {
   REJOIN
   TRANSFER
   LATERAL
+  TRANSFER_CUM_REJOIN
 }
 
 enum StudentStatus {
@@ -619,69 +640,70 @@ enum NcrfEligibility {
 
 /// A student admitted to a branch in an academic year.
 model Student {
-  id               Int                      @id @default(autoincrement())
-  academicYear     Int
-  branchId         Int
-  branch           Programme                @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  movements        StudentMovement[]
-  photo            StudentPhoto?
-  rollEntries      NominalRollStudent[]
-  dummyNumbers     DummyNumber[]
-  examAttendance   ExamAttendance[]
-  testAttendance   InternalTestAttendance[]
-  internalMarks    InternalMark[]
-  externalMarks    ExternalMark[]
-  gradeSheets      GradeSheetIssue[]
-  subjectChanges   StudentSubjectChange[]
-  admissionNo      String                   @unique
-  admissionDate    DateTime?                @db.Date
-  rollNo           String                   @default("")
-  section          String                   @default("")
+  id                Int                      @id @default(autoincrement())
+  academicYear      Int                      @map("batch")
+  branchId          Int
+  branch            Programme                @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  movements         StudentMovement[]
+  photo             StudentPhoto?
+  rollEntries       NominalRollStudent[]
+  dummyNumbers      DummyNumber[]
+  examAttendance    ExamAttendance[]
+  testAttendance    InternalTestAttendance[]
+  internalMarks     InternalMark[]
+  externalMarks     ExternalMark[]
+  gradeSheets       GradeSheetIssue[]
+  seatingAllotments SeatingAllotment[]
+  subjectChanges    StudentSubjectChange[]
+  admissionNo       String                   @unique
+  admissionDate     DateTime?                @db.Date
+  rollNo            String                   @default("")
+  section           String                   @default("")
   /// University / college register number; empty for students without one yet.
-  registerNo       String?                  @unique
-  name             String
+  registerNo        String?                  @unique
+  name              String
   /// The initial(s), kept apart from the name as in the admission register.
-  initial          String                   @default("")
-  nameInTamil      String                   @default("")
-  nameInUnicode    String                   @default("")
-  gender           Gender?
-  bloodGroup       String                   @default("")
-  dateOfBirth      DateTime?                @db.Date
-  hscMedium        HscMedium?
-  partISelectedId  Int?
-  partISelected    PartOneOption?           @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
-  nationality      String                   @default("")
-  religion         String                   @default("")
-  community        String                   @default("")
-  caste            String                   @default("")
-  guardianName     String                   @default("")
+  initial           String                   @default("")
+  nameInTamil       String                   @default("")
+  nameInUnicode     String                   @default("")
+  gender            Gender?
+  bloodGroup        String                   @default("")
+  dateOfBirth       DateTime?                @db.Date
+  hscMedium         HscMedium?
+  partISelectedId   Int?
+  partISelected     PartOneOption?           @relation(fields: [partISelectedId], references: [id], onDelete: Restrict)
+  nationality       String                   @default("")
+  religion          String                   @default("")
+  community         String                   @default("")
+  caste             String                   @default("")
+  guardianName      String                   @default("")
   /// Father, Mother or Guardian.
-  guardianRelation String                   @default("")
-  doorNoStreet     String                   @default("")
-  townTaluk        String                   @default("")
-  cityDistrict     String                   @default("")
-  state            String                   @default("")
-  country          String                   @default("")
-  pinCode          String                   @default("")
-  phone            String                   @default("")
-  email            String                   @default("")
-  aadhaarNo        String                   @default("")
-  nameInAadhaar    String                   @default("")
-  emisNo           String                   @default("")
-  umisNo           String                   @default("")
-  nadAbcId         String                   @default("")
-  boardingStatus   BoardingStatus?
-  admissionQuota   AdmissionQuota?
-  admissionMode    AdmissionMode            @default(REGULAR)
-  semesterAdmitted Int?
-  regulation       String                   @default("")
-  status           StudentStatus            @default(ALIVE)
-  statusSemester   Int?
-  ncrfEligibility  NcrfEligibility?
-  remarks          String                   @default("")
-  specialization   String                   @default("")
-  createdAt        DateTime                 @default(now())
-  updatedAt        DateTime                 @updatedAt
+  guardianRelation  String                   @default("")
+  doorNoStreet      String                   @default("")
+  townTaluk         String                   @default("")
+  cityDistrict      String                   @default("")
+  state             String                   @default("")
+  country           String                   @default("")
+  pinCode           String                   @default("")
+  phone             String                   @default("")
+  email             String                   @default("")
+  aadhaarNo         String                   @default("")
+  nameInAadhaar     String                   @default("")
+  emisNo            String                   @default("")
+  umisNo            String                   @default("")
+  nadAbcId          String                   @default("")
+  boardingStatus    BoardingStatus?
+  admissionQuota    AdmissionQuota?
+  admissionMode     AdmissionMode            @default(REGULAR)
+  semesterAdmitted  Int?
+  regulation        String                   @default("")
+  status            StudentStatus            @default(ALIVE)
+  statusSemester    Int?
+  ncrfEligibility   NcrfEligibility?
+  remarks           String                   @default("")
+  specialization    String                   @default("")
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
   @@index([branchId, academicYear])
   @@map("students")
@@ -711,16 +733,18 @@ enum SeatDirection {
 
 /// An examination hall and its seating layout.
 model ExamHall {
-  id             Int             @id @default(autoincrement())
-  name           String          @unique
-  rowCount       Int
-  columnCount    Int
-  numberingOrder NumberingOrder  @default(VERTICAL)
-  direction      SeatDirection   @default(STRAIGHT)
-  occupants      Int
+  id                Int                @id @default(autoincrement())
+  name              String             @unique
+  rowCount          Int
+  columnCount       Int
+  numberingOrder    NumberingOrder     @default(VERTICAL)
+  direction         SeatDirection      @default(STRAIGHT)
+  occupants         Int
   /// Damaged seats as [{ row, column }] (1-based grid position): the position, not the seat number, so they survive any change of numbering.
-  damagedSeats   Json            @default("[]")
-  dutyAllotments DutyAllotment[]
+  damagedSeats      Json               @default("[]")
+  dutyAllotments    DutyAllotment[]
+  seatingHalls      SeatingPlanHall[]
+  seatingAllotments SeatingAllotment[]
 
   @@map("exam_halls")
 }
@@ -756,6 +780,7 @@ model InternalTest {
   projectTqaMax             Int?
   projectHoursMark          Int?
   attendanceClosureDate     DateTime?                    @db.Date
+  seatingPlans              SeatingPlan[]
   attendancePrescribedHours Int?
   generalCode               String                       @default("")
   generalName               String                       @default("")
@@ -930,6 +955,32 @@ model ExamTimetableEntry {
   @@map("exam_timetable_entries")
 }
 
+/// The question paper code of a subject code, kept from one exam to the next: a subject code has one code and a code
+/// belongs to one subject code. Each cycle's timetable entries copy it, so a subject comes back (as an arrear) with its code.
+model SubjectQpCode {
+  id          Int      @id @default(autoincrement())
+  subjectCode String   @unique
+  qpCode      String
+  /// The code trimmed and in small letters, so "R261003" and "r261003 " count as the same code.
+  qpKey       String   @unique
+  updatedAt   DateTime @updatedAt
+
+  @@map("subject_qp_codes")
+}
+
+/// The date a branch's examinations of a cycle start; the timetable is scheduled from it.
+model ExamBranchStart {
+  id        Int       @id @default(autoincrement())
+  cycleId   Int
+  cycle     ExamCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  branchId  Int
+  branch    Programme @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  startDate DateTime  @db.Date
+
+  @@unique([cycleId, branchId])
+  @@map("exam_branch_start_dates")
+}
+
 enum QpUsage {
   USED
   NOT_USED
@@ -982,26 +1033,40 @@ enum ExaminerMode {
 
 /// An examiner appointed to value the answer scripts of one subject in an exam cycle.
 model ExaminerAppointment {
-  id            Int          @id @default(autoincrement())
+  id            Int                       @id @default(autoincrement())
   cycleId       Int
-  cycle         ExamCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  cycle         ExamCycle                 @relation(fields: [cycleId], references: [id], onDelete: Restrict)
   subjectId     Int
-  subject       Subject      @relation(fields: [subjectId], references: [id], onDelete: Restrict)
-  mode          ExaminerMode @default(THEORY)
+  subject       Subject                   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  mode          ExaminerMode              @default(THEORY)
   examinerId    Int
-  examiner      Staff        @relation(fields: [examinerId], references: [id], onDelete: Restrict)
+  examiner      Staff                     @relation(fields: [examinerId], references: [id], onDelete: Restrict)
   refNo         String
-  letterDate    DateTime?    @db.Date
-  valuationDate DateTime?    @db.Date
+  letterDate    DateTime?                 @db.Date
+  valuationDate DateTime?                 @db.Date
   /// Scripts given to this examiner; empty means all the students registered for the subject.
   scripts       Int?
-  createdAt     DateTime     @default(now())
+  /// The valuation dates and sessions (up to five); valuationDate above is the earliest of them.
+  dates         ExaminerAppointmentDate[]
+  createdAt     DateTime                  @default(now())
   createdById   Int?
-  updatedAt     DateTime     @updatedAt
+  updatedAt     DateTime                  @updatedAt
 
   @@unique([cycleId, subjectId, examinerId])
   @@unique([cycleId, refNo])
   @@map("examiner_appointments")
+}
+
+/// One valuation date of an examiner appointment, forenoon or afternoon.
+model ExaminerAppointmentDate {
+  id            Int                 @id @default(autoincrement())
+  appointmentId Int
+  appointment   ExaminerAppointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  date          DateTime            @db.Date
+  session       ExamSession
+
+  @@unique([appointmentId, date, session])
+  @@map("examiner_appointment_dates")
 }
 
 /// The date and session of one subject in one internal test (CIA-I and so on) of an exam cycle.
@@ -1241,4 +1306,89 @@ model GradeSheetIssue {
 
   @@index([studentId])
   @@map("grade_sheet_issues")
+}
+
+enum SeatingKind {
+  END_SEMESTER
+  INTERNAL_TEST
+}
+
+enum SeatingPattern {
+  FIT
+  AB_AB
+  AB_BA
+  AA_BB
+}
+
+enum SeatingArrangement {
+  NONE
+  BRANCH
+  SECTION
+  GENDER
+}
+
+enum HallFillOrder {
+  AS_SELECTED
+  NAME
+  CAPACITY
+}
+
+/// The seating plan of one exam session (or of the internal tests held in it).
+model SeatingPlan {
+  id          Int                @id @default(autoincrement())
+  cycleId     Int
+  cycle       ExamCycle          @relation(fields: [cycleId], references: [id], onDelete: Restrict)
+  kind        SeatingKind
+  /// The internal test, or empty for an end semester exam or for all the tests held in the session.
+  testId      Int?
+  test        InternalTest?      @relation(fields: [testId], references: [id], onDelete: Restrict)
+  /// 0 when there is no single test, so that one plan per session is enforced for those too.
+  testKey     Int                @default(0)
+  examDate    DateTime           @db.Date
+  session     ExamSession
+  pattern     SeatingPattern     @default(FIT)
+  arrangement SeatingArrangement @default(NONE)
+  hallOrder   HallFillOrder      @default(AS_SELECTED)
+  /// The papers in the order set in the split-up, as paper keys.
+  paperOrder  Json               @default("[]")
+  lockedAt    DateTime?
+  lockedById  Int?
+  createdAt   DateTime           @default(now())
+  createdById Int?
+  updatedAt   DateTime           @updatedAt
+  halls       SeatingPlanHall[]
+  allotments  SeatingAllotment[]
+
+  @@unique([cycleId, kind, testKey, examDate, session])
+  @@map("seating_plans")
+}
+
+model SeatingPlanHall {
+  planId   Int
+  plan     SeatingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  hallId   Int
+  hall     ExamHall    @relation(fields: [hallId], references: [id], onDelete: Restrict)
+  position Int
+
+  @@id([planId, hallId])
+  @@map("seating_plan_halls")
+}
+
+model SeatingAllotment {
+  id        Int         @id @default(autoincrement())
+  planId    Int
+  plan      SeatingPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  hallId    Int
+  hall      ExamHall    @relation(fields: [hallId], references: [id], onDelete: Restrict)
+  row       Int
+  column    Int
+  seatNo    Int
+  studentId Int
+  student   Student     @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  /// The question paper code, or S<subjectId> for a paper without one.
+  paperKey  String
+
+  @@unique([planId, studentId])
+  @@unique([planId, hallId, row, column])
+  @@map("seating_allotments")
 }

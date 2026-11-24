@@ -4,9 +4,16 @@ import type { Response } from 'express';
 import {
   STUDENT_PHOTO_MAX_BYTES,
   lookupCreateSchema,
+  REGISTER_CATEGORIES,
+  registerGenerateSchema,
+  registerManualSchema,
   studentCreateSchema,
   type LookupCreateInput,
   type LookupOption,
+  type RegisterGenerateInput,
+  type RegisterGenerateResult,
+  type RegisterManualInput,
+  type RegisterPreview,
   studentUpdateSchema,
   type StudentCreateInput,
   type StudentDetail,
@@ -20,6 +27,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ZodPipe } from '../common/zod.pipe.js';
 import { LookupsService } from '../lookups/lookups.service.js';
+import { RegisterNumbersService } from './register-numbers.service.js';
 import { StudentExportService } from './student-export.service.js';
 import { StudentImportService } from './student-import.service.js';
 import { StudentsService } from './students.service.js';
@@ -37,6 +45,7 @@ export class StudentsController {
     private readonly lookups: LookupsService,
     private readonly importer: StudentImportService,
     private readonly exporter: StudentExportService,
+    private readonly registerNumbers: RegisterNumbersService,
   ) {}
 
   @Get('screen')
@@ -91,6 +100,45 @@ export class StudentsController {
   ): Promise<StudentImportResult> {
     if (!file) throw new BadRequestException('Choose an Excel file to upload.');
     return this.importer.run(file.buffer, dryRun === 'true', actor.id, skipInvalid === 'true');
+  }
+
+  /** What a register-number run would do for a branch and year; saves nothing. Declared before ':id'. */
+  @Get('register-numbers/preview')
+  @RequireAccess('students', 'FULL')
+  registerPreview(
+    @Query('year') year?: string,
+    @Query('branchId') branchId?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortDir') sortDir?: string,
+    @Query('startSerial') startSerial?: string,
+    @Query('admissionMode') admissionMode?: string,
+  ): Promise<RegisterPreview> {
+    const y = positiveInt(year);
+    const b = positiveInt(branchId);
+    if (y === undefined || b === undefined) throw new BadRequestException('Choose an academic year and a branch.');
+    const mode = REGISTER_CATEGORIES.find((c) => c.value === admissionMode)?.value ?? 'REGULAR';
+    return this.registerNumbers.preview(y, b, sortBy === 'ADMISSION_NO' ? 'ADMISSION_NO' : 'NAME', sortDir === 'DESC' ? 'DESC' : 'ASC', positiveInt(startSerial), mode);
+  }
+
+  @Post('register-numbers/generate')
+  @HttpCode(200)
+  @RequireAccess('students', 'FULL')
+  registerGenerate(
+    @Body(new ZodPipe(registerGenerateSchema)) body: RegisterGenerateInput,
+    @CurrentUser() actor: AuthUser,
+  ): Promise<RegisterGenerateResult> {
+    return this.registerNumbers.generate(body, actor.id);
+  }
+
+  /** One student's register number typed in by hand (lateral entry). */
+  @Put(':id/register-number')
+  @RequireAccess('students', 'FULL')
+  registerManual(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(registerManualSchema)) body: RegisterManualInput,
+    @CurrentUser() actor: AuthUser,
+  ) {
+    return this.registerNumbers.setManual(id, body.registerNo, actor.id);
   }
 
   @Get(':id')

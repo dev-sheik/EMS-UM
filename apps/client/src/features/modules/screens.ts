@@ -32,6 +32,7 @@ const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = 
   moderation: lazy(() => import('../moderation/ModerationPage')),
   'consolidated-grade-sheet': lazy(() => import('../grade-sheet/GradeSheetPage')),
   'student-strength-abstract': lazy(() => import('../strength-report/StrengthReportPage')),
+  'seating-plans': lazy(() => import('../seating/SeatingPlansPage')),
   'nominal-roll': lazy(() => import('../nominal-roll/NominalRollPage')),
   students: lazy(() => import('../students/StudentsPage')),
   staff: lazy(() => import('../staff/StaffPage')),

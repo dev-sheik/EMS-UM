@@ -1,15 +1,21 @@
 ﻿import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  EXAMINER_MAX_DATES,
   EXAMINER_MODES,
+  VALUATION_SESSIONS,
+  examinerRefNo,
+  subjectModeLabel,
   examinerAppointmentSchema,
   type CycleOption,
   type ExaminerAppointment,
   type ExaminerAppointmentInput,
   type ExaminerData,
   type ExaminerLetter,
+  type ExaminerOption,
   type ExaminerScreen,
   type ExaminerSubject,
+  type ValuationDate,
 } from '@ems/shared';
 import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
@@ -34,11 +40,15 @@ type Nature = 'ALL' | 'THEORY' | 'OTHER';
 const defaultMode = (s: ExaminerSubject): ExaminerAppointmentInput['mode'] =>
   s.category === 'PRACTICAL' ? 'PRACTICAL' : s.category === 'THEORY_CUM_PRACTICAL' ? 'COMBINED' : 'THEORY';
 
-const blank = (cycleId: number, s: ExaminerSubject): ExaminerAppointmentInput => ({
-  cycleId, subjectId: s.subjectId, mode: defaultMode(s), examinerId: 0, refNo: '', letterDate: today(), valuationDate: '', scripts: null,
+/** Five rows for the dates, the used ones first; the unused stay blank and are dropped on save. */
+const slots = (dates: ValuationDate[]): ValuationDate[] =>
+  Array.from({ length: EXAMINER_MAX_DATES }, (_, i) => dates[i] ?? { date: '', session: 'FORENOON' as const });
+
+const blank = (cycleId: number, s: ExaminerSubject, refNo: string): ExaminerAppointmentInput => ({
+  cycleId, subjectId: s.subjectId, mode: defaultMode(s), examinerId: 0, refNo, letterDate: today(), dates: slots([]), scripts: s.scripts,
 });
 const toInput = (a: ExaminerAppointment): ExaminerAppointmentInput => ({
-  cycleId: a.cycleId, subjectId: a.subjectId, mode: a.mode, examinerId: a.examinerId, refNo: a.refNo, letterDate: a.letterDate, valuationDate: a.valuationDate, scripts: a.scripts,
+  cycleId: a.cycleId, subjectId: a.subjectId, mode: a.mode, examinerId: a.examinerId, refNo: a.refNo, letterDate: a.letterDate, dates: slots(a.dates), scripts: a.scripts,
 });
 
 function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
@@ -67,7 +77,7 @@ export default function ExaminerAppointmentsPage() {
   const [subjectChoice, setSubjectChoice] = useState<number | null>(null);
   const [form, setForm] = useState<ExaminerAppointmentInput | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [examinerFilter, setExaminerFilter] = useState('');
+  const [departmentName, setDepartmentName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
   const [printing, setPrinting] = useState<ExaminerLetter | null>(null);
@@ -152,21 +162,26 @@ export default function ExaminerAppointmentsPage() {
     setEditingId(null);
     setErrors([]);
   };
+  /** The reference number a request for this subject and mode would get, as the legacy letters write it. */
+  const autoRef = (s: ExaminerSubject, mode: ExaminerAppointmentInput['mode']) =>
+    data ? examinerRefNo(data.refBase, s.board, mode, data.refTerm, data.refs) : '';
   const startNew = () => {
     if (!subject || cycleId === null) return;
     cancel();
     setSaved(false);
-    setForm(blank(cycleId, subject));
+    setDepartmentName(subject.board);
+    setForm(blank(cycleId, subject, autoRef(subject, defaultMode(subject))));
   };
   const startEdit = (a: ExaminerAppointment) => {
     setErrors([]);
     setSaved(false);
     setEditingId(a.id);
+    setDepartmentName(subject?.board ?? '');
     setForm(toInput(a));
   };
   const submit = () => {
     if (!form) return;
-    const parsed = examinerAppointmentSchema.safeParse(form);
+    const parsed = examinerAppointmentSchema.safeParse({ ...form, dates: form.dates.filter((d) => d.date !== '') });
     if (!parsed.success) {
       setErrors(parsed.error.issues.map((i) => i.message));
       return;
@@ -174,7 +189,8 @@ export default function ExaminerAppointmentsPage() {
     save.mutate(parsed.data);
   };
 
-  const visibleExaminers = examiners.filter((e) => e.id === form?.examinerId || `${e.name} ${e.department}`.toLowerCase().includes(examinerFilter.trim().toLowerCase()));
+  const visibleExaminers = examiners.filter((e) => e.id === form?.examinerId || departmentName === '' || e.department === departmentName);
+  const chosen: ExaminerOption | undefined = examiners.find((e) => e.id === form?.examinerId);
   const status = form ? 'EDITING' : saved ? 'SAVED' : '';
 
   let emptyText = 'No subjects match these filters.';
@@ -249,11 +265,11 @@ export default function ExaminerAppointmentsPage() {
                         >
                           <td className="px-2 py-1.5">{i + 1}</td>
                           <td className="px-2 py-1.5 font-mono text-xs">{s.code}</td>
-                          <td className="px-2 py-1.5">{first ? EXAMINER_MODES.find((m) => m.value === first.mode)?.label : ''}</td>
+                          <td className="px-2 py-1.5">{subjectModeLabel(s.category)}</td>
                           <td className="px-2 py-1.5">{s.name}</td>
-                          <td className="px-2 py-1.5 text-right">{first?.scripts ?? s.registered}</td>
+                          <td className="px-2 py-1.5 text-right">{s.scripts}</td>
                           <td className="px-2 py-1.5">{s.board}</td>
-                          <td className="px-2 py-1.5">{dmy(first?.valuationDate ?? '')}</td>
+                          <td className="px-2 py-1.5">{first ? first.dates.map((d) => `${dmy(d.date)} ${d.session === 'FORENOON' ? 'FN' : 'AN'}`).join(', ') : ''}</td>
                           <td className="px-2 py-1.5">{first?.refNo ?? ''}</td>
                           <td className="px-2 py-1.5">{first ? `${first.examinerName}${more}` : ''}</td>
                           <td className="px-2 py-1.5">{first?.contact ?? ''}</td>
@@ -275,7 +291,11 @@ export default function ExaminerAppointmentsPage() {
             </div>
             <div className="min-h-0 overflow-y-auto px-3.5 py-3">
               {!subject && <p className="text-muted">{emptyText}</p>}
-              {subject && <p className="mb-2 text-[12.5px] text-muted">{subject.name} · semester {subject.semesterNo} · {subject.registered} students registered</p>}
+              {subject && (
+                <p className="mb-2 text-[12.5px] text-muted">
+                  {subject.name} · semester {subject.semesterNo} · <b className="text-fg">No. of scripts: {subject.scripts}</b> ({subject.registered} students registered)
+                </p>
+              )}
               {errors.length > 0 && (
                 <div role="alert" className="mb-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
                   <b>That could not be done.</b>
@@ -298,7 +318,7 @@ export default function ExaminerAppointmentsPage() {
                     )}
                   </div>
                   <p className="mt-1 text-muted">
-                    {EXAMINER_MODES.find((m) => m.value === a.mode)?.label} · valuation {dmy(a.valuationDate) || '—'} · {a.scripts ?? subject?.registered} scripts{a.contact ? ` · ${a.contact}` : ''}
+                    {EXAMINER_MODES.find((m) => m.value === a.mode)?.label} · valuation {a.dates.length === 0 ? '—' : a.dates.map((d) => `${dmy(d.date)} ${d.session === 'FORENOON' ? 'FN' : 'AN'}`).join(', ')} · {a.scripts ?? subject?.scripts} students
                   </p>
                 </div>
               ))}
@@ -307,8 +327,11 @@ export default function ExaminerAppointmentsPage() {
                 <fieldset disabled={save.isPending} className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-4 gap-y-3 rounded border border-line p-3">
                   <legend className="px-1 text-xs font-semibold uppercase tracking-wider text-muted">{editingId === null ? 'Appoint examiner' : 'Edit appointment'}</legend>
                   <div className="col-span-full">
-                    <Field id="ex-find" label="Find an examiner">
-                      <input id="ex-find" className={inputCls} value={examinerFilter} onChange={(e) => setExaminerFilter(e.target.value)} placeholder="Type part of a name or department" />
+                    <Field id="ex-department" label="Board / department">
+                      <select id="ex-department" className={inputCls} value={departmentName} onChange={(e) => setDepartmentName(e.target.value)}>
+                        <option value="">All</option>
+                        {(screen.data?.departments ?? []).map((d) => <option key={d} value={d}>{d}</option>)}
+                      </select>
                     </Field>
                   </div>
                   <div className="col-span-full">
@@ -317,24 +340,74 @@ export default function ExaminerAppointmentsPage() {
                         <option value="">Choose…</option>
                         {visibleExaminers.map((e) => (
                           <option key={e.id} value={e.id}>
-                            {e.name}{e.designation ? `, ${e.designation}` : ''}{e.department ? ` (${e.department})` : ''}
+                            {e.name}{e.category === 'EXTERNAL' ? ' [External]' : ''}{e.designation ? `, ${e.designation}` : ''}{e.department ? ` (${e.department})` : ''}
                             {e.valuationUg || e.valuationPg ? ` · Valuation ${[e.valuationUg && 'UG', e.valuationPg && 'PG'].filter(Boolean).join('/')}` : ''}
                           </option>
                         ))}
                       </select>
                     </Field>
                   </div>
+                  <div className="col-span-full">
+                    <span className="mb-0.5 block text-xs text-muted">Profile</span>
+                    <dl aria-label="Examiner profile" className="grid min-h-[3.25rem] grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded border border-line bg-surface-2 px-3 py-2 text-[12.5px]">
+                      {chosen ? (
+                        <>
+                          <dt className="text-muted">Staff</dt><dd>{chosen.category === 'EXTERNAL' ? 'External' : 'Internal'}</dd>
+                          <dt className="text-muted">Designation</dt><dd>{chosen.designation || '—'}</dd>
+                          <dt className="text-muted">Qualification</dt><dd>{chosen.qualification || '—'}</dd>
+                          <dt className="text-muted">{chosen.category === 'EXTERNAL' ? 'Board' : 'Department'}</dt><dd>{chosen.department || '—'}</dd>
+                          <dt className="text-muted">Institution</dt><dd>{chosen.institution || '—'}</dd>
+                          <dt className="text-muted">Experience</dt><dd>{chosen.yearsOfExperience === null ? '—' : `${chosen.yearsOfExperience} years`}</dd>
+                        </>
+                      ) : (
+                        <p className="col-span-2 text-muted">Choose an examiner to see the profile.</p>
+                      )}
+                    </dl>
+                  </div>
                   <Field id="ex-mode" label="Valuation of">
-                    <select id="ex-mode" className={inputCls} value={form.mode} onChange={(e) => set('mode', e.target.value as ExaminerAppointmentInput['mode'])}>
+                    <select
+                      id="ex-mode"
+                      className={inputCls}
+                      value={form.mode}
+                      onChange={(e) => {
+                        const mode = e.target.value as ExaminerAppointmentInput['mode'];
+                        // A number the screen made up follows the mode; one the user typed stays.
+                        if (subject && editingId === null && form.refNo === autoRef(subject, form.mode)) set('refNo', autoRef(subject, mode));
+                        set('mode', mode);
+                      }}
+                    >
                       {EXAMINER_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                     </select>
                   </Field>
                   <Field id="ex-ref" label="Reference number">
-                    <input id="ex-ref" className={inputCls} maxLength={40} value={form.refNo} placeholder={editingId === null ? (data?.nextRefNo ?? '') : ''} onChange={(e) => set('refNo', e.target.value)} />
+                    <input id="ex-ref" className={inputCls} maxLength={40} value={form.refNo} onChange={(e) => set('refNo', e.target.value)} />
                   </Field>
                   <Field id="ex-letter" label="Letter date"><input id="ex-letter" type="date" className={inputCls} value={form.letterDate} onChange={(e) => set('letterDate', e.target.value)} /></Field>
-                  <Field id="ex-valuation" label="Valuation date"><input id="ex-valuation" type="date" className={inputCls} value={form.valuationDate} onChange={(e) => set('valuationDate', e.target.value)} /></Field>
-                  <Field id="ex-scripts" label={`Scripts (blank = all ${subject?.registered ?? ''})`}>
+                  <div className="col-span-full">
+                    <span className="mb-0.5 block text-xs text-muted">Appointment dates (up to five, each forenoon or afternoon)</span>
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
+                      {form.dates.map((d, i) => (
+                        <div key={i} className="flex flex-col gap-1">
+                          <input
+                            aria-label={`Appointment date ${i + 1}`}
+                            type="date"
+                            className={inputCls}
+                            value={d.date}
+                            onChange={(e) => set('dates', form.dates.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))}
+                          />
+                          <select
+                            aria-label={`Session of appointment date ${i + 1}`}
+                            className={inputCls}
+                            value={d.session}
+                            onChange={(e) => set('dates', form.dates.map((x, j) => (j === i ? { ...x, session: e.target.value as ValuationDate['session'] } : x)))}
+                          >
+                            {VALUATION_SESSIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <Field id="ex-scripts" label={`No. of students (of ${subject?.scripts ?? ''} scripts)`}>
                     <AmountInput id="ex-scripts" decimals={0} className={inputCls} value={form.scripts} onChange={(v) => set('scripts', v)} />
                   </Field>
                   <div className="col-span-full flex justify-end gap-2">

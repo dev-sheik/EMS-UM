@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { BranchOption } from './subjects.js';
+import type { ApplicationFees, ApplicationInstitution } from './exam-applications.js';
+import type { BranchOption, SubjectCategory } from './subjects.js';
 
 export const REGISTRATION_KINDS = [
   { value: 'REGULAR', label: 'Regular' },
@@ -84,6 +85,10 @@ export interface RollSubject {
   semesterNo: number;
   academicYear: number;
   subjectType: 'COMMON' | 'OPTIONAL';
+  /** What the fee of the paper is worked out from (see `paperFee`): its own fees, else the programme's for its category. */
+  category?: SubjectCategory;
+  examFee?: number | null;
+  arrearFee?: number | null;
 }
 
 export interface RollStudent {
@@ -91,6 +96,12 @@ export interface RollStudent {
   registerNo: string;
   admissionNo: string;
   name: string;
+  /** For the printed roll: MALE / FEMALE / ..., and yyyy-mm-dd (both may be empty). */
+  gender?: string;
+  dateOfBirth?: string;
+  hasPhoto?: boolean;
+  /** Set (for example "7.5%") when the student pays no examination fee because of their admission quota. */
+  feeExempt?: string;
   semesterNo: number;
   /** The subjects this student can be registered for in this cycle (their semester and regulation), in paper order. */
   candidateIds: number[];
@@ -116,9 +127,63 @@ export interface NominalRollData {
   students: RollStudent[];
   /** Every subject mentioned by the students above (their candidates and anything extra, such as arrears). */
   subjects: RollSubject[];
+  /** The examination fees of the batch's programme (Setup → Programmes & Branches); empty ones count as zero. */
+  fees?: ApplicationFees;
+  /** The registration rules set under Options (also Setup → Exam Settings → Registration). */
+  options?: NominalRollOptions;
 }
 
+/** Registration rules of the nominal roll. */
+export interface NominalRollOptions {
+  /** How many improvement / additional (optional) courses a student may add in a semester; null for no limit. */
+  accPerSemester: number | null;
+  /** When on, a student's regular subjects of the semester and their arrears cannot be taken off the roll. */
+  enrollMandatory: boolean;
+}
+
+export const nominalRollOptionsSchema = z.object({
+  accPerSemester: z
+    .number({ error: 'Enter the number of additional courses' })
+    .int({ error: 'Use a whole number' })
+    .min(0, { error: 'It cannot be negative' })
+    .max(20, { error: 'Up to 20 additional courses' })
+    .nullable(),
+  enrollMandatory: z.boolean(),
+});
+
+/** What the printed roll needs besides the roll itself: the institution's heading and the students' photos. */
+export interface NominalRollPrintData {
+  institution: ApplicationInstitution;
+  /** The programme level and branch, for example "Under Graduate · B.E. Electrical and Electronics Engineering". */
+  programme: string;
+  /** Student id to a data URL. */
+  photos: Record<number, string>;
+}
+
+/** Subjects a student can add to their roll as improvement / additional courses: the optional subjects of their semester and the earlier ones. */
+export interface AddableSubjects {
+  studentId: number;
+  semesterNo: number;
+  subjects: RollSubject[];
+}
+
+/** An active subject change (the student takes one subject in place of another) on the Nominal Roll edit screen. */
+export interface RollSubjectChange {
+  id: number;
+  semesterNo: number;
+  actual: RollSubject;
+  changed: RollSubject;
+  remarks: string;
+}
+
+export const cancelChangesSchema = z.object({
+  ids: z.array(z.number().int().positive()).min(1, { error: 'Tick the changes to delete' }).max(100),
+});
+export type CancelChangesInput = z.infer<typeof cancelChangesSchema>;
+
 export interface NominalRollScreen extends NominalRollData {
+  /** The academic years created under Programmes & Branches, newest first: the choices for "exam held" and "batch". */
+  academicYears: number[];
   cycles: CycleOption[];
   branches: BranchOption[];
 }

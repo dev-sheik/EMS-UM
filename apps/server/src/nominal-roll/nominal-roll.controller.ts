@@ -1,12 +1,19 @@
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Post, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  cancelChangesSchema,
+  type CancelChangesInput,
+  nominalRollOptionsSchema,
   nominalRollSaveSchema,
+  type AddableSubjects,
   type NominalRollData,
   type NominalRollFilter,
+  type NominalRollOptions,
+  type NominalRollPrintData,
   type NominalRollSaveInput,
   type RollImportResult,
   type NominalRollScreen,
+  type RollSubjectChange,
 } from '@ems/shared';
 import { RequireAccess } from '../access/require-access.decorator.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -42,15 +49,66 @@ export class NominalRollController {
     return this.rolls.screen(positiveInt(cycleId), positiveInt(batchYear), positiveInt(branchId));
   }
 
-  /** The stored roll as an Excel workbook. Declared before the plain GET so that "export" is not read as a filter. */
+  /**
+   * The stored roll as an Excel workbook: format "grid" (Export #1, the papers in columns) or "list" (Export #2, a line
+   * per semester with the subjects, their number and the fees payable). Declared before the plain GET.
+   */
   @Get('export')
   @RequireAccess('nominal-roll', 'READ')
   @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   @Header('Content-Disposition', 'attachment; filename="nominal-roll.xlsx"')
-  async export(@Query('cycleId') cycleId?: string, @Query('batchYear') batchYear?: string, @Query('branchId') branchId?: string): Promise<StreamableFile> {
+  async export(
+    @Query('cycleId') cycleId?: string,
+    @Query('batchYear') batchYear?: string,
+    @Query('branchId') branchId?: string,
+    @Query('format') format?: string,
+  ): Promise<StreamableFile> {
     const f = filterOf(cycleId, batchYear, branchId);
     if (f.cycleId === null || f.batchYear === null || f.branchId === null) throw new BadRequestException('Choose the exam cycle, batch and programme / branch first.');
-    return new StreamableFile(await this.exporter.build(f.cycleId, f.batchYear, f.branchId));
+    return new StreamableFile(await this.exporter.build(f.cycleId, f.batchYear, f.branchId, format === 'list' ? 'list' : 'grid'));
+  }
+
+  /** The institution heading and student photos for printing the roll. */
+  @Get('print')
+  @RequireAccess('nominal-roll', 'READ')
+  print(@Query('cycleId') cycleId?: string, @Query('batchYear') batchYear?: string, @Query('branchId') branchId?: string): Promise<NominalRollPrintData> {
+    return this.rolls.printData(filterOf(cycleId, batchYear, branchId));
+  }
+
+  /** Subjects of a student's earlier semesters, to add for improvement. */
+  @Get('addable')
+  @RequireAccess('nominal-roll', 'FULL')
+  addable(@Query('cycleId') cycleId?: string, @Query('studentId') studentId?: string): Promise<AddableSubjects> {
+    const cycle = positiveInt(cycleId);
+    const student = positiveInt(studentId);
+    if (cycle === undefined || student === undefined) throw new BadRequestException('Choose the exam cycle and the student first.');
+    return this.rolls.addable(cycle, student);
+  }
+
+  /** A student's active subject changes in a cycle. */
+  @Get('changes')
+  @RequireAccess('nominal-roll', 'READ')
+  changes(@Query('cycleId') cycleId?: string, @Query('studentId') studentId?: string): Promise<RollSubjectChange[]> {
+    const cycle = positiveInt(cycleId);
+    const student = positiveInt(studentId);
+    if (cycle === undefined || student === undefined) throw new BadRequestException('Choose the exam cycle and the student first.');
+    return this.rolls.changes(cycle, student);
+  }
+
+  /** Deletes subject changes; the students go back to the subjects they were due to take. */
+  @Post('changes/cancel')
+  @HttpCode(200)
+  @RequireAccess('nominal-roll', 'FULL')
+  async cancelChanges(@Body(new ZodPipe(cancelChangesSchema)) body: CancelChangesInput, @CurrentUser() actor: AuthUser): Promise<{ cancelled: number }> {
+    await this.rolls.cancelChanges(body.ids, actor.id);
+    return { cancelled: body.ids.length };
+  }
+
+  /** The registration rules (also in Setup → Exam Settings → Registration). */
+  @Put('options')
+  @RequireAccess('nominal-roll', 'FULL')
+  saveOptions(@Body(new ZodPipe(nominalRollOptionsSchema)) body: NominalRollOptions, @CurrentUser() actor: AuthUser): Promise<NominalRollOptions> {
+    return this.rolls.saveOptions(body, actor.id);
   }
 
   /** A blank workbook for the arrear upload. Declared before the plain GET so that "import" is not read as a filter. */

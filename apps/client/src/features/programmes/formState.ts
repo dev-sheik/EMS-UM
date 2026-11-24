@@ -11,16 +11,19 @@ export interface ProgrammeForm {
   shortName: string;
   /** Kept as text while typing; converted to a number on save. */
   academicYear: string;
+  /** The regulation the batch follows: its own year, or an earlier one (chosen when a batch is added). */
+  regulationYear: string;
   config: LevelConfig;
 }
 
-export const emptyForm = (): ProgrammeForm => ({ code: '', name: '', shortName: '', academicYear: String(new Date().getFullYear()), config: emptyLevelConfig() });
+export const emptyForm = (): ProgrammeForm => ({ code: '', name: '', shortName: '', academicYear: String(new Date().getFullYear()), regulationYear: '', config: emptyLevelConfig() });
 
 export const fromDetail = (d: ProgrammeDetail): ProgrammeForm => ({
   code: d.code,
   name: d.name,
   shortName: d.shortName,
-  academicYear: String(d.academicYear),
+  academicYear: String(d.year),
+  regulationYear: String(d.regulationYear ?? d.year),
   config: d.config,
 });
 
@@ -29,5 +32,6 @@ export const toPayload = (form: ProgrammeForm) => ({
   name: form.name.trim(),
   shortName: form.shortName.trim(),
   academicYear: Number(form.academicYear),
+  ...(form.regulationYear ? { regulationYear: Number(form.regulationYear) } : {}),
   config: form.config,
 });

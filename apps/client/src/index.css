@@ -173,6 +173,15 @@ body {
   }
 }
 
+/* The printed nominal roll is A4 portrait, students signing against their names. */
+@page nominal-roll {
+  size: A4 portrait;
+  margin: 10mm;
+}
+.page-nominal-roll {
+  page: nominal-roll;
+}
+
 /* Examination application forms are A4 portrait, one student to a page. */
 @page application {
   size: A4 portrait;

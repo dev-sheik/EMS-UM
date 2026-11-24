@@ -1,5 +1,11 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
-import { currentExamSchema, type CurrentExam, type SettingsScreenResponse, type SettingValue } from '@ems/shared';
+import { Body, Controller, Get, Param, ParseIntPipe, Post, Put } from '@nestjs/common';
+import {
+  cycleCreateSchema,
+  type CycleCreateInput,
+  type CycleRow,
+  type SettingsScreenResponse,
+  type SettingValue,
+} from '@ems/shared';
 import { RequireAccess } from '../access/require-access.decorator.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -11,7 +17,7 @@ import { SettingsService } from './settings.service.js';
 export class ExamSettingsController {
   constructor(private readonly settings: SettingsService) {}
 
-  /** First view: every group's values plus the current exam, in one call. */
+  /** First view: every group's values plus the exam cycles, in one call. */
   @Get()
   screen(): Promise<SettingsScreenResponse> {
     return this.settings.screen('exam');
@@ -26,12 +32,19 @@ export class ExamSettingsController {
     return { values: await this.settings.saveGroup('exam', groupId, body, actor.id) };
   }
 
-  /** Sets the current exam; the matching exam cycle is created or reused behind the scenes. */
-  @Put('current-exam')
-  async saveCurrentExam(
-    @Body(new ZodPipe(currentExamSchema)) body: CurrentExam,
+  @Post('cycles')
+  async createCycle(
+    @Body(new ZodPipe(cycleCreateSchema)) body: CycleCreateInput,
     @CurrentUser() actor: AuthUser,
-  ): Promise<{ currentExam: CurrentExam }> {
-    return { currentExam: await this.settings.saveCurrentExam(body, actor.id) };
+  ): Promise<{ cycles: CycleRow[] }> {
+    return { cycles: await this.settings.createCycle(body, actor.id) };
+  }
+
+  @Post('cycles/:id/current')
+  async setCurrent(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser() actor: AuthUser,
+  ): Promise<{ cycles: CycleRow[] }> {
+    return { cycles: await this.settings.setCurrentCycle(id, actor.id) };
   }
 }

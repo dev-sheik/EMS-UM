@@ -1,11 +1,14 @@
-import { useMemo, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   EXAM_SESSIONS,
   filterScheduleRows,
+  isWrittenCategory,
+  paperKey,
   scheduleAbstract,
   type CycleOption,
   type ExamSession,
+  type ScheduleGenerateResult,
   type ScheduleHoliday,
   type ScheduleKindFilter,
   type ScheduleRow,
@@ -13,6 +16,8 @@ import {
 import { StatusBadge } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
+import { errorLines } from '../../lib/errors';
+import TimetableCheck from './TimetableCheck';
 import { useSchedule } from './useSchedule';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -73,7 +78,14 @@ function Panel({ title, count, rows, picked, onPick, holidays, onEdit }: Readonl
                   </td>
                   <td className="px-2 py-1.5">{r.semesterNo}</td>
                   <td className="px-2 py-1.5 font-mono text-xs">{r.code}</td>
-                  <td className="px-2 py-1.5">{r.name}</td>
+                  <td className="px-2 py-1.5">
+                    {r.name}
+                    {!isWrittenCategory(r.category) && (
+                      <span className="ml-1.5 rounded border border-dashed border-line px-1 text-[10.5px] text-muted" title="Not a written examination: Generate leaves it out">
+                        Practical
+                      </span>
+                    )}
+                  </td>
                   <td className="px-2 py-1.5 text-right">{r[count]}</td>
                   <td className="px-2 py-1.5">
                     <input aria-label={`Q.P. code of ${r.code}`} className="w-28 rounded border border-line bg-surface px-2 py-1 font-mono text-xs" maxLength={30} value={r.qpCode} onChange={(e) => onEdit(r.subjectId, { qpCode: e.target.value })} />
@@ -119,6 +131,20 @@ export default function ExamTimetablePage() {
   const [bulkSession, setBulkSession] = useState<'' | ExamSession>('');
   const [shiftBy, setShiftBy] = useState('1');
   const [showAbstract, setShowAbstract] = useState(false);
+  const queryClient = useQueryClient();
+  const [startDates, setStartDates] = useState<Record<number, string>>({});
+  const [showStarts, setShowStarts] = useState(false);
+  const [allStart, setAllStart] = useState('');
+  const [replace, setReplace] = useState(false);
+  const [gapDays, setGapDays] = useState('0');
+  const [seats, setSeats] = useState('');
+  const [notice, setNotice] = useState<string[]>([]);
+  const [view, setView] = useState<'subjects' | 'check'>('subjects');
+
+  const storedStarts = useMemo(() => Object.fromEntries((s.data?.starts ?? []).map((x) => [x.branchId, x.date])) as Record<number, string>, [s.data]);
+  // The start dates shown follow what is stored, until the user edits one.
+  useEffect(() => setStartDates(storedStarts), [storedStarts]);
+  const startsDirty = s.branches.some((b) => (startDates[b.id] ?? '') !== (storedStarts[b.id] ?? ''));
 
   const holidays = useMemo(() => new Map((s.data?.holidays ?? []).map((h) => [h.date, h])), [s.data]);
   const batches = useMemo(() => [...new Set(s.rows.flatMap((r) => r.batches))].sort((a, b) => b - a), [s.rows]);
@@ -138,6 +164,75 @@ export default function ExamTimetablePage() {
       }
       return next;
     });
+
+  /** The other subjects that are the same paper (they share a question paper code) as this one. */
+  const siblingsOf = (r: ScheduleRow) => (paperKey(r.qpCode) === '' ? [] : s.rows.filter((o) => o.subjectId !== r.subjectId && paperKey(o.qpCode) === paperKey(r.qpCode)));
+
+  /**
+   * A manual change of date or session. A common paper (one shared by several departments) that already has a date is
+   * held there for all of them: changing it is refused, and has to start from clearing its dates.
+   */
+  const changeBy = (ids: number[], patch: { qpCode?: string; examDate?: string; session?: ExamSession | null }) => {
+    const refused: string[] = [];
+    for (const id of ids) {
+      const row = s.rows.find((r) => r.subjectId === id);
+      if (!row) continue;
+      const movesDate = patch.examDate !== undefined && patch.examDate !== '' && row.examDate !== '' && patch.examDate !== row.examDate;
+      const movesSession = patch.session !== undefined && patch.session !== null && row.session !== null && patch.session !== row.session;
+      const others = siblingsOf(row);
+      if ((movesDate || movesSession) && others.length > 0) {
+        refused.push(`${row.code} is a common paper with ${others.map((o) => o.code).join(', ')}`);
+        continue;
+      }
+      s.edit(id, patch);
+    }
+    if (refused.length > 0) {
+      const shown = refused.slice(0, 3).join('; ');
+      s.setErrors([`${shown}${refused.length > 3 ? `; and ${refused.length - 3} more` : ''}. Common papers keep one date and session in every department, so they cannot be changed one by one. Clear the dates of the paper first, then set it again.`]);
+    } else if (s.errors.length > 0) s.setErrors([]);
+  };
+
+  const generate = useMutation({
+    mutationFn: async () =>
+      (
+        await api.post<ScheduleGenerateResult>('/exam-timetable/generate', {
+          cycleId: s.cycleId,
+          branchId,
+          batchYear,
+          kind,
+          replace,
+          gapDays: Number(gapDays) || 0,
+          seatsPerSession: seats.trim() === '' ? null : Number(seats),
+        })
+      ).data,
+    onSuccess: (result) => {
+      s.setErrors([]);
+      for (const e of result.entries) s.edit(e.subjectId, { examDate: e.examDate, session: e.session });
+      const placed = new Set(result.entries.map((e) => e.subjectId)).size;
+      setNotice([
+        placed === 0 && result.unplaced.length === 0
+          ? 'Nothing to schedule: every written paper shown already has a date. Tick "Schedule again" to replace them.'
+          : `${placed} subject${placed === 1 ? '' : 's'} scheduled. Check them under "Clash check", then Save.`,
+        ...result.unplaced.map((u) => `Not placed: ${u.subjects.join(', ')} (${u.reason}).`),
+        ...(result.skipped > 0 ? [`${result.skipped} practical or project paper${result.skipped === 1 ? ' was' : 's were'} left out: they are not written examinations. Set their dates by hand if needed.`] : []),
+        ...result.warnings.map((w) => `Already set, and clashing: ${w}. Tick "Schedule again" to move them.`),
+      ]);
+    },
+    onError: (error) => {
+      setNotice([]);
+      s.setErrors(errorLines(error));
+    },
+  });
+
+  const saveStarts = useMutation({
+    mutationFn: async () =>
+      (await api.put('/exam-timetable/starts', { cycleId: s.cycleId, starts: s.branches.map((b) => ({ branchId: b.id, date: startDates[b.id] ?? '' })) })).data,
+    onSuccess: async () => {
+      s.setErrors([]);
+      await queryClient.invalidateQueries({ queryKey: ['exam-timetable'] });
+    },
+    onError: (error) => s.setErrors(errorLines(error)),
+  });
 
   const download = useMutation({
     mutationFn: async () => {
@@ -248,6 +343,16 @@ export default function ExamTimetablePage() {
           </div>
         </div>
 
+        {notice.length > 0 && s.errors.length === 0 && (
+          <div role="status" className="m-3 rounded border border-line bg-surface-2 px-3 py-2 text-[13px]">
+            <ul className="list-disc pl-5">
+              {notice.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {s.errors.length > 0 && (
           <div role="alert" className="m-3 rounded bg-bad-bg px-3 py-2 text-[13px] text-bad">
             <b>That could not be done.</b>
@@ -310,7 +415,51 @@ export default function ExamTimetablePage() {
         {filtered.length === 0 ? (
           <p className="p-4 text-muted">{s.loading ? 'Loading…' : emptyText}</p>
         ) : (
+          <>
           <fieldset disabled={!canEdit} className="contents">
+            {canEdit && (
+              <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 print:hidden">
+                <button type="button" disabled={generate.isPending || s.loading || s.saving || startsDirty} onClick={() => generate.mutate()} className={`${btn} ${primary}`} title={startsDirty ? 'Save the start dates first' : 'Place the subjects shown on dates, from the start date of their department'}>
+                  {generate.isPending ? 'Scheduling…' : 'Generate timetable'}
+                </button>
+                <label className="flex items-center gap-1.5 text-xs text-muted">
+                  <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Schedule again (replace dates already set)
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-muted" title="Free days a student gets between two regular papers">
+                  Days between papers
+                  <input type="number" min={0} max={7} className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={gapDays} onChange={(e) => setGapDays(e.target.value)} />
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-muted" title="The most students the halls seat in one session; leave blank for no limit">
+                  Seats per session
+                  <input type="number" min={1} placeholder="No limit" className="w-24 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={seats} onChange={(e) => setSeats(e.target.value)} />
+                </label>
+                <button type="button" aria-expanded={showStarts} onClick={() => setShowStarts(!showStarts)} className={small}>
+                  Start dates{startsDirty ? ' (unsaved)' : ''}
+                </button>
+                <span className="text-xs text-muted">Regulars go in the forenoon, arrears in the afternoon; common subjects share one date in every department.</span>
+              </div>
+            )}
+            {showStarts && (
+              <div className="border-b border-line px-3.5 py-3 print:hidden">
+                <p className="mb-2 text-xs text-muted">The date each department's examinations start. Timetables are scheduled from it, skipping Sundays and holidays.</p>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-5 gap-y-2">
+                  {s.branches.map((b) => (
+                    <label key={b.id} className="flex items-center gap-2 text-[13px]">
+                      <span className="min-w-0 flex-1 truncate" title={b.name}>{b.name}</span>
+                      <input aria-label={`Start date of ${b.name}`} type="date" className="rounded border border-line bg-surface px-2 py-1" value={startDates[b.id] ?? ''} onChange={(e) => setStartDates({ ...startDates, [b.id]: e.target.value })} />
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <input aria-label="One start date for every department" type="date" className="rounded border border-line bg-surface px-2 py-1" value={allStart} onChange={(e) => setAllStart(e.target.value)} />
+                  <button type="button" disabled={allStart === ''} onClick={() => setStartDates(Object.fromEntries(s.branches.map((b) => [b.id, allStart])))} className={small}>Use for all departments</button>
+                  <span className="flex-1" />
+                  <button type="button" disabled={!startsDirty || saveStarts.isPending} onClick={() => saveStarts.mutate()} className={`${btn} ${primary}`}>
+                    {saveStarts.isPending ? 'Saving…' : 'Save start dates'}
+                  </button>
+                </div>
+              </div>
+            )}
             {canEdit && (
               <div className="flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 print:hidden">
                 <span className="text-xs text-muted">Changes apply to {targetNote}:</span>
@@ -318,7 +467,7 @@ export default function ExamTimetablePage() {
                   <label htmlFor="tt-bulk-date" className="mb-0.5 block text-xs text-muted">Exam date</label>
                   <div className="flex gap-1.5">
                     <input id="tt-bulk-date" type="date" className="rounded border border-line bg-surface px-2 py-1" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} />
-                    <button type="button" disabled={bulkDate === ''} onClick={() => s.editMany(target, { examDate: bulkDate })} className={small}>Set date</button>
+                    <button type="button" disabled={bulkDate === ''} onClick={() => changeBy(target, { examDate: bulkDate })} className={small}>Set date</button>
                   </div>
                 </div>
                 <div>
@@ -330,7 +479,7 @@ export default function ExamTimetablePage() {
                       disabled={!Number.isInteger(Number(shiftBy)) || Number(shiftBy) === 0}
                       onClick={() => target.forEach((id) => {
                         const row = s.rows.find((r) => r.subjectId === id);
-                        if (row && row.examDate !== '') s.edit(id, { examDate: addDays(row.examDate, Number(shiftBy)) });
+                        if (row && row.examDate !== '') changeBy([id], { examDate: addDays(row.examDate, Number(shiftBy)) });
                       })}
                       className={small}
                     >
@@ -347,18 +496,42 @@ export default function ExamTimetablePage() {
                         <option key={x.value} value={x.value}>{x.label}</option>
                       ))}
                     </select>
-                    <button type="button" disabled={bulkSession === ''} onClick={() => s.editMany(target, { session: bulkSession === '' ? null : bulkSession })} className={small}>Set session</button>
+                    <button type="button" disabled={bulkSession === ''} onClick={() => changeBy(target, { session: bulkSession === '' ? null : bulkSession })} className={small}>Set session</button>
                   </div>
                 </div>
                 <button type="button" onClick={() => window.confirm(`Clear the question paper codes of ${targetNote}?`) && s.editMany(target, { qpCode: '' })} className={small}>Clear Q.P. codes</button>
                 <button type="button" onClick={() => window.confirm(`Clear the exam dates and sessions of ${targetNote}?`) && s.editMany(target, { examDate: '', session: null })} className={small}>Clear dates</button>
               </div>
             )}
-            <div className="grid gap-3 px-3.5 py-3 xl:grid-cols-2 print:grid-cols-1">
-              {kind !== 'ARREAR' && <Panel title="Current subjects" count="regular" rows={current} picked={picked} onPick={pick} holidays={holidays} onEdit={s.edit} />}
-              {kind !== 'REGULAR' && <Panel title="Arrear subjects" count="arrear" rows={arrears} picked={picked} onPick={pick} holidays={holidays} onEdit={s.edit} />}
-            </div>
           </fieldset>
+            <div role="tablist" aria-label="View" className="flex gap-1 border-b border-line px-3.5 pt-2 print:hidden">
+              {(
+                [
+                  ['subjects', 'Subjects'],
+                  ['check', 'Clash check (calendar)'],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={view === value}
+                  onClick={() => setView(value)}
+                  className={`-mb-px rounded-t border px-3 py-1 text-xs font-medium ${view === value ? 'border-line border-b-surface bg-surface text-fg' : 'border-transparent text-muted hover:text-fg'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === 'subjects' ? (
+              <fieldset disabled={!canEdit} className="grid min-w-0 gap-3 px-3.5 py-3 xl:grid-cols-2 print:grid-cols-1">
+                {kind !== 'ARREAR' && <Panel title="Current subjects" count="regular" rows={current} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
+                {kind !== 'REGULAR' && <Panel title="Arrear subjects" count="arrear" rows={arrears} picked={picked} onPick={pick} holidays={holidays} onEdit={(id, patch) => changeBy([id], patch)} />}
+              </fieldset>
+            ) : (
+              <TimetableCheck cycleId={s.cycleId} rows={s.rows} branches={s.branches} branchId={branchId} dirty={s.dirty} />
+            )}
+          </>
         )}
       </div>
     </section>

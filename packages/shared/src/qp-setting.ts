@@ -74,8 +74,18 @@ export interface QpSetterOption {
   id: number;
   name: string;
   designation: string;
+  /** The department of internal staff, or the board of external staff. */
   department: string;
   institution: string;
+  /** Internal staff of the college, or external staff from another institution. */
+  category: 'INTERNAL' | 'EXTERNAL';
+  /** The subjects they handle, for example "Web Technology -1, Software Engineering -2" (the number is their sections). */
+  handling: string;
+  qualification: string;
+  yearsOfExperience: number | null;
+  /** The address mail goes to: the college address, else the residential one. */
+  email: string;
+  phone: string;
   qpSettingUg: boolean;
   qpSettingPg: boolean;
 }
@@ -92,6 +102,8 @@ export interface QpSettingScreen extends QpSettingData {
   cycles: CycleOption[];
   branches: BranchOption[];
   setters: QpSetterOption[];
+  /** Every department and board name, for filtering setters. */
+  departments: string[];
 }
 
 /** An earlier request, for the history of a subject or of a setter. */
@@ -135,7 +147,23 @@ export interface QpOrder {
   remuneration: string;
 }
 
-/** The next reference number: the largest serial already used for the prefix, plus one. */
+/**
+ * A reference number for a request letter: institution short name, COE, year and a random number, for example
+ * SRIET/COE/2026/417. The random part is drawn again until it is not used in the cycle already.
+ */
+export function newRefNo(short: string, year: number, existing: string[], random: () => number = Math.random): string {
+  const prefix = `${short || 'INST'}/COE/${year}`;
+  const used = new Set(existing);
+  for (let i = 0; i < 200; i++) {
+    const ref = `${prefix}/${String(1 + Math.floor(random() * 999)).padStart(3, '0')}`;
+    if (!used.has(ref)) return ref;
+  }
+  // The cycle is nearly full of random numbers: carry on from the largest one.
+  const largest = existing.reduce((m, r) => (r.startsWith(`${prefix}/`) ? Math.max(m, Number(r.slice(prefix.length + 1)) || 0) : m), 0);
+  return `${prefix}/${String(largest + 1).padStart(3, '0')}`;
+}
+
+/** A running number for a prefix: the largest serial already used, plus one. Other letters in the app use it. */
 export function nextRefNo(prefix: string, existing: string[]): string {
   let max = 0;
   for (const ref of existing) {
