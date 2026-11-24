@@ -100,7 +100,7 @@ export interface RollStudent {
   gender?: string;
   dateOfBirth?: string;
   hasPhoto?: boolean;
-  /** Set (for example "7.5%") when the student pays no examination fee because of their admission quota. */
+  /** Set (for example "7.5%") for a student of the 7.5 admission quota: no application, regular or improvement fee, only the additional arrear fee per arrear paper. */
   feeExempt?: string;
   semesterNo: number;
   /** The subjects this student can be registered for in this cycle (their semester and regulation), in paper order. */

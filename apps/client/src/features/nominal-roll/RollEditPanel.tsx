@@ -166,7 +166,7 @@ function FeeLine({ student, p }: Readonly<{ student: RollStudent; p: Props }>) {
   return (
     <p className="mt-2 text-xs text-muted">
       {fee.papers} subjects · fees payable <b className="text-fg">Rs. {money(fee.total)}</b>
-      {student.feeExempt ? ` (${student.feeExempt} quota: no fee)` : fee.applicationFee > 0 ? ` (with the application fee of Rs. ${money(fee.applicationFee)})` : ''}
+      {student.feeExempt ? ` (${student.feeExempt} quota: only the additional arrear fee is charged)` : fee.applicationFee > 0 ? ` (with the application fee of Rs. ${money(fee.applicationFee)})` : ''}
     </p>
   );
 }
