@@ -15,6 +15,7 @@ export const SUBJECT_CATEGORIES = [
   { value: 'INTERNSHIP', label: 'Internship / inplant / soft skill' },
   { value: 'PROJECT_VIVA', label: 'Project / viva voce' },
   { value: 'EXTENSION', label: 'Extension activities (no marks)' },
+  { value: 'SWAYAM', label: 'SWAYAM (online course)' },
 ] as const;
 export type SubjectCategory = (typeof SUBJECT_CATEGORIES)[number]['value'];
 
@@ -182,7 +183,7 @@ export const subjectFieldsSchema = z
     name: z.string().trim().min(1, { error: 'Enter the subject name' }).max(250, { error: 'The name can be up to 250 characters' }),
     subjectType: z.enum(['COMMON', 'OPTIONAL']),
     regulation: text('Regulation', 40),
-    category: z.enum(['THEORY', 'PRACTICAL', 'THEORY_CUM_PRACTICAL', 'INTERNSHIP', 'PROJECT_VIVA', 'EXTENSION']),
+    category: z.enum(['THEORY', 'PRACTICAL', 'THEORY_CUM_PRACTICAL', 'INTERNSHIP', 'PROJECT_VIVA', 'EXTENSION', 'SWAYAM']),
     prescribedHours: wholeNumber('Prescribed hours', 1000),
     labExperiments: wholeNumber('Number of experiments', 100),
     components: z.array(z.enum(SUBJECT_COMPONENTS)),

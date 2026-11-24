@@ -144,6 +144,9 @@ const CATEGORY_NAMES: Record<string, SubjectCategory> = {
   vivavoce: 'PROJECT_VIVA',
   extension: 'EXTENSION',
   extensionactivities: 'EXTENSION',
+  swayam: 'SWAYAM',
+  nptel: 'SWAYAM',
+  mooc: 'SWAYAM',
 };
 /** Numeric paper types as the course list uses them, read from the sample: 0 theory, 1 lab, 2 internship, 3 project, 5 integrated. */
 const CATEGORY_CODES: Record<string, SubjectCategory> = {
@@ -182,10 +185,10 @@ function unreadableReason(file: Buffer, error: unknown): string {
   if (file.length === 0) return 'The file is empty. Save the workbook in Excel and choose it again.';
   // An old Excel (.xls) file keeps its extension when renamed to .xlsx but is not a zip package.
   if (head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))) {
-    return 'This is an old Excel (.xls) file. Open it in Excel and use Save As → Excel Workbook (.xlsx), then upload that.';
+    return 'This is an old Excel (.xls) file. Open it in Excel and use Save As â†’ Excel Workbook (.xlsx), then upload that.';
   }
   if (!(head[0] === 0x50 && head[1] === 0x4b)) {
-    return 'This is not an Excel workbook (it may be a CSV or text file renamed to .xlsx). Open it in Excel and use Save As → Excel Workbook (.xlsx).';
+    return 'This is not an Excel workbook (it may be a CSV or text file renamed to .xlsx). Open it in Excel and use Save As â†’ Excel Workbook (.xlsx).';
   }
   const detail = error instanceof Error ? error.message : String(error);
   return `That file could not be read (${detail.slice(0, 120)}). Open it in Excel, save it again as Excel Workbook (.xlsx) and upload that copy.`;
@@ -291,7 +294,7 @@ export class SubjectImportService {
     if ('error' in major) fail(major.error);
     else {
       branchId = major.branch.id;
-      result.target = `${year ?? '?'} · ${major.branch.name} (${major.branch.code})`;
+      result.target = `${year ?? '?'} Â· ${major.branch.name} (${major.branch.code})`;
     }
 
     const input = emptySubject();
@@ -352,7 +355,7 @@ export class SubjectImportService {
     else {
       const found = CATEGORY_CODES[cat] ?? CATEGORY_NAMES[norm(cat)];
       if (found) input.category = found;
-      else fail(`PaperType: "${cat}" is not recognised. Use THEORY, THEORY CUM PRACTICAL, PRACTICAL, INTERNSHIP, PROJECT or EXTENSION (or 0, 5, 1, 2, 3).`);
+      else fail(`PaperType: "${cat}" is not recognised. Use THEORY, THEORY CUM PRACTICAL, PRACTICAL, INTERNSHIP, PROJECT, EXTENSION or SWAYAM (or 0, 5, 1, 2, 3).`);
     }
 
     // External valuation: 1 means "Ext. max."; otherwise the marks the paper is valued out of.
@@ -505,7 +508,7 @@ export class SubjectImportService {
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, loginId: true, code: true } }),
     ]);
     // Each branch once: its yearly copies (one per academic year) are the same branch.
-    const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' › ') }));
+    const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' â€º ') }));
     const staffMap = new Map<string, number>();
     for (const s of staff) {
       if (s.code) staffMap.set(s.code.toLowerCase(), s.id);
@@ -560,7 +563,7 @@ export class SubjectImportService {
       ['Code / Name', 'Required. A code can be used once per year and branch.'],
       ['Department / Board', 'Names. A name not yet in the list is added when the file is imported.'],
       ['SubjectType', '0 = Common, 1 = Optional.'],
-      ['PaperType', 'THEORY / PRACTICAL / THEORY CUM PRACTICAL / INTERNSHIP / PROJECT / EXTENSION, or 0 = theory, 1 = practical, 2 = internship, 3 = project / viva, 5 = theory cum practical.'],
+      ['PaperType', 'THEORY / PRACTICAL / THEORY CUM PRACTICAL / INTERNSHIP / PROJECT / EXTENSION / SWAYAM, or 0 = theory, 1 = practical, 2 = internship, 3 = project / viva, 5 = theory cum practical.'],
       ['Marks columns', 'Internal and external marks go in InternalMaximum / InternalMinimum / ExternalMaximum / ExternalMinimum. Your own names work too: CIAMaximum, CAMax, IAMin, ESEMaximum, ExtMin, EndSemMax ... and the captions set on Programmes & Branches. TotalMaximum is worked out as internal + external when left out.'],
       ['LTPC', 'Lecture, tutorial, practical hours and credits as one code, for example 3-0-2-4 (spaces, commas or slashes also work). Leave empty if not known. Separate L, T, P and C columns work too.'],
       ['OnlineExamMaximum', 'Marks taken off the external valuation for the online part. Leave 0 if none.'],

@@ -279,7 +279,7 @@ export default function ProgrammesPage() {
                 <button
                   type="button"
                   disabled={busy || !ownVersion || (detail?.versionYears.length ?? 0) < 2}
-                  onClick={() => window.confirm(`Remove the details of ${year}? ${year} will then follow the previous year's details.`) && removeYear.mutate()}
+                  onClick={() => window.confirm(`Remove the ${year} regulation? The ${year} details of this record and of everything under it are deleted (a category or branch that exists only from ${year} is deleted too). ${year} will then follow the previous year's details. Students and subjects are not deleted.`) && removeYear.mutate()}
                   className={`${btn} border-line bg-surface text-fg`}
                   title={ownVersion ? `Remove the details set for ${year}` : `${year} has no details of its own`}
                 >

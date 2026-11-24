@@ -203,15 +203,60 @@ export class ProgrammesService {
     return this.detail(id, target);
   }
 
-  /** Removes one academic year's own details; that year then follows the previous version again. */
+  /**
+   * Removes one academic year's regulation: the record's own details for that year and those of everything under it
+   * (a level's categories and branches). The year then follows the previous version again. Something under it that
+   * exists only from that year (it was created with the regulation) is deleted with it, unless students, subjects or
+   * other records use it, in which case nothing is removed and what uses it is named.
+   */
   async removeVersion(id: number, year: number, actorId: number): Promise<ProgrammeDetail> {
     const versions = await this.prisma.programmeVersion.findMany({ where: { programmeId: id } });
     if (!versions.some((v) => v.academicYear === year)) throw new NotFoundException('There are no details for that academic year');
     if (versions.length === 1) throw new ConflictException('A record needs details for at least one academic year. Delete the record instead.');
+
+    // Everything under the record, breadth first.
+    const below: number[] = [];
+    for (let level = [id]; level.length > 0; ) {
+      const next = await this.prisma.programme.findMany({ where: { parentId: { in: level } }, select: { id: true } });
+      level = next.map((n) => n.id);
+      below.push(...level);
+    }
+    const descendants = await this.prisma.programme.findMany({
+      where: { id: { in: below } },
+      include: {
+        versions: { select: { academicYear: true } },
+        _count: { select: { children: true, students: true, subjects: true, internalTests: true, nominalRolls: true, movementsFrom: true, movementsTo: true, moderationRuns: true } },
+      },
+    });
+    const withYear = descendants.filter((d) => d.versions.some((v) => v.academicYear === year));
+    // Only from this year: removing the year would leave it with no details at all, so it goes too (deepest first).
+    const orphans = withYear.filter((d) => d.versions.length === 1);
+    for (const d of orphans) {
+      const c = d._count;
+      const used = [
+        [c.students, 'student'], [c.subjects, 'subject'], [c.internalTests, 'internal test'], [c.nominalRolls, 'nominal roll'],
+        [c.movementsFrom + c.movementsTo, 'transfer / rejoin record'], [c.moderationRuns, 'moderation run'],
+      ].filter(([n]) => (n as number) > 0).map(([n, label]) => `${n} ${label}${n === 1 ? '' : 's'}`);
+      if (used.length > 0) {
+        throw new ConflictException(`${year} cannot be removed: "${d.name}" exists only from ${year} and is used (${used.join(', ')}). Remove what uses it first.`);
+      }
+    }
+    const doomed = orphans.map((d) => d.id).sort((a, b) => below.indexOf(b) - below.indexOf(a));
+    const surviving = descendants.find((d) => d.parentId !== null && doomed.includes(d.parentId) && !doomed.includes(d.id));
+    if (surviving) throw new ConflictException(`${year} cannot be removed: "${surviving.name}" has details from other years but sits under something that exists only from ${year}.`);
+    const keep = withYear.filter((d) => d.versions.length > 1).map((d) => d.id);
+
     await this.prisma.$transaction(async (tx) => {
-      await tx.programmeVersion.delete({ where: { programmeId_academicYear: { programmeId: id, academicYear: year } } });
+      await tx.programmeVersion.deleteMany({ where: { academicYear: year, programmeId: { in: [id, ...keep] } } });
+      for (const orphan of doomed) await tx.programme.delete({ where: { id: orphan } });
       await tx.auditLog.create({
-        data: { userId: actorId, action: 'PROGRAMME_VERSION_DELETED', entity: 'programme', entityId: String(id), details: { academicYear: year } },
+        data: {
+          userId: actorId,
+          action: 'PROGRAMME_VERSION_DELETED',
+          entity: 'programme',
+          entityId: String(id),
+          details: { academicYear: year, childrenUpdated: keep.length, childrenDeleted: doomed.length },
+        },
       });
     });
     return this.detail(id, year);

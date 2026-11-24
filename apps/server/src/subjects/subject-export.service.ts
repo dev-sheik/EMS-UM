@@ -11,6 +11,7 @@ const CATEGORY_CODE: Record<SubjectCategory, string> = {
   PROJECT_VIVA: '3',
   THEORY_CUM_PRACTICAL: '5',
   EXTENSION: 'EXTENSION',
+  SWAYAM: 'SWAYAM',
 };
 
 /** Exports subjects to an Excel workbook in the same columns the import reads, so a file can be edited and imported again. */

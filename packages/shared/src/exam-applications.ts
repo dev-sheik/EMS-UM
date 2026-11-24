@@ -60,7 +60,9 @@ export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount:
       case 'INTERNSHIP':
         return need('internshipFee');
       default:
-        return 0; // extension activities carry no examination fee
+        // Extension activities and SWAYAM courses (examined by SWAYAM / NPTEL) carry no programme examination fee;
+        // a fee set on the subject itself still applies.
+        return 0;
     }
   };
   // A subject's fee left blank or at zero (the course list leaves it at 0) means it has none of its own.

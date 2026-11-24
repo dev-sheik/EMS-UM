@@ -322,6 +322,7 @@ enum SubjectCategory {
   INTERNSHIP
   PROJECT_VIVA
   EXTENSION
+  SWAYAM
 }
 
 enum ReattemptRule {

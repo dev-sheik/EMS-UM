@@ -140,6 +140,27 @@ function Tick({ label, checked, block, onChange }: Readonly<{ label: string; che
   );
 }
 
+/**
+ * The heading tick box of a list: ticked when every row is, half-ticked when some are. Clicking it ticks every row that
+ * can be ticked, or, when all are ticked already, unticks every row that can be unticked.
+ */
+function TickAll({ label, ticked, total, canChange, onChange }: Readonly<{ label: string; ticked: number; total: number; canChange: boolean; onChange: (on: boolean) => void }>) {
+  const all = total > 0 && ticked === total;
+  return (
+    <input
+      type="checkbox"
+      aria-label={label}
+      title={all ? 'Untick all' : 'Tick all'}
+      checked={all}
+      ref={(el) => {
+        if (el) el.indeterminate = ticked > 0 && !all;
+      }}
+      disabled={!canChange}
+      onChange={() => onChange(!all)}
+    />
+  );
+}
+
 function FeeLine({ student, p }: Readonly<{ student: RollStudent; p: Props }>) {
   const fee = rollStudentFees(student, p.rules.subjectById, p.fees);
   return (
@@ -160,12 +181,35 @@ function ByStudent({ student, ...p }: Readonly<Props & { student: RollStudent }>
     .map((r) => ({ ...r, subject: rules.subjectById.get(r.id) }))
     .filter((r): r is typeof r & { subject: RollSubject } => r.subject !== undefined);
   const fee = (subjectId: number) => rollStudentFees({ ...student, subjects: student.subjects.filter((x) => x.subjectId === subjectId) }, rules.subjectById, p.fees).lines[0]?.amount;
+  const kindOf = (subject: RollSubject): RegistrationKind => (subject.subjectType === 'OPTIONAL' ? 'IMPROVEMENT' : p.tickKind);
+  const ticked = rows.filter((r) => r.entry).length;
+
+  /**
+   * Ticks (or unticks) every row the rules allow, in the order listed. Each one is checked against the student as it
+   * would be after the ones before it, so ticking all stops at the number of improvement / additional courses allowed.
+   */
+  const setAll = (on: boolean) => {
+    let state = student;
+    const changes: RollChange[] = [];
+    for (const { id, entry, subject } of rows) {
+      if ((entry !== undefined) === on) continue;
+      const kind = kindOf(subject);
+      if ((on ? addBlock(rules, state, id, kind) : removeBlock(rules, state, id)) !== null) continue;
+      changes.push({ studentId: student.studentId, subjectId: id, kind: on ? kind : null });
+      state = { ...state, subjects: on ? [...state.subjects, { subjectId: id, kind, origin: 'MANUAL' }] : state.subjects.filter((x) => x.subjectId !== id) };
+    }
+    if (changes.length > 0) p.onChange(changes);
+  };
+  const canChange = rows.some(({ id, entry, subject }) => (entry ? removeBlock(rules, student, id) : addBlock(rules, student, id, kindOf(subject))) === null);
+
   return (
     <>
       <table className="mt-3 w-full border-collapse [&_td]:border-t [&_td]:border-line">
         <thead>
           <tr className="bg-tint text-tint-fg">
-            <th className={`${th} w-8`} />
+            <th className={`${th} w-8`}>
+              <TickAll label={`Tick or untick all subjects of ${student.name}`} ticked={ticked} total={rows.length} canChange={canChange} onChange={setAll} />
+            </th>
             <th className={`${th} w-12`}>Sem</th>
             <th className={`${th} w-32`}>Code</th>
             <th className={th}>Subject name</th>
@@ -254,7 +298,15 @@ function BySubject(p: Readonly<Props>) {
         <table className="mt-3 w-full border-collapse [&_td]:border-t [&_td]:border-line">
           <thead>
             <tr className="bg-tint text-tint-fg">
-              <th className={`${th} w-8`} />
+              <th className={`${th} w-8`}>
+                <TickAll
+                  label={`Tick or untick all students for ${subject.code}`}
+                  ticked={ticked.length}
+                  total={writers.length}
+                  canChange={writers.some((s) => (s.subjects.some((x) => x.subjectId === subject.id) ? removeBlock(rules, s, subject.id) : addBlock(rules, s, subject.id, kindFor(s))) === null)}
+                  onChange={setAll}
+                />
+              </th>
               <th className={`${th} w-40`}>Reg. no.</th>
               <th className={th}>Student name</th>
               <th className={`${th} w-28`}>Registered as</th>
