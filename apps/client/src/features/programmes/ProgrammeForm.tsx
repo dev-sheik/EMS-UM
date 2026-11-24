@@ -14,9 +14,9 @@ import type { ProgrammeForm as FormState } from './formState';
 
 interface Props {
   kind: ProgrammeKind;
-  /** Text under the heading, for example "Under: Under Graduate â€º Engineering". */
+  /** Text under the heading, for example "Under: Under Graduate › Engineering". */
   context?: string;
-  /** Where this node sits, for example "Under Graduate â€º Engineering"; empty for a top-level node. */
+  /** Where this node sits, for example "Under Graduate › Engineering"; empty for a top-level node. */
   parentLabel?: string;
   form: FormState;
   /** True while a batch is being added: the regulation it follows can then be chosen. */

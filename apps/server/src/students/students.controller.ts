@@ -4,6 +4,7 @@ import type { Response } from 'express';
 import {
   STUDENT_PHOTO_MAX_BYTES,
   lookupCreateSchema,
+  REGISTER_CATEGORIES,
   registerGenerateSchema,
   registerManualSchema,
   studentCreateSchema,
@@ -110,11 +111,13 @@ export class StudentsController {
     @Query('sortBy') sortBy?: string,
     @Query('sortDir') sortDir?: string,
     @Query('startSerial') startSerial?: string,
+    @Query('admissionMode') admissionMode?: string,
   ): Promise<RegisterPreview> {
     const y = positiveInt(year);
     const b = positiveInt(branchId);
     if (y === undefined || b === undefined) throw new BadRequestException('Choose an academic year and a branch.');
-    return this.registerNumbers.preview(y, b, sortBy === 'ADMISSION_NO' ? 'ADMISSION_NO' : 'NAME', sortDir === 'DESC' ? 'DESC' : 'ASC', positiveInt(startSerial));
+    const mode = REGISTER_CATEGORIES.find((c) => c.value === admissionMode)?.value ?? 'REGULAR';
+    return this.registerNumbers.preview(y, b, sortBy === 'ADMISSION_NO' ? 'ADMISSION_NO' : 'NAME', sortDir === 'DESC' ? 'DESC' : 'ASC', positiveInt(startSerial), mode);
   }
 
   @Post('register-numbers/generate')

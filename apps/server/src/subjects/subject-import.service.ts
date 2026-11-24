@@ -185,10 +185,10 @@ function unreadableReason(file: Buffer, error: unknown): string {
   if (file.length === 0) return 'The file is empty. Save the workbook in Excel and choose it again.';
   // An old Excel (.xls) file keeps its extension when renamed to .xlsx but is not a zip package.
   if (head.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0]))) {
-    return 'This is an old Excel (.xls) file. Open it in Excel and use Save As â†’ Excel Workbook (.xlsx), then upload that.';
+    return 'This is an old Excel (.xls) file. Open it in Excel and use Save As → Excel Workbook (.xlsx), then upload that.';
   }
   if (!(head[0] === 0x50 && head[1] === 0x4b)) {
-    return 'This is not an Excel workbook (it may be a CSV or text file renamed to .xlsx). Open it in Excel and use Save As â†’ Excel Workbook (.xlsx).';
+    return 'This is not an Excel workbook (it may be a CSV or text file renamed to .xlsx). Open it in Excel and use Save As → Excel Workbook (.xlsx).';
   }
   const detail = error instanceof Error ? error.message : String(error);
   return `That file could not be read (${detail.slice(0, 120)}). Open it in Excel, save it again as Excel Workbook (.xlsx) and upload that copy.`;
@@ -294,7 +294,7 @@ export class SubjectImportService {
     if ('error' in major) fail(major.error);
     else {
       branchId = major.branch.id;
-      result.target = `${year ?? '?'} Â· ${major.branch.name} (${major.branch.code})`;
+      result.target = `${year ?? '?'} · ${major.branch.name} (${major.branch.code})`;
     }
 
     const input = emptySubject();
@@ -508,7 +508,7 @@ export class SubjectImportService {
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, loginId: true, code: true } }),
     ]);
     // Each branch once: its yearly copies (one per academic year) are the same branch.
-    const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' â€º ') }));
+    const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' › ') }));
     const staffMap = new Map<string, number>();
     for (const s of staff) {
       if (s.code) staffMap.set(s.code.toLowerCase(), s.id);

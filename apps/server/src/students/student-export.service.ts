@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const QUOTA: Record<string, string> = { MANAGEMENT: 'M', GOVERNMENT_MERIT: 'G', SPORTS: 'S', SEVEN_POINT_FIVE: '7.5', OTHERS: 'O' };
-const MODE: Record<string, string> = { REGULAR: 'O', REJOIN: 'R', TRANSFER: 'T', LATERAL: 'L' };
+const MODE: Record<string, string> = { REGULAR: 'O', REJOIN: 'R', TRANSFER: 'T', LATERAL: 'L', TRANSFER_CUM_REJOIN: 'TR' };
 
 /**
  * Exports students to an Excel workbook in the same columns the import reads, so a file can be edited and imported again.

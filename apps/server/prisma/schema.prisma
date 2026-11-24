@@ -622,6 +622,7 @@ enum AdmissionMode {
   REJOIN
   TRANSFER
   LATERAL
+  TRANSFER_CUM_REJOIN
 }
 
 enum StudentStatus {

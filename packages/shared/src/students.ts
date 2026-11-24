@@ -30,6 +30,7 @@ export const ADMISSION_MODES = [
   { value: 'REJOIN', label: 'Rejoin' },
   { value: 'TRANSFER', label: 'Transfer' },
   { value: 'LATERAL', label: 'Lateral' },
+  { value: 'TRANSFER_CUM_REJOIN', label: 'Transfer cum rejoin' },
 ] as const;
 export type AdmissionMode = (typeof ADMISSION_MODES)[number]['value'];
 
@@ -211,7 +212,7 @@ export const studentFieldsSchema = z
     nadAbcId: text('The NAD ABC ID', 40),
     boardingStatus: z.enum(['DAY_SCHOLAR', 'HOSTELLER']).nullable(),
     admissionQuota: z.enum(['MANAGEMENT', 'GOVERNMENT_MERIT', 'SPORTS', 'SEVEN_POINT_FIVE', 'OTHERS']).nullable(),
-    admissionMode: z.enum(['REGULAR', 'REJOIN', 'TRANSFER', 'LATERAL']),
+    admissionMode: z.enum(['REGULAR', 'REJOIN', 'TRANSFER', 'LATERAL', 'TRANSFER_CUM_REJOIN']),
     semesterAdmitted: semester('The semester admitted'),
     regulation: text('Regulation', 40),
     status: z.enum(['ALIVE', 'BREAK', 'DISCONTINUED']),

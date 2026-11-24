@@ -1,8 +1,10 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
+  REGISTER_CATEGORIES,
   REGISTER_NO_PATTERN,
   REGISTER_SERIAL_DIGITS,
   REGISTER_SERIAL_MAX,
+  type RegisterCategory,
   type RegisterGenerateInput,
   type RegisterGenerateResult,
   type RegisterPrefix,
@@ -29,6 +31,19 @@ const comparator = (sortBy: RegisterSortOrder, sortDir: RegisterSortDirection) =
 
 const serialText = (n: number) => String(n).padStart(REGISTER_SERIAL_DIGITS, '0');
 
+const categoryOf = (mode: RegisterCategory) => REGISTER_CATEGORIES.find((c) => c.value === mode) ?? REGISTER_CATEGORIES[0];
+
+/** Why `count` students cannot be numbered from `start`: past the end of the mode's range, or of the serial itself. */
+function serialProblems(category: (typeof REGISTER_CATEGORIES)[number], start: number, count: number): string[] {
+  const last = start + count - 1;
+  const problems: string[] = [];
+  if (category.end !== null && last > category.end) {
+    problems.push(`${category.label} numbers run from ${serialText(category.start)} to ${serialText(category.end)}; numbering ${count} students from ${serialText(start)} would go up to ${serialText(last)}.`);
+  }
+  if (last > REGISTER_SERIAL_MAX) problems.push(`Numbering ${count} students from ${serialText(start)} would go past ${REGISTER_SERIAL_MAX}.`);
+  return problems;
+}
+
 /** Giving students their register numbers: a whole branch at a time, or one student by hand. */
 @Injectable()
 export class RegisterNumbersService {
@@ -54,7 +69,7 @@ export class RegisterNumbersService {
   }
 
   /** What a run would do, so the prefix and the first numbers can be checked before anything is saved. */
-  async preview(academicYear: number, branchId: number, sortBy: RegisterSortOrder, sortDir: RegisterSortDirection, startSerial?: number): Promise<RegisterPreview> {
+  async preview(academicYear: number, branchId: number, sortBy: RegisterSortOrder, sortDir: RegisterSortDirection, startSerial?: number, mode: RegisterCategory = 'REGULAR'): Promise<RegisterPreview> {
     const branch = await this.branchOf(branchId);
     const parts = await this.prefixFor(academicYear, branch.code);
     const students = await this.prisma.student.findMany({
@@ -62,15 +77,16 @@ export class RegisterNumbersService {
       select: { id: true, name: true, admissionNo: true, registerNo: true, admissionMode: true },
     });
 
+    const category = categoryOf(mode);
     const numbered = students.filter((s) => s.registerNo !== null);
-    const lateralPending = students.filter((s) => s.registerNo === null && s.admissionMode === 'LATERAL').length;
-    const pending = students.filter((s) => s.registerNo === null && s.admissionMode !== 'LATERAL');
+    const pendingByMode = Object.fromEntries(REGISTER_CATEGORIES.map((c) => [c.value, students.filter((s) => s.registerNo === null && s.admissionMode === c.value).length])) as Record<RegisterCategory, number>;
+    const pending = students.filter((s) => s.registerNo === null && s.admissionMode === mode);
 
-    // Lateral-entry numbers are typed in by hand and may sit anywhere, so only the regular students set where the run starts.
-    let next = 1;
+    // Each mode counts on from the highest serial its own students have; with none yet, from the start of its range.
+    let next = category.start;
     if (parts.prefix) {
       for (const s of numbered) {
-        if (s.admissionMode === 'LATERAL' || !s.registerNo?.startsWith(parts.prefix)) continue;
+        if (s.admissionMode !== mode || !s.registerNo?.startsWith(parts.prefix)) continue;
         const serial = Number(s.registerNo.slice(parts.prefix.length));
         if (Number.isInteger(serial) && serial >= next) next = serial + 1;
       }
@@ -80,8 +96,7 @@ export class RegisterNumbersService {
     const problems: string[] = [];
     if (!parts.institutionCode) problems.push('The institution code is not set. Enter the 4-digit code in Institution Settings first.');
     if (!parts.branchCode) problems.push(`The branch code "${branch.code}" is not 3 digits. Correct it under Programmes & Branches first.`);
-    if (pending.length === 0) problems.push('Every regular student here already has a register number.');
-    if (pending.length > 0 && start + pending.length - 1 > REGISTER_SERIAL_MAX) problems.push(`Numbering ${pending.length} students from ${serialText(start)} would go past ${REGISTER_SERIAL_MAX}.`);
+    if (pending.length > 0) problems.push(...serialProblems(category, start, pending.length));
 
     const ordered = [...pending].sort(comparator(sortBy, sortDir));
     const rows = ordered.slice(0, PREVIEW_ROWS).map((s, i) => ({
@@ -96,19 +111,21 @@ export class RegisterNumbersService {
       academicYear,
       branchId,
       branchName: branch.name,
+      admissionMode: mode,
       sortBy,
       sortDir,
       startSerial: start,
       totalStudents: students.length,
       alreadyNumbered: numbered.length,
-      lateralPending,
+      pendingByMode,
+      inMode: students.filter((s) => s.admissionMode === mode).length,
       toNumber: pending.length,
       rows,
       problems,
     };
   }
 
-  /** Numbers every regular student of the branch and year who has none yet. All or nothing. */
+  /** Numbers every student of the chosen mode of admission in the branch and year who has none yet. All or nothing. */
   async generate(input: RegisterGenerateInput, actorId: number): Promise<RegisterGenerateResult> {
     const branch = await this.branchOf(input.branchId);
     const parts = await this.prefixFor(input.academicYear, branch.code);
@@ -119,14 +136,14 @@ export class RegisterNumbersService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        const category = categoryOf(input.admissionMode);
         const pending = await tx.student.findMany({
-          where: { academicYear: input.academicYear, branchId: input.branchId, registerNo: null, admissionMode: { not: 'LATERAL' } },
+          where: { academicYear: input.academicYear, branchId: input.branchId, registerNo: null, admissionMode: input.admissionMode },
           select: { id: true, name: true, admissionNo: true },
         });
-        if (pending.length === 0) throw new BadRequestException('Every regular student here already has a register number.');
-        if (input.startSerial + pending.length - 1 > REGISTER_SERIAL_MAX) {
-          throw new BadRequestException(`Numbering ${pending.length} students from ${serialText(input.startSerial)} would go past ${REGISTER_SERIAL_MAX}.`);
-        }
+        if (pending.length === 0) throw new BadRequestException(`Every ${category.label.toLowerCase()} student here already has a register number.`);
+        const problems = serialProblems(category, input.startSerial, pending.length);
+        if (problems.length > 0) throw new BadRequestException(problems.join(' '));
         pending.sort(comparator(input.sortBy, input.sortDir));
 
         let serial = input.startSerial;
@@ -141,7 +158,7 @@ export class RegisterNumbersService {
             action: 'REGISTER_NUMBERS_GENERATED',
             entity: 'student',
             entityId: `${input.academicYear}/${input.branchId}`,
-            details: { prefix: parts.prefix, sortBy: input.sortBy, sortDir: input.sortDir, count: pending.length, first, last },
+            details: { prefix: parts.prefix, admissionMode: input.admissionMode, sortBy: input.sortBy, sortDir: input.sortDir, count: pending.length, first, last },
           },
         });
         return { numbered: pending.length, first, last };

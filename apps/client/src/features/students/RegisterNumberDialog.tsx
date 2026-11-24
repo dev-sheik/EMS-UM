@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  REGISTER_CATEGORIES,
   REGISTER_NO_PATTERN,
   REGISTER_SERIAL_MAX,
   REGISTER_SORT_DIRECTIONS,
   REGISTER_SORT_ORDERS,
+  type RegisterCategory,
   type RegisterSortDirection,
   type RegisterSortOrder,
   type StudentNode,
@@ -57,6 +59,7 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
   const queryClient = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState<'bulk' | 'single'>('bulk');
+  const [mode, setMode] = useState<RegisterCategory>('REGULAR');
   const [sortBy, setSortBy] = useState<RegisterSortOrder>('NAME');
   const [sortDir, setSortDir] = useState<RegisterSortDirection>('ASC');
   // The box holds exactly what is typed (empty is allowed while editing); null means "use the suggested number".
@@ -74,13 +77,13 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
     if (!open && el.open) el.close();
   }, [open]);
 
-  const typed = startText !== null && /^\d{1,5}$/.test(startText) ? Number(startText) : undefined;
+  const typed = startText !== null && /^\d{1,3}$/.test(startText) ? Number(startText) : undefined;
   const typedValid = typed !== undefined && typed >= 1 && typed <= REGISTER_SERIAL_MAX;
   // Only ask the server once the user pauses, and keep showing the last answer meanwhile so nothing flickers.
   const wanted = useDebounced(typedValid ? typed : undefined, 350);
   const preview = useQuery({
-    queryKey: ['students', 'register-preview', year, branchId, sortBy, sortDir, wanted ?? null],
-    queryFn: () => studentsApi.registerPreview(year, branchId, sortBy, sortDir, wanted),
+    queryKey: ['students', 'register-preview', year, branchId, mode, sortBy, sortDir, wanted ?? null],
+    queryFn: () => studentsApi.registerPreview(year, branchId, sortBy, sortDir, wanted, mode),
     enabled: open && tab === 'bulk',
     placeholderData: keepPreviousData,
     staleTime: 0,
@@ -92,20 +95,29 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
   let startError = '';
   if (startText !== null) {
     if (startText === '') startError = 'Enter the starting number.';
-    else if (!typedValid) startError = 'The starting number must be between 1 and 99999.';
+    else if (!typedValid) startError = 'The starting number must be between 001 and 999.';
   }
-  const startShown = startText ?? (p ? String(p.startSerial) : '');
+  const startShown = startText ?? (p ? String(p.startSerial).padStart(3, '0') : '');
 
-  const key = p ? `${p.prefix}|${p.startSerial}|${sortBy}|${sortDir}` : '';
+  const key = p ? `${p.prefix}|${p.admissionMode}|${p.startSerial}|${sortBy}|${sortDir}` : '';
+  const category = REGISTER_CATEGORIES.find((c) => c.value === mode) ?? REGISTER_CATEGORIES[0];
+  /** Another mode of admission starts from its own range, so a number typed for the previous one is dropped. */
+  const chooseMode = (next: RegisterCategory) => {
+    setMode(next);
+    setStartText(null);
+    setConfirmedFor('');
+    setErrors([]);
+    setMessage('');
+  };
   const checked = p !== undefined && p.prefix !== '' && confirmedFor === key && !settling;
-  const canRun = checked && startError === '' && p.problems.length === 0;
+  const canRun = checked && startError === '' && p.problems.length === 0 && p.toNumber > 0;
 
   const done = () => void queryClient.invalidateQueries({ queryKey: ['students'] });
 
   const generate = useMutation({
     mutationFn: () =>
       studentsApi.registerGenerate({
-        academicYear: year, branchId, sortBy, sortDir, startSerial: p?.startSerial ?? 1, confirmedPrefix: p?.prefix ?? '',
+        academicYear: year, branchId, admissionMode: mode, sortBy, sortDir, startSerial: p?.startSerial ?? 1, confirmedPrefix: p?.prefix ?? '',
       }),
     onSuccess: (r) => {
       setErrors([]);
@@ -182,11 +194,19 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
         {tab === 'bulk' && (
           <>
             <p className="text-muted">
-              Gives a register number to every regular student of this branch and year who has none yet. Students who already have one are never changed.
-              Lateral-entry students are left out; number them one by one in the next tab. Fields marked <span className="text-bad">*</span> are required.
+              Gives a register number to every student of the chosen mode of admission in this branch and year who has none yet. Students who already have one are
+              never changed. Each mode numbers from its own range, so the groups never meet. Fields marked <span className="text-bad">*</span> are required.
             </p>
 
             <div className="mt-3 flex flex-wrap items-start gap-4">
+              <label className="grid gap-1">
+                <span className="text-xs text-muted">Mode of admission<Required /></span>
+                <select className={input} value={mode} onChange={(e) => chooseMode(e.target.value as RegisterCategory)}>
+                  {REGISTER_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
+                  ))}
+                </select>
+              </label>
               <label className="grid gap-1">
                 <span className="text-xs text-muted">Order by<Required /></span>
                 <select className={input} value={sortBy} onChange={(e) => setSortBy(e.target.value as RegisterSortOrder)}>
@@ -204,12 +224,13 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
                 <input
                   className={`${input} w-28 font-mono ${startError ? 'border-bad' : ''}`}
                   inputMode="numeric"
-                  maxLength={5}
+                  maxLength={3}
                   required
                   aria-invalid={startError !== ''}
                   value={startShown}
                   onFocus={(e) => e.currentTarget.select()}
-                  onChange={(e) => setStartText(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                  onChange={(e) => setStartText(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                  onBlur={() => startText !== null && /^\d{1,3}$/.test(startText) && setStartText(startText.padStart(3, '0'))}
                 />
               </label>
             </div>
@@ -231,9 +252,16 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
                 </div>
 
                 <p className="mt-3 text-muted">
-                  {p.totalStudents} students in this branch · {p.alreadyNumbered} already numbered · <b className="text-fg">{p.toNumber} to number now</b>
-                  {p.lateralPending > 0 && ` · ${p.lateralPending} lateral-entry without a number`}
+                  {p.totalStudents} students in this branch · {p.alreadyNumbered} already numbered · <b className="text-fg">{p.toNumber} {category.label.toLowerCase()} to number now</b>
                 </p>
+                {p.toNumber === 0 && (
+                  <p className="mt-2 rounded bg-tint px-3 py-2 text-muted">
+                    {p.inMode === 0
+                      ? `There are no ${category.label.toLowerCase()} students in ${branchName} for this batch.`
+                      : `All ${p.inMode} ${category.label.toLowerCase()} students here already have a register number.`}
+                  </p>
+                )}
+                {p.toNumber > 0 && <p className="mt-1 text-xs text-muted">Showing the {category.label.toLowerCase()} students of {branchName} who have no register number yet.</p>}
 
                 {p.problems.length > 0 && (
                   <ul className="mt-2 list-disc rounded bg-bad-bg py-2 pl-7 pr-3 text-bad">{p.problems.map((m) => <li key={m}>{m}</li>)}</ul>
@@ -307,7 +335,7 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
               <input
                 type="checkbox"
                 className="mt-0.5"
-                disabled={!p || p.problems.length > 0 || startError !== '' || settling}
+                disabled={!p || p.problems.length > 0 || p.toNumber === 0 || startError !== '' || settling}
                 checked={checked}
                 onChange={(e) => setConfirmedFor(e.target.checked ? key : '')}
               />
@@ -316,7 +344,7 @@ export function RegisterNumberDialog({ open, onClose, year, branchId, branchName
             <div className="mt-3 flex justify-end gap-2">
               <button type="button" className={plain} onClick={close}>Close</button>
               <button type="button" className={primary} disabled={!canRun || generate.isPending} onClick={() => generate.mutate()}>
-                {generate.isPending ? 'Numbering…' : `Generate ${p?.toNumber ?? 0} register numbers`}
+                {generate.isPending ? 'Numbering…' : `Generate ${p?.toNumber ?? 0} ${category.label.toLowerCase()} register numbers`}
               </button>
             </div>
           </>

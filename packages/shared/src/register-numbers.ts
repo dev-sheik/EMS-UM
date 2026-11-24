@@ -8,6 +8,21 @@ export const REGISTER_NO_PATTERN = /^\d{12,14}$/;
 export const REGISTER_SERIAL_DIGITS = 3;
 export const REGISTER_SERIAL_MAX = 99999;
 
+/**
+ * Register numbers are given by mode of admission, each from its own range of serials so that the groups never meet:
+ * regular from 001, transfer from 201, lateral entry from 301, rejoin from 501, transfer cum rejoin from 901.
+ * `end` is the last serial of the range (null: no limit).
+ */
+export const REGISTER_CATEGORIES = [
+  { value: 'REGULAR', label: 'Regular', start: 1, end: 200 },
+  { value: 'TRANSFER', label: 'Transfer', start: 201, end: 300 },
+  { value: 'LATERAL', label: 'Lateral entry', start: 301, end: 500 },
+  { value: 'REJOIN', label: 'Rejoin', start: 501, end: 900 },
+  { value: 'TRANSFER_CUM_REJOIN', label: 'Transfer cum rejoin', start: 901, end: null },
+] as const;
+export type RegisterCategory = (typeof REGISTER_CATEGORIES)[number]['value'];
+export const REGISTER_CATEGORY_VALUES = REGISTER_CATEGORIES.map((c) => c.value) as [RegisterCategory, ...RegisterCategory[]];
+
 export const REGISTER_SORT_ORDERS = [
   { value: 'NAME', label: 'Student name (A to Z), then admission number' },
   { value: 'ADMISSION_NO', label: 'Admission number' },
@@ -43,17 +58,21 @@ export interface RegisterPreview extends RegisterPrefix {
   academicYear: number;
   branchId: number;
   branchName: string;
+  /** The mode of admission this run numbers. */
+  admissionMode: RegisterCategory;
   sortBy: RegisterSortOrder;
   sortDir: RegisterSortDirection;
-  /** The serial the run starts from (one more than the highest already used with this prefix). */
+  /** The serial the run starts from: one more than the highest already used by this mode, else the start of its range. */
   startSerial: number;
   /** Students in this branch and year. */
   totalStudents: number;
   /** Students who already have a register number (they are never changed by a run). */
   alreadyNumbered: number;
-  /** Lateral-entry students without a number; these are numbered one by one by hand. */
-  lateralPending: number;
-  /** Students a run would number. */
+  /** Students without a number, by mode of admission. */
+  pendingByMode: Record<RegisterCategory, number>;
+  /** Students of the chosen mode in this branch and year, numbered or not. */
+  inMode: number;
+  /** Students a run would number: those of the chosen mode without a number. */
   toNumber: number;
   /** The numbers a run would give, in order (the first rows only). */
   rows: RegisterPreviewRow[];
@@ -64,6 +83,7 @@ export interface RegisterPreview extends RegisterPrefix {
 export const registerGenerateSchema = z.object({
   academicYear: z.number().int().min(2000).max(2100),
   branchId: z.number().int().positive(),
+  admissionMode: z.enum(REGISTER_CATEGORY_VALUES).default('REGULAR'),
   sortBy: z.enum(['NAME', 'ADMISSION_NO']),
   sortDir: z.enum(['ASC', 'DESC']),
   startSerial: z.number().int().min(1, { error: 'The starting number must be at least 1' }).max(REGISTER_SERIAL_MAX, { error: 'The starting number can be at most 99999' }),

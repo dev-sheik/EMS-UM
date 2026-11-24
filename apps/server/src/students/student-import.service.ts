@@ -101,6 +101,7 @@ const MODE: Record<string, AdmissionMode> = {
   r: 'REJOIN', rejoin: 'REJOIN',
   t: 'TRANSFER', transfer: 'TRANSFER',
   l: 'LATERAL', lateral: 'LATERAL',
+  tr: 'TRANSFER_CUM_REJOIN', transfercumrejoin: 'TRANSFER_CUM_REJOIN', 'transfer cum rejoin': 'TRANSFER_CUM_REJOIN',
 };
 
 /** "B-ve", "A1+", "AB +ve" and similar become the standard groups; anything that cannot be read is left blank with a note. */
@@ -286,7 +287,7 @@ export class StudentImportService {
     input.boardingStatus = choice('boardingStatus', 'Boarding status', BOARDING, '0 / Day scholar or 1 / Hosteller');
     input.hscMedium = choice('hscMedium', 'Medium', MEDIUM, '0 (Tamil) or 1 (Other)');
     input.admissionQuota = choice('admissionQuota', 'Admission quota', QUOTA, 'M (management), G (government), S (sports), 7.5 or O (others)');
-    input.admissionMode = choice('admissionMode', 'Mode of admission', MODE, 'O (regular), R (rejoin), T (transfer) or L (lateral)') ?? 'REGULAR';
+    input.admissionMode = choice('admissionMode', 'Mode of admission', MODE, 'O (regular), R (rejoin), T (transfer), L (lateral) or TR (transfer cum rejoin)') ?? 'REGULAR';
 
     const blood = bloodGroup(get('bloodGroup'));
     input.bloodGroup = blood.value;
