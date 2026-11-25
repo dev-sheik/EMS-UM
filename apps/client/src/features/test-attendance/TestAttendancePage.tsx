@@ -79,7 +79,8 @@ export default function TestAttendancePage() {
   const absentNow = absent ?? saved0;
   // The whole subject is what is saved; a hall filter only narrows what is shown, counted and printed.
   const all = useMemo(() => (studentsQuery.data?.students ?? []).map((s) => ({ ...s, present: !absentNow.has(s.studentId) })), [studentsQuery.data, absentNow]);
-  const halls = studentsQuery.data?.halls ?? [];
+  // Only the halls where this subject's students are seated, not every hall of the session's plan.
+  const halls = (studentsQuery.data?.halls ?? []).filter((h) => all.some((s) => s.hallId === h.id));
   const hallName = halls.find((h) => h.id === hallFilter)?.name ?? '';
   const students = hallFilter === null ? all : all.filter((s) => s.hallId === hallFilter);
   const absentees = students.filter((s) => !s.present);
@@ -208,14 +209,17 @@ export default function TestAttendancePage() {
                 <table className="w-full min-w-[480px] border-collapse text-[13px]">
                   <thead>
                     <tr className="text-left text-xs">
-                      {['Code', 'Subject name', 'Date', 'Reg.', 'Pres.', 'Abs.'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
+                      {['QP code', 'Subject name', 'Date', 'Reg.', 'Pres.', 'Abs.'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {papers.map((p) => (
                       <tr key={p.subjectId} aria-selected={paper?.subjectId === p.subjectId} onClick={() => choosePaper(p.subjectId)} className={`cursor-pointer border-t border-line ${paper?.subjectId === p.subjectId ? 'bg-tint' : 'hover:bg-tint/50'}`}>
-                        <td className="px-2 py-1.5 font-mono text-xs">{p.subjectCode}</td>
-                        <td className="px-2 py-1.5">{p.subjectName}<span className="text-muted"> · {p.branch}</span></td>
+                        <td className="px-2 py-1.5 font-mono text-xs">{p.qpCode || <span className="text-muted" title="This subject code has no QP code yet">–</span>}</td>
+                        <td className="px-2 py-1.5">
+                          {p.subjectName} <span className="font-mono text-xs">({p.subjectCode})</span>
+                          <span className="block text-xs text-muted">{p.branch}</span>
+                        </td>
                         <td className="px-2 py-1.5">{dmy(p.examDate)}{p.session ? ` ${sessionLabel(p.session)}` : ''}</td>
                         <td className="px-2 py-1.5 text-right">{p.registered}</td>
                         <td className="px-2 py-1.5 text-right">{p.taken ? p.present : '–'}</td>
@@ -244,16 +248,26 @@ export default function TestAttendancePage() {
               {!paper && <p className="text-muted">{emptyText}</p>}
               {paper && (
                 <>
-                  {hasSeats && (
-                    <div className="mb-3 flex items-center gap-2">
-                      <label htmlFor="ta-hall" className="text-xs text-muted">Hall</label>
-                      <select id="ta-hall" className="rounded border border-line bg-surface px-2 py-1 text-[13px]" value={hallFilter ?? ''} onChange={(e) => setHallFilter(e.target.value === '' ? null : Number(e.target.value))}>
-                        <option value="">All halls</option>
-                        {halls.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-                      </select>
-                      <span className="text-xs text-muted">From the saved seating plan; saving always covers the whole subject.</span>
-                    </div>
-                  )}
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <label htmlFor="ta-hall" className="text-xs text-muted">Hall</label>
+                    <select
+                      id="ta-hall"
+                      className="min-w-40 rounded border border-line bg-surface px-2 py-1 text-[13px] disabled:opacity-60"
+                      value={hallFilter ?? ''}
+                      disabled={!hasSeats}
+                      onChange={(e) => setHallFilter(e.target.value === '' ? null : Number(e.target.value))}
+                    >
+                      <option value="">All halls</option>
+                      {halls.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                    </select>
+                    <span className="text-xs text-muted">
+                      {hasSeats
+                        ? 'Mark the absentees hall by hall, as on the invigilator\'s sheet; saving always covers the whole subject.'
+                        : studentsQuery.isFetching
+                          ? 'Loading…'
+                          : 'This subject has no seats in a saved seating plan yet. Save the plan under Seating Plans to mark attendance hall by hall.'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('REPORT')} title={dirty ? 'Save first to print' : undefined}>Print Attendance Report</button>
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('LABELS')}>Print Answer Booklet Cover Label</button>

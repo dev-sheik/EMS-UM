@@ -50,6 +50,8 @@ export class TestAttendanceService {
       }),
       this.prisma.internalTestAttendance.groupBy({ by: ['subjectId', 'present'], where: { cycleId, testId }, _count: { _all: true } }),
     ]);
+    const qpRows = await this.prisma.subjectQpCode.findMany({ where: { subjectCode: { in: entries.map((e) => e.subject.code) } }, select: { subjectCode: true, qpCode: true } });
+    const qpOf = new Map(qpRows.map((q) => [q.subjectCode, q.qpCode]));
     const registered = new Map<number, number>();
     for (const r of await internalTestStudents(this.prisma, cycleId, entries.map((e) => e.subjectId))) {
       registered.set(r.subjectId, (registered.get(r.subjectId) ?? 0) + 1);
@@ -59,7 +61,7 @@ export class TestAttendanceService {
       const present = sheet(e.subjectId, true);
       const absent = sheet(e.subjectId, false);
       return {
-        subjectId: e.subjectId, subjectCode: e.subject.code, subjectName: e.subject.name, branch: e.subject.branch.name, examDate: isoDate(e.examDate),
+        subjectId: e.subjectId, subjectCode: e.subject.code, qpCode: qpOf.get(e.subject.code) ?? '', subjectName: e.subject.name, branch: e.subject.branch.name, examDate: isoDate(e.examDate),
         session: e.session, registered: registered.get(e.subjectId) ?? 0, taken: present + absent > 0, present, absent,
       };
     });
