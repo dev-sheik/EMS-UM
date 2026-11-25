@@ -7,8 +7,8 @@ import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
-const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
-const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]} · ${TERM[c.term]}${c.isCurrent ? ' (current)' : ''}`;
+/** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
+const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]}${c.isCurrent ? ' (current)' : ''}`;
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2 py-1.5';
 const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
@@ -148,7 +148,7 @@ export default function InternalMarksPage() {
   let emptyText = 'There is nothing to show for these choices.';
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
-  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There are no exam cycles yet. Add one under Setup → Exam Settings first.';
+  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There is no semester yet. Add its end-semester exam cycle under Setup → Exam Settings first.';
   else if (data && !data.rollExists) emptyText = 'No nominal roll has been saved for this cycle, batch and branch yet. Build it under Exam Preparation → Nominal Roll first.';
   else if (data && data.students.length === 0) emptyText = 'No students match these choices.';
 
@@ -180,9 +180,9 @@ export default function InternalMarksPage() {
 
       <div className="min-h-0 overflow-y-auto pb-2">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] items-end gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
-          <Field id="im-cycle" label="Exam cycle">
+          <Field id="im-cycle" label="Year · semester">
             <select id="im-cycle" className={inputCls} value={filter.cycleId ?? ''} onChange={(e) => choose({ cycleId: Number(e.target.value) })}>
-              {(start?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
+              {(start?.cycles ?? []).length === 0 && <option value="">No semesters yet</option>}
               {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </Field>

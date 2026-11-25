@@ -158,7 +158,7 @@ export default function ProgrammesPage() {
     onError: (error) => setErrors(errorLines(error)),
   });
   const clone = useMutation({
-    mutationFn: () => programmesApi.clone(activeId as number),
+    mutationFn: () => programmesApi.clone(activeId as number, year),
     onSuccess: (result) => {
       queryClient.setQueryData(['programmes', 'detail', result.id, year], result);
       afterChange(result.id);
@@ -300,7 +300,7 @@ export default function ProgrammesPage() {
           <>
             {!isNew && (
               <>
-                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this, with the details of every academic year (not what is under it)">
+                <button type="button" disabled={busy} onClick={() => clone.mutate()} className={`${btn} border-line bg-surface text-fg`} title="Copy this into this batch only, with this batch's details (not what is under it)">
                   Clone
                 </button>
                 <button

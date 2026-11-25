@@ -12,7 +12,7 @@ import { ExamApplicationsService } from '../exam-applications/exam-applications.
 import { SeatingLookupService } from '../seating-plans/seating-lookup.service.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
-import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
+import { semesterCycles, toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
@@ -29,11 +29,11 @@ export class TestAttendanceService {
   ) {}
 
   async screen(cycleId?: number, testId?: number): Promise<TestAttendanceScreen> {
-    const [cycles, setup] = await Promise.all([
+    const [allCycles, setup] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.tests.screen(),
     ]);
-    const chosen = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
+    const { cycles, chosen } = semesterCycles(allCycles, cycleId);
     const test = setup.tests.find((t) => t.id === testId) ?? setup.tests.find((t) => t.hasAttendance) ?? setup.tests[0];
     const data = await this.data(chosen?.id ?? null, test?.id ?? null);
     return { ...data, cycles: cycles.map(toCycleOption), tests: setup.tests };

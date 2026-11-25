@@ -108,7 +108,7 @@ export class ProgrammesService {
     const years = [...new Set(nodes.flatMap((n) => n.versionYears))].sort((a, b) => b - a);
     const year = requestedYear ?? years[0] ?? new Date().getFullYear();
     // Opens on the first level that already exists in that academic year.
-    const level = nodes.find((n) => n.kind === 'LEVEL' && (n.versionYears[0] ?? year) <= year) ?? nodes.find((n) => n.kind === 'LEVEL');
+    const level = nodes.find((n) => n.kind === 'LEVEL' && n.versionYears.includes(year)) ?? nodes.find((n) => n.kind === 'LEVEL');
     const id = selectedId ?? level?.id;
     const selected = id === undefined ? null : await this.find(id, year);
     return { nodes, years, year, selected };
@@ -269,10 +269,17 @@ export class ProgrammesService {
     return this.detail(id, year);
   }
 
-  /** Copies a node and all its yearly details under the same parent. Children are not copied. */
-  async clone(id: number, actorId: number): Promise<ProgrammeDetail> {
+  /**
+   * Copies a node under the same parent, with the details of one batch only: the year on screen (the details that apply to it
+   * become the copy's own for that year). Other batches do not get the copy. Without a year, every year's details are copied.
+   * Children are not copied.
+   */
+  async clone(id: number, actorId: number, year?: number): Promise<ProgrammeDetail> {
     const source = await this.prisma.programme.findUnique({ where: { id }, include: { versions: true } });
     if (!source) throw new NotFoundException('Programme not found');
+    const applying = year === undefined ? undefined : versionFor(source.versions, year);
+    const versions = year === undefined ? source.versions : applying ? [{ ...applying, academicYear: year }] : [];
+    if (year !== undefined && versions.length === 0) throw new BadRequestException(`It has no details for ${year} to copy.`);
 
     let code = `${source.code}-COPY`;
     for (let n = 2; await this.prisma.programme.findFirst({ where: { parentId: source.parentId, code } }); n++) {
@@ -293,7 +300,7 @@ export class ProgrammesService {
           shortName: source.shortName,
           sortOrder: (last?.sortOrder ?? 0) + 1,
           versions: {
-            create: source.versions.map((v) => ({
+            create: versions.map((v) => ({
               academicYear: v.academicYear,
               regulationYear: v.regulationYear,
               years: v.years,
@@ -307,11 +314,11 @@ export class ProgrammesService {
         },
       });
       await tx.auditLog.create({
-        data: { userId: actorId, action: 'PROGRAMME_CLONED', entity: 'programme', entityId: String(row.id), details: { from: id, code } },
+        data: { userId: actorId, action: 'PROGRAMME_CLONED', entity: 'programme', entityId: String(row.id), details: { from: id, code, academicYear: year ?? null } },
       });
       return row;
     });
-    return this.detail(copy.id);
+    return this.detail(copy.id, year);
   }
 
   /**

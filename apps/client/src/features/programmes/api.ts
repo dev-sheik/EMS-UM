@@ -18,7 +18,7 @@ export const programmesApi = {
   create: async (body: ProgrammeCreateInput) => (await api.post<ProgrammeDetail>('/programmes', body)).data,
   update: async (id: number, body: ProgrammeUpdateInput) =>
     (await api.put<ProgrammeDetail>(`/programmes/${id}`, body)).data,
-  clone: async (id: number) => (await api.post<ProgrammeDetail>(`/programmes/${id}/clone`)).data,
+  clone: async (id: number, year: number) => (await api.post<ProgrammeDetail>(`/programmes/${id}/clone`, null, { params: { year } })).data,
   /** For an academic year, gives each category of a level (or branch of a category) its own details from this record's configuration. */
   copyChildren: async (id: number, year: number) =>
     (await api.post<{ created: number; skipped: number }>(`/programmes/${id}/copy-children`, null, { params: { year } })).data,

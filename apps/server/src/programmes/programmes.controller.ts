@@ -63,8 +63,9 @@ export class ProgrammesController {
 
   @Post(':id/clone')
   @RequireAccess('programmes-branches', 'FULL')
-  clone(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser): Promise<ProgrammeDetail> {
-    return this.programmes.clone(id, actor.id);
+  clone(@Param('id', ParseIntPipe) id: number, @CurrentUser() actor: AuthUser, @Query('year') year?: string): Promise<ProgrammeDetail> {
+    const y = Number(year);
+    return this.programmes.clone(id, actor.id, Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : undefined);
   }
 
   /** Removes one academic year's own details. */

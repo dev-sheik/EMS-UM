@@ -16,8 +16,8 @@ import { errorLines } from '../../lib/errors';
 import { CoverLabels, TestAttendanceReport } from './TestAttendancePrint';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
-const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
-const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]} · ${TERM[c.term]}${c.isCurrent ? ' (current)' : ''}`;
+/** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
+const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]}${c.isCurrent ? ' (current)' : ''}`;
 const dmy = (iso: string) => (iso ? iso.split('-').reverse().join('-') : '');
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2 py-1.5';
@@ -164,7 +164,7 @@ export default function TestAttendancePage() {
   let emptyText = 'No subjects match these filters.';
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
-  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There are no exam cycles yet. Add one under Setup → Exam Settings first.';
+  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There is no semester yet. Add its end-semester exam cycle under Setup → Exam Settings first.';
   else if ((start?.tests.length ?? 0) === 0) emptyText = 'There are no internal tests yet. Add them under Setup → Internal Test Settings first.';
   else if ((data?.papers.length ?? 0) === 0) emptyText = 'No subject has a date for this test yet. Set dates under Exam Preparation → Internal Test Timetable first.';
 
@@ -172,9 +172,9 @@ export default function TestAttendancePage() {
     <>
       <div className="flex min-h-0 flex-col gap-3 print:hidden lg:h-full">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] items-end gap-3 rounded border border-line bg-surface px-3.5 py-3">
-          <Field id="ta-cycle" label="Exam cycle">
+          <Field id="ta-cycle" label="Year · semester">
             <select id="ta-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => choose({ cycleId: Number(e.target.value) })}>
-              {(start?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
+              {(start?.cycles ?? []).length === 0 && <option value="">No semesters yet</option>}
               {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </Field>
