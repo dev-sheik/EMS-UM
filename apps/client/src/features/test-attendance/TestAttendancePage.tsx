@@ -274,7 +274,7 @@ export default function TestAttendancePage() {
                   </p>
 
                   {students.length === 0 ? (
-                    <p className="mt-3 text-muted">{studentsQuery.isFetching ? 'Loading…' : 'Nobody is registered for this subject on the saved nominal roll.'}</p>
+                    <p className="mt-3 text-muted">{studentsQuery.isFetching ? 'Loading…' : 'No student of this subject\'s branch is in its semester.'}</p>
                   ) : (
                     <div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                       <fieldset disabled={!canEdit} className="contents">

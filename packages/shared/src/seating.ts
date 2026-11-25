@@ -106,7 +106,8 @@ interface Cursor {
  * when one of them runs out, the next paper takes its place, so the pair pattern never breaks. The pattern says how the two papers share the seats, a bench being two consecutive seats of a hall:
  * A,B → A,B puts A then B on every bench; A,B → B,A flips the order on every other bench; A,A → B,B gives whole
  * benches to one paper and alternates benches. FIT has no pattern: students simply fill the seats in order.
- * Only when the last papers are left and nothing remains to pair with does one paper take the remaining seats. The same input always gives the same plan.
+ * When the last paper is left with nothing to pair with (or there is only one paper), its students keep their own side
+ * and the other side's seats stay empty, so the pattern holds. The same input always gives the same plan.
  */
 export function generateSeating(input: {
   paperOrder: readonly string[];
@@ -132,11 +133,22 @@ export function generateSeating(input: {
   const cursor: Cursor = { hall: 0, seat: 0 };
   const seated = new Set<number>();
 
-  const place = (student: SeatStudent): boolean => {
+  /** Moves the cursor past full halls; false when no hall has a seat left. */
+  const settle = (): boolean => {
     while (cursor.hall < seatsOf.length && cursor.seat >= (seatsOf[cursor.hall]?.numbers.length ?? 0)) {
       cursor.hall++;
       cursor.seat = 0;
     }
+    return cursor.hall < seatsOf.length;
+  };
+  /** Leaves the seat under the cursor empty. */
+  const skip = (): boolean => {
+    if (!settle()) return false;
+    cursor.seat++;
+    return true;
+  };
+  const place = (student: SeatStudent): boolean => {
+    settle();
     const current = seatsOf[cursor.hall];
     if (!current) return false;
     const seatNo = current.numbers[cursor.seat] as number;
@@ -153,7 +165,8 @@ export function generateSeating(input: {
     for (const paper of papers) for (const s of paper) place(s);
   } else {
     // Two papers are on the benches at a time (A and B). When one runs out, the next paper in the order takes its place,
-    // so the pattern carries on; the other side only fills alone once no paper is left to pair with.
+    // so the pattern carries on. Once no paper is left to pair with, the empty side's seats are left empty, so students
+    // of the same paper never sit next to each other.
     let nextPaper = 0;
     const load = () => [...(papers[nextPaper++] ?? [])];
     let a = load();
@@ -163,13 +176,18 @@ export function generateSeating(input: {
     while (a.length + b.length > 0) {
       if (a.length === 0 && nextPaper < papers.length) a = load();
       if (b.length === 0 && nextPaper < papers.length) b = load();
+      if (!settle()) break;
       // The seat's position on its bench: 0 for the first seat, 1 for the second.
       const position = cursor.seat % 2;
       if (!first && position === 0) bench++;
       first = false;
       const wantsA =
         input.pattern === 'AB_AB' ? position === 0 : input.pattern === 'AB_BA' ? (bench % 2 === 0) === (position === 0) : bench % 2 === 0;
-      const queue = (wantsA ? a : b).length > 0 ? (wantsA ? a : b) : wantsA ? b : a;
+      const queue = wantsA ? a : b;
+      if (queue.length === 0) {
+        if (!skip()) break;
+        continue;
+      }
       if (!place(queue.shift() as SeatStudent)) break;
     }
   }

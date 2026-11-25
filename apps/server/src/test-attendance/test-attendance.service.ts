@@ -10,8 +10,8 @@ import type {
 } from '@ems/shared';
 import { ExamApplicationsService } from '../exam-applications/exam-applications.service.js';
 import { SeatingLookupService } from '../seating-plans/seating-lookup.service.js';
-import { Prisma } from '../generated/prisma/client.js';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
+import { internalTestStudents } from '../internal-tests/test-students.js';
 import { semesterCycles, toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -42,22 +42,18 @@ export class TestAttendanceService {
   /** The subjects dated on the test's timetable, with their registered students and attendance counts. */
   async data(cycleId: number | null, testId: number | null): Promise<TestAttendanceData> {
     if (cycleId === null || testId === null) return { cycleId, testId, papers: [] };
-    const [entries, counts, marked] = await Promise.all([
+    const [entries, marked] = await Promise.all([
       this.prisma.examInternalTimetableEntry.findMany({
         where: { cycleId, testId, NOT: { examDate: null } },
         include: { subject: { select: { code: true, name: true, branch: { select: { name: true } } } } },
         orderBy: [{ examDate: 'asc' }, { session: 'asc' }, { subject: { code: 'asc' } }],
       }),
-      this.prisma.$queryRaw<{ subjectId: number; n: number }[]>(Prisma.sql`
-        SELECT ns."subjectId" AS "subjectId", COUNT(DISTINCT rs."studentId")::int AS n
-        FROM nominal_roll_subjects ns
-        JOIN nominal_roll_students rs ON rs.id = ns."rollStudentId"
-        JOIN nominal_rolls r ON r.id = rs."rollId"
-        WHERE r."cycleId" = ${cycleId}
-        GROUP BY ns."subjectId"`),
       this.prisma.internalTestAttendance.groupBy({ by: ['subjectId', 'present'], where: { cycleId, testId }, _count: { _all: true } }),
     ]);
-    const registered = new Map(counts.map((c) => [c.subjectId, c.n]));
+    const registered = new Map<number, number>();
+    for (const r of await internalTestStudents(this.prisma, cycleId, entries.map((e) => e.subjectId))) {
+      registered.set(r.subjectId, (registered.get(r.subjectId) ?? 0) + 1);
+    }
     const sheet = (id: number, present: boolean) => marked.find((m) => m.subjectId === id && m.present === present)?._count._all ?? 0;
     const papers: TestAttendancePaper[] = entries.map((e) => {
       const present = sheet(e.subjectId, true);
@@ -70,15 +66,13 @@ export class TestAttendanceService {
     return { cycleId, testId, papers };
   }
 
-  /** The students registered for the subject in register number order, with their saved attendance (present when not taken). */
+  /** Every student who writes the subject (its branch and semester, no nominal roll) in register number order, with their saved attendance (present when not taken). */
   async students(cycleId: number, testId: number, subjectId: number): Promise<TestAttendanceStudents> {
-    const [rows, marks] = await Promise.all([
-      this.prisma.nominalRollStudent.findMany({
-        where: { roll: { cycleId }, subjects: { some: { subjectId } } },
-        select: { studentId: true, student: { select: { name: true, registerNo: true, admissionNo: true } } },
-      }),
+    const [writers, marks] = await Promise.all([
+      internalTestStudents(this.prisma, cycleId, [subjectId]),
       this.prisma.internalTestAttendance.findMany({ where: { cycleId, testId, subjectId } }),
     ]);
+    const rows = writers.map((w) => ({ studentId: w.student.id, student: w.student }));
     const entry = await this.prisma.examInternalTimetableEntry.findUnique({ where: { cycleId_testId_subjectId: { cycleId, testId, subjectId } } });
     const plan = entry?.examDate && entry.session ? await this.seating.forSession({ cycleId, kind: 'INTERNAL_TEST', testId, date: entry.examDate, session: entry.session }) : null;
     const byStudent = new Map(marks.map((m) => [m.studentId, m.present]));
@@ -97,9 +91,9 @@ export class TestAttendanceService {
       this.prisma.examInternalTimetableEntry.findUnique({ where: { cycleId_testId_subjectId: { cycleId: input.cycleId, testId: input.testId, subjectId: input.subjectId } } }),
     ]);
     if (!entry || entry.examDate === null) throw new BadRequestException('That subject is not on the test timetable any more. Reload the screen.');
-    if (students.length === 0) throw new NotFoundException('That subject has no registered students. Reload the screen.');
+    if (students.length === 0) throw new NotFoundException('No student of that subject\'s branch is in its semester. Reload the screen.');
     const registered = new Set(students.map((s) => s.studentId));
-    if (input.entries.some((e) => !registered.has(e.studentId))) throw new BadRequestException('A student is not registered for this subject. Reload the screen.');
+    if (input.entries.some((e) => !registered.has(e.studentId))) throw new BadRequestException('A student does not write this subject. Reload the screen.');
     await this.prisma.$transaction(async (tx) => {
       const where = { cycleId: input.cycleId, testId: input.testId, subjectId: input.subjectId };
       await tx.internalTestAttendance.deleteMany({ where });
