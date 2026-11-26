@@ -106,7 +106,7 @@ export class NominalRollService {
     }
 
     const offered = await this.prisma.subject.findMany({
-      where: { branchId: filter.branchId, academicYear: cycle.year },
+      where: { branchId: filter.branchId, academicYear: filter.batchYear },
       orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
     });
 
@@ -238,7 +238,7 @@ export class NominalRollService {
     if (!student) throw new NotFoundException('Student not found');
     const semesterNo = studentSemester(cycle, student.academicYear, student.semesterAdmitted);
     const rows = await this.prisma.subject.findMany({
-      where: { branchId: student.branchId, subjectType: 'OPTIONAL', semesterNo: { lte: semesterNo, gte: 1 }, academicYear: { lte: cycle.year } },
+      where: { branchId: student.branchId, subjectType: 'OPTIONAL', semesterNo: { lte: semesterNo, gte: 1 }, academicYear: student.academicYear },
       orderBy: [{ semesterNo: 'asc' }, { academicYear: 'desc' }, { serialNo: 'asc' }, { code: 'asc' }],
     });
     const seen = new Set<string>();
@@ -295,7 +295,7 @@ export class NominalRollService {
     const semesters = [...new Set(input.students.map((s) => s.semesterNo))];
     const subjectIds = [...new Set(input.students.flatMap((s) => s.subjects.map((x) => x.subjectId)))];
     const [offered, registered, swaps] = await Promise.all([
-      this.prisma.subject.findMany({ where: { branchId: input.branchId, academicYear: cycle.year, semesterNo: { in: semesters } } }),
+      this.prisma.subject.findMany({ where: { branchId: input.branchId, academicYear: input.batchYear, semesterNo: { in: semesters } } }),
       this.prisma.subject.findMany({ where: { id: { in: subjectIds } }, select: { id: true, subjectType: true } }),
       this.prisma.studentSubjectChange.findMany({ where: { cycleId: cycle.id, status: 'ACTIVE', studentId: { in: input.students.map((s) => s.studentId) } } }),
     ]);
@@ -379,7 +379,7 @@ export class NominalRollService {
     const semesters = [...new Set(students.map((s) => s.semesterNo))];
     const offered = semesters.length
       ? await this.prisma.subject.findMany({
-          where: { branchId, academicYear: cycle.year, semesterNo: { in: semesters } },
+          where: { branchId, academicYear: filter.batchYear ?? undefined, semesterNo: { in: semesters } },
           orderBy: [{ semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
         })
       : [];
