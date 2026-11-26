@@ -23,7 +23,10 @@ export interface DummyPaper {
   numbered: number;
   fromNo: number | null;
   toNo: number | null;
-  bookRefNo: string;
+  /** The paper's B.R.No. (bundle reference number): given by the paper's place in the cycle's exam order, kept once saved. */
+  bundleRefNo: string;
+  /** The programmes of the subjects that share the paper, for example B.TECH-AIDS; several are joined with a comma. */
+  programmes: string;
 }
 
 export interface DummyData {
@@ -49,7 +52,8 @@ export interface DummyStudent {
 
 export interface DummyStudents {
   qpCode: string;
-  bookRefNo: string;
+  /** The paper's B.R.No., the same as in the papers list. */
+  bundleRefNo: string;
   students: DummyStudent[];
 }
 
@@ -62,7 +66,6 @@ export const dummySaveSchema = z
   .object({
     cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
     qpCode: z.string().trim().min(1, { error: 'Choose the question paper' }).max(30),
-    bookRefNo: z.string().trim().max(40, { error: 'The B.R.No. can be up to 40 characters' }),
     assignments: z
       .array(z.object({ studentId: z.number().int().positive(), dummyNo: z.number().int().min(1).max(99_999_999) }))
       .min(1, { error: 'There is nothing to save' })
@@ -80,6 +83,41 @@ export const dummySaveSchema = z
   });
 export type DummySaveInput = z.infer<typeof dummySaveSchema>;
 
+/**
+ * The start of the cycle's B.R.Nos: BR, the last two digits of the cycle's year, then OS (odd semester end exam),
+ * ES (even semester end exam) or SP (supplementary), for example BR26ES. A number from 001 follows, as in BR26ES001.
+ */
+export function bundleRefPrefix(cycle: { year: number; semester: 'ODD' | 'EVEN'; term: 'END_SEMESTER' | 'SUPPLEMENTARY' }): string {
+  const kind = cycle.term === 'SUPPLEMENTARY' ? 'SP' : cycle.semester === 'ODD' ? 'OS' : 'ES';
+  return `BR${String(cycle.year % 100).padStart(2, '0')}${kind}`;
+}
+
+/**
+ * The B.R.No. of every paper of a cycle. `papers` come in exam order (date, session, Q.P. code): the first paper is
+ * 001, the next 002 and so on, so a day's papers are numbered one after another and the next day carries on. A paper
+ * whose numbering is already saved keeps its saved B.R.No.; the others take their place in the order, skipping a
+ * number a saved paper already holds, so no two papers share one.
+ */
+export function assignBundleRefs(prefix: string, papers: readonly { qpCode: string; saved: string }[]): Map<string, string> {
+  const taken = new Set<number>();
+  for (const p of papers) {
+    const m = p.saved.startsWith(prefix) ? /^\d{3,}$/.exec(p.saved.slice(prefix.length)) : null;
+    if (m) taken.add(Number(m[0]));
+  }
+  const refs = new Map<string, string>();
+  papers.forEach((p, i) => {
+    if (p.saved !== '') {
+      refs.set(p.qpCode, p.saved);
+      return;
+    }
+    let n = i + 1;
+    while (taken.has(n)) n++;
+    taken.add(n);
+    refs.set(p.qpCode, `${prefix}${String(n).padStart(3, '0')}`);
+  });
+  return refs;
+}
+
 /** Fisher-Yates shuffle of a copy; `random` returns a number in [0, 1). */
 function shuffled<T>(items: T[], random: () => number): T[] {
   const copy = [...items];
@@ -90,16 +128,18 @@ function shuffled<T>(items: T[], random: () => number): T[] {
   return copy;
 }
 
+/** Sequence shuffle works in runs of this many consecutive dummy numbers. */
+export const SEQUENCE_BLOCK = 10;
+
 /**
  * Gives each student a number from `fromNo` upward. Students must already be in register number order.
- * Ordered: in order. Random: the same numbers in a random order. Sequence: students are split into covers of
- * `coverSize` in order and each cover takes one block of consecutive numbers, with the blocks shuffled between covers.
+ * Ordered: in order. Random: the same numbers in a random order. Sequence: students are taken in order, ten at a time,
+ * and each ten gets one run of ten consecutive numbers; the runs themselves are picked in a random order.
  */
 export function assignDummyNumbers(
   studentIds: number[],
   fromNo: number,
   mode: DummyMode,
-  coverSize: number,
   random: () => number = Math.random,
 ): { studentId: number; dummyNo: number }[] {
   const numbers = studentIds.map((_, i) => fromNo + i);
@@ -107,21 +147,22 @@ export function assignDummyNumbers(
   if (mode === 'RANDOM') {
     order = shuffled(numbers, random);
   } else if (mode === 'SEQUENCE') {
-    const size = Math.max(1, coverSize);
     const blocks: number[][] = [];
-    for (let i = 0; i < numbers.length; i += size) blocks.push(numbers.slice(i, i + size));
-    const pool = shuffled(blocks, random);
-    // The last cover may be short: it takes whichever block has the same length.
-    const lastShort = blocks.length > 0 && (blocks.at(-1) as number[]).length !== size;
-    if (lastShort) {
-      const short = blocks.at(-1) as number[];
-      const rest = pool.filter((b) => b !== short);
-      order = [...rest.flat(), ...short];
-    } else {
-      order = pool.flat();
-    }
+    for (let i = 0; i < numbers.length; i += SEQUENCE_BLOCK) blocks.push(numbers.slice(i, i + SEQUENCE_BLOCK));
+    // A last run that is short keeps the last numbers, so only the full runs are shuffled among themselves.
+    const lastShort = blocks.length > 0 && (blocks.at(-1) as number[]).length !== SEQUENCE_BLOCK;
+    const short = lastShort ? (blocks.pop() as number[]) : [];
+    let pool = shuffled(blocks, random);
+    // A shuffle that lands on the original order would look like Ordered: move the first run to the end instead.
+    if (pool.length > 1 && pool.every((b, i) => b === blocks[i])) pool = [...pool.slice(1), pool[0] as number[]];
+    order = [...pool.flat(), ...short];
   }
   return studentIds.map((studentId, i) => ({ studentId, dummyNo: order[i] as number }));
+}
+
+/** Whether a sequence shuffle can change anything: it needs at least two full runs of ten numbers. */
+export function canSequenceShuffle(students: number): boolean {
+  return Math.floor(students / SEQUENCE_BLOCK) >= 2;
 }
 
 /** The covers of a numbered paper: consecutive scripts grouped `coverSize` at a time, as number ranges. */

@@ -190,6 +190,14 @@ body {
 .page-application {
   page: application;
 }
+/* The book reference (B.R.No. slips) is drawn to exact millimetres on A4 landscape, so the page has no margin of its own. */
+@page bundle-reference {
+  size: A4 landscape;
+  margin: 0;
+}
+.page-bundle-reference {
+  page: bundle-reference;
+}
 .application-sheet {
   break-after: page;
 }

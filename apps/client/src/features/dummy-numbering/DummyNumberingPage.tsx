@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   EXAM_SESSIONS,
   assignDummyNumbers,
+  canSequenceShuffle,
   sessionLabel,
   type CycleOption,
   type DummyData,
@@ -48,9 +49,9 @@ export default function DummyNumberingPage() {
   const [date, setDate] = useState('');
   const [session, setSession] = useState('');
   const [qpCode, setQpCode] = useState<string | null>(null);
-  const [fromNo, setFromNo] = useState<number | null>(null);
+  // undefined: not typed yet (show the saved start, if the paper is numbered); null: cleared by the user.
+  const [fromNo, setFromNo] = useState<number | null | undefined>(undefined);
   const [toNo, setToNo] = useState<number | null>(null);
-  const [bookRef, setBookRef] = useState<string | null>(null);
   const [preview, setPreview] = useState<Map<number, number> | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -79,14 +80,14 @@ export default function DummyNumberingPage() {
   const savedNumbers = students.map((s) => s.dummyNo).filter((n): n is number => n !== null);
   const shownNumber = (id: number, saved: number | null) => preview?.get(id) ?? saved;
   const shownAll = students.map((s) => shownNumber(s.studentId, s.dummyNo)).filter((n): n is number => n !== null);
-  const bookRefValue = bookRef ?? studentsQuery.data?.bookRefNo ?? '';
-  const fromValue = fromNo ?? paper?.fromNo ?? 1;
+  // Given automatically by the paper's place in the cycle's exam order, and kept once saved.
+  const bundleRefValue = studentsQuery.data?.bundleRefNo ?? paper?.bundleRefNo ?? '';
+  const fromValue: number | null = fromNo === undefined ? (paper?.fromNo ?? null) : fromNo;
 
   const changePaper = (code: string) => {
     setQpCode(code);
-    setFromNo(null);
+    setFromNo(undefined);
     setToNo(null);
-    setBookRef(null);
     setPreview(null);
     setErrors([]);
     setSaved(false);
@@ -103,7 +104,6 @@ export default function DummyNumberingPage() {
         await api.put<DummyData>('/dummy-numbering', {
           cycleId,
           qpCode: paper?.qpCode,
-          bookRefNo: bookRefValue,
           assignments: students.map((s) => ({ studentId: s.studentId, dummyNo: shownNumber(s.studentId, s.dummyNo) as number })),
         })
       ).data,
@@ -160,12 +160,27 @@ export default function DummyNumberingPage() {
 
   const assign = (mode: DummyMode) => {
     if (students.length === 0) return;
+    if (fromValue === null || fromValue < 1) {
+      setErrors(['Enter the starting number (From) first.']);
+      return;
+    }
     if (toNo !== null && toNo - fromValue + 1 < students.length) {
       setErrors([`The range ${fromValue} to ${toNo} holds ${Math.max(0, toNo - fromValue + 1)} numbers, but ${students.length} students need one.`]);
       return;
     }
+    // A dummy number is used once in the cycle: the new numbers may not overlap another paper's.
+    const last = fromValue + students.length - 1;
+    const clash = (data?.papers ?? []).find((p) => p.qpCode !== paper?.qpCode && p.fromNo !== null && p.toNo !== null && fromValue <= p.toNo && last >= p.fromNo);
+    if (clash) {
+      setErrors([`${fromValue} to ${last} overlaps the numbers ${clash.fromNo} to ${clash.toNo} already given to ${clash.qpCode}. Start after ${clash.toNo} or choose another range.`]);
+      return;
+    }
+    if (mode === 'SEQUENCE' && !canSequenceShuffle(students.length)) {
+      setErrors([`Sequence shuffle gives each ten students a run of ten consecutive numbers and mixes the runs, and ${students.length} students make fewer than two full runs of ten, so it would give the same result as Ordered. Use Random shuffle instead.`]);
+      return;
+    }
     if (savedNumbers.length > 0 && preview === null && !window.confirm('This paper already has dummy numbers. Number it again?')) return;
-    const result = assignDummyNumbers(students.map((s) => s.studentId), fromValue, mode, coverSize);
+    const result = assignDummyNumbers(students.map((s) => s.studentId), fromValue, mode);
     setPreview(new Map(result.map((r) => [r.studentId, r.dummyNo])));
     setErrors([]);
     setSaved(false);
@@ -227,7 +242,7 @@ export default function DummyNumberingPage() {
                         <td className="px-2 py-1.5 text-right">{p.appeared}</td>
                         <td className="px-2 py-1.5">{p.fromNo ?? ''}</td>
                         <td className="px-2 py-1.5">{p.toNo ?? ''}</td>
-                        <td className="px-2 py-1.5">{p.bookRefNo}</td>
+                        <td className="px-2 py-1.5">{p.bundleRefNo}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -247,9 +262,9 @@ export default function DummyNumberingPage() {
               {paper && (
                 <>
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-x-4 gap-y-3">
-                    <Field id="dn-from" label="From"><AmountInput id="dn-from" decimals={0} className={inputCls} value={fromValue} onChange={(v) => setFromNo(v ?? 1)} /></Field>
+                    <Field id="dn-from" label="From"><AmountInput id="dn-from" decimals={0} className={inputCls} placeholder="Starting number" value={fromValue} onChange={setFromNo} /></Field>
                     <Field id="dn-to" label="To (optional)"><AmountInput id="dn-to" decimals={0} className={inputCls} value={toNo} onChange={setToNo} /></Field>
-                    <Field id="dn-ref" label="B.R.No."><input id="dn-ref" className={inputCls} maxLength={40} value={bookRefValue} onChange={(e) => (setBookRef(e.target.value), setSaved(false))} /></Field>
+                    <Field id="dn-ref" label="B.R.No. (automatic)"><input id="dn-ref" readOnly className={`${inputCls} bg-surface-2 font-mono`} value={bundleRefValue} title="Given automatically, in order of exam date and session" /></Field>
                   </div>
                   <p className="mt-2 text-[12.5px] text-muted">
                     {students.length} students · {coverSize} scripts per cover{screen.data?.scriptsPerCover ? '' : ' (not set in Exam Settings; 25 used)'}.
@@ -259,7 +274,7 @@ export default function DummyNumberingPage() {
                     <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('ORDERED')}>Ordered</button>
                     <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('RANDOM')}>Random shuffle</button>
                     <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('SEQUENCE')}>Sequence shuffle</button>
-                    <button type="button" className={`${btn} ${primary}`} disabled={preview === null && bookRef === null ? true : save.isPending || shownAll.length !== students.length} onClick={() => save.mutate()}>
+                    <button type="button" className={`${btn} ${primary}`} disabled={preview === null || save.isPending || shownAll.length !== students.length} onClick={() => save.mutate()}>
                       {save.isPending ? 'Saving…' : 'Save'}
                     </button>
                     <button type="button" className={`${plain} text-bad`} disabled={savedNumbers.length === 0 || clear.isPending} onClick={() => window.confirm(`Clear the dummy numbers of ${paper.qpCode}?`) && clear.mutate()}>Clear</button>
@@ -305,11 +320,11 @@ export default function DummyNumberingPage() {
       </div>
 
       {printing && paper && (
-        <div className="page-application hidden print:block">
+        <div className={`${printing.kind === 'BOOKREF' ? 'page-bundle-reference' : 'page-application'} hidden print:block`}>
           {printing.kind === 'STICKERS' ? (
             <StickerSheets numbers={[...shownAll].sort((a, b) => a - b)} qpCode={paper.qpCode} />
           ) : (
-            printing.setup && <BookReference setup={printing.setup} qpCode={paper.qpCode} subject={paper.subjectName} bookRefNo={bookRefValue} numbers={shownAll} coverSize={coverSize} />
+            printing.setup && <BookReference setup={printing.setup} paper={paper} bundleRefNo={bundleRefValue} numbers={shownAll} coverSize={coverSize} />
           )}
         </div>
       )}

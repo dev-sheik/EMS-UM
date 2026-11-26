@@ -1155,7 +1155,8 @@ model DummyNumber {
   studentId   Int
   student     Student   @relation(fields: [studentId], references: [id], onDelete: Restrict)
   dummyNo     Int
-  bookRefNo   String    @default("")
+  /// The B.R.No. of the paper, given automatically on the first save: BR, the cycle's year, OS / ES / SP and a number from 001 in the cycle.
+  bundleRefNo String    @default("")
   createdAt   DateTime  @default(now())
   createdById Int?
 
