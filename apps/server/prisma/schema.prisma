@@ -1248,6 +1248,10 @@ model ExternalMark {
   status          ExternalMarkStatus @default(MARK)
   /// Empty unless the status is MARK.
   mark            Decimal?           @db.Decimal(6, 2)
+  /// The valuation mark (VAL) the end semester mark was converted from, when it came from the mark sheet upload.
+  valuationMark   Decimal?           @db.Decimal(6, 2)
+  /// The online exam mark (OEX) added to the valuation mark, when it came from the mark sheet upload.
+  onlineExamMark  Decimal?           @db.Decimal(6, 2)
   /// Marks added by moderation; they count towards the total.
   moderationMarks Decimal            @default(0) @db.Decimal(6, 2)
   moderationRunId Int?

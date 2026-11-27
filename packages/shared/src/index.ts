@@ -34,6 +34,7 @@ export * from './exam-attendance.js';
 export * from './test-attendance.js';
 export * from './internal-marks.js';
 export * from './student-results.js';
+export * from './mark-entry.js';
 export * from './moderation.js';
 export * from './grade-sheet.js';
 export * from './strength-report.js';

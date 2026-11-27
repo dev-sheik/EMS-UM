@@ -110,11 +110,12 @@ export class StudentResultsService {
         changes.push({ subject: code, field: 'external', from: was, to: externalText(cell) });
         if (e.status === 'NONE') {
           // Moderation marks stay with the row; without any, the row is removed.
-          if (before && Number(before.moderationMarks) > 0) await tx.externalMark.update({ where: { id: before.id }, data: { status: 'MARK', mark: null, updatedById: actorId } });
+          if (before && Number(before.moderationMarks) > 0) await tx.externalMark.update({ where: { id: before.id }, data: { status: 'MARK', mark: null, valuationMark: null, onlineExamMark: null, updatedById: actorId } });
           else await tx.externalMark.deleteMany({ where: { ...base, subjectId: e.subjectId } });
           continue;
         }
-        const data = { status: e.status, mark: cell.mark, updatedById: actorId };
+        // A mark typed here replaces the uploaded valuation, so the VAL and OEX it came from no longer apply.
+        const data = { status: e.status, mark: cell.mark, valuationMark: null, onlineExamMark: null, updatedById: actorId };
         await tx.externalMark.upsert({ where: { cycleId_studentId_subjectId: { ...base, subjectId: e.subjectId } }, create: { ...base, subjectId: e.subjectId, ...data }, update: data });
       }
       if (changes.length > 0) {

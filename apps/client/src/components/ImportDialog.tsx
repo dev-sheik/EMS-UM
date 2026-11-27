@@ -19,8 +19,14 @@ interface Props {
   /** The blank workbook. */
   template: () => Promise<Blob>;
   templateName: string;
+  /** Text of the template button. */
+  templateLabel?: string;
+  /** False hides "skip rows with problems": the file is saved only when every row is correct. */
+  allowSkip?: boolean;
   /** Heading of the "Code" column in the result table. */
   codeLabel?: string;
+  /** Heading of the "Name" column in the result table. */
+  nameLabel?: string;
 }
 
 const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
@@ -29,7 +35,7 @@ const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
  * Upload an Excel list. The file is checked first and the result is listed row by row. By default it is saved only when
  * every row is correct; "skip rows with problems" saves the correct ones and leaves the rest for the user to fix and upload again.
  */
-export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey, upload, template, templateName, codeLabel = 'Code' }: Props) {
+export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey, upload, template, templateName, allowSkip = true, templateLabel = 'Download blank template', codeLabel = 'Code', nameLabel = 'Name' }: Props) {
   const queryClient = useQueryClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -112,7 +118,7 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
   if (result) {
     if (done) summary = bad > 0 ? `Imported ${result.imported} ${noun}. ${bad} rows with problems were skipped.` : `Imported ${result.imported} ${noun}.`;
     else if (allValid) summary = `All ${result.total} rows are correct and ready to import.`;
-    else summary = `${bad} of ${result.total} rows have problems. ${result.valid} are correct. Nothing has been saved yet.`;
+    else summary = `${bad} of ${result.total} rows have problems. ${result.valid} are correct. Nothing has been saved yet${allowSkip ? '' : ': fix the rows below and upload the sheet again'}.`;
   }
   const tone = result && (done || allValid) ? 'bg-ok-bg text-ok' : 'bg-bad-bg text-bad';
 
@@ -143,7 +149,7 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
             className="max-w-full text-xs"
           />
           <button type="button" onClick={() => void downloadTemplate()} className={`${btn} border-line bg-surface text-fg`}>
-            Download blank template
+            {templateLabel}
           </button>
         </div>
 
@@ -166,7 +172,7 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
               {summary}
             </div>
 
-            {!done && bad > 0 && result.valid > 0 && (
+            {allowSkip && !done && bad > 0 && result.valid > 0 && (
               <label className="mt-2 flex items-start gap-2">
                 <input type="checkbox" className="mt-0.5" checked={skipInvalid} onChange={(e) => setSkipInvalid(e.target.checked)} />
                 <span>
@@ -184,7 +190,7 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
                     <tr className="border-b border-line">
                       <th className="px-2 py-1">Row</th>
                       <th className="px-2 py-1">{codeLabel}</th>
-                      <th className="px-2 py-1">Name</th>
+                      <th className="px-2 py-1">{nameLabel}</th>
                       <th className="px-2 py-1">Goes to</th>
                       <th className="px-2 py-1">Problems / notes</th>
                     </tr>

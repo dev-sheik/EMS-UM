@@ -67,6 +67,7 @@ export const MENUS = [
     key: 'results',
     name: 'Results',
     modules: [
+      { key: 'mark-entry', code: 'RS-04', name: 'Mark Entry', type: 'LEVELED' },
       { key: 'moderation', code: 'RS-01', name: 'Moderation', type: 'LEVELED' },
       { key: 'individual-mark-entry', code: 'RS-02', name: 'Individual Mark Entry', type: 'LEVELED' },
       { key: 'consolidated-grade-sheet', code: 'RS-03', name: 'Consolidated Grade Sheet (UG)', type: 'LEVELED' },

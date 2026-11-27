@@ -14,6 +14,7 @@ import {
 } from '@ems/shared';
 import type { ExamCycle, Student } from '../generated/prisma/client.js';
 import { loadInstitution, loadProgrammeFees } from '../exam-applications/programme-fees.js';
+import { pendingArrears } from './arrears.js';
 import { sameRegulation, toCycleOption, toRollSubject } from './nominal-roll.helpers.js';
 import { applicableVersion, loadChain } from '../programmes/versions.js';
 import { LookupsService } from '../lookups/lookups.service.js';
@@ -115,6 +116,9 @@ export class NominalRollService {
     const swapsByStudent = new Map<number, typeof swaps>();
     for (const w of swaps) swapsByStudent.set(w.studentId, [...(swapsByStudent.get(w.studentId) ?? []), w]);
 
+    // Arrears: subjects not yet cleared in the earlier cycles, from their stored results (Results → Mark Entry).
+    const arrears = await pendingArrears(this.prisma, cycle, students.map((s) => s.id));
+
     const draft: DraftStudent[] = [];
     for (const student of students) {
       const semesterNo = studentSemester(cycle, filter.batchYear, student.semesterAdmitted);
@@ -132,6 +136,9 @@ export class NominalRollService {
         const at = subjects.findIndex((x) => x.subjectId === w.actualSubjectId);
         if (at >= 0) subjects.splice(at, 1);
         if (!subjects.some((x) => x.subjectId === w.changedSubjectId)) subjects.push({ subjectId: w.changedSubjectId, kind: 'REGULAR', origin: 'AUTO' });
+      }
+      for (const subjectId of arrears.get(student.id) ?? []) {
+        if (!subjects.some((x) => x.subjectId === subjectId)) subjects.push({ subjectId, kind: 'ARREAR', origin: 'AUTO' });
       }
       for (const kept of manualByStudent.get(student.id) ?? []) {
         if (!subjects.some((x) => x.subjectId === kept.subjectId)) subjects.push(kept);
