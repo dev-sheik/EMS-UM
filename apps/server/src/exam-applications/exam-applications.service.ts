@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  applicationFeeSummary,
   FEE_NAME,
   paperFee,
   type ApplicationFees,
@@ -8,6 +9,7 @@ import {
   type ApplicationForm,
   type ApplicationInstitution,
   type ApplicationPaper,
+  type SubjectCategory,
   type ApplicationsData,
   type ApplicationsScreen,
   type RegistrationKind,
@@ -56,7 +58,7 @@ export class ExamApplicationsService {
     const map = await this.access.getAccessMap(userId);
     const sensitiveHidden = map['exam-application-forms'] !== 'FULL';
     const empty: ApplicationsData = {
-      filter: resolved, batches, rollExists: false, cycle: cycle ? toCycleOption(cycle) : null, institution, forms: [], warnings: [], sensitiveHidden,
+      filter: resolved, batches, rollExists: false, cycle: cycle ? toCycleOption(cycle) : null, institution, rates: null, forms: [], warnings: [], sensitiveHidden,
     };
     if (cycle === null || filter.branchId === null || batchYear === null) return empty;
 
@@ -75,7 +77,7 @@ export class ExamApplicationsService {
     const subjects = new Map(
       (await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })).map((s) => [s.id, s]),
     );
-    const { fees, level, branch } = await this.programmeFees(filter.branchId, filter.batchYear);
+    const { fees, level, branch, semesters } = await loadProgrammeFees(this.prisma, filter.branchId, batchYear);
 
     const wanted = (kindOfEntry: RegistrationKind) =>
       filter.kind === 'BOTH' || (filter.kind === 'REGULAR' ? kindOfEntry === 'REGULAR' : kindOfEntry !== 'REGULAR');
@@ -85,7 +87,7 @@ export class ExamApplicationsService {
     for (const rs of roll.students) {
       const entries = rs.subjects.filter((e) => wanted(e.kind) && subjects.has(e.subjectId));
       if (entries.length === 0) continue;
-      const papers: ApplicationPaper[] = entries
+      const papers: (ApplicationPaper & { category: SubjectCategory; serial: number })[] = entries
         .map((e) => {
           const subject = subjects.get(e.subjectId)!;
           const fee = paperFee(
@@ -101,23 +103,27 @@ export class ExamApplicationsService {
             kind: e.kind,
             appearance: e.kind === 'REGULAR' ? ('First appearance' as const) : ('Re-appearance' as const),
             fee: fee.amount,
+            category: subject.category,
             serial: subject.serialNo ?? 0,
           };
         })
-        .sort((a, b) => a.semesterNo - b.semesterNo || a.serial - b.serial || a.code.localeCompare(b.code))
-        .map(({ serial: _serial, ...paper }) => paper);
+        .sort((a, b) => a.semesterNo - b.semesterNo || a.serial - b.serial || a.code.localeCompare(b.code));
 
+      const student = rs.student;
+      // Students of the 7.5% government school quota pay no regular fees; arrears are still charged.
+      const feeExempt = student.admissionQuota === 'SEVEN_POINT_FIVE' ? '7.5%' : '';
+      const { summary, missing } = applicationFeeSummary(papers, fees, { exempt: feeExempt !== '', finalSemester: semesters !== null && rs.semesterNo >= semesters });
+      for (const m of missing) missingAll.add(m);
       const lines: ApplicationFeeLine[] = [];
-      const applicationFee = fees.applicationFee ?? 0;
-      if (fees.applicationFee === null) missingAll.add('applicationFee');
-      lines.push({ label: FEE_NAME.applicationFee, papers: 1, amount: applicationFee });
       for (const [label, kinds] of [['Regular papers', ['REGULAR']], ['Arrear papers', ['ARREAR']], ['Improvement papers', ['IMPROVEMENT']]] as const) {
         const group = papers.filter((p) => (kinds as readonly string[]).includes(p.kind));
         if (group.length) lines.push({ label, papers: group.length, amount: Math.round(group.reduce((n, p) => n + p.fee, 0) * 100) / 100 });
       }
-      const student = rs.student;
       const regular = papers.some((p) => p.kind === 'REGULAR');
       const repeat = papers.some((p) => p.kind !== 'REGULAR');
+      // "S/O" or "D/O" before a parent's name by the student's gender; "C/O" for any other guardian.
+      const relation = student.guardianRelation.trim().toLowerCase();
+      const prefix = relation === 'guardian' || !student.gender ? 'C/O' : student.gender === 'FEMALE' ? 'D/O' : 'S/O';
       forms.push({
         studentId: student.id,
         name: student.name,
@@ -127,14 +133,21 @@ export class ExamApplicationsService {
         regulation: student.regulation,
         programme: level,
         branch,
+        semesterNo: rs.semesterNo,
         dateOfBirth: isoDate(student.dateOfBirth),
-        addressLines: sensitiveHidden ? [] : [student.doorNoStreet, student.townTaluk, [student.cityDistrict, student.state].filter(Boolean).join(', '), [student.country, student.pinCode].filter(Boolean).join(' - ')].filter((l) => l.trim() !== ''),
+        aadhaarNo: sensitiveHidden ? '' : student.aadhaarNo,
+        guardianLine: sensitiveHidden || student.guardianName.trim() === '' ? '' : `${prefix} ${student.guardianName.trim()}`,
+        addressLines: sensitiveHidden ? [] : [student.doorNoStreet, student.townTaluk, student.cityDistrict].filter((l) => l.trim() !== ''),
+        state: sensitiveHidden ? '' : student.state,
+        pinCode: sensitiveHidden ? '' : student.pinCode,
         phone: sensitiveHidden ? '' : student.phone,
         email: sensitiveHidden ? '' : student.email,
         classification: regular && repeat ? 'Regular & Arrear' : regular ? 'Regular' : 'Arrear',
-        papers,
+        feeExempt,
+        papers: papers.map(({ serial: _serial, category: _category, ...paper }) => paper),
         feeLines: lines,
-        feeTotal: Math.round(lines.reduce((n, l) => n + l.amount, 0) * 100) / 100,
+        fees: summary,
+        feeTotal: summary.total,
         hasPhoto: student.photo !== null,
       });
     }
@@ -142,6 +155,7 @@ export class ExamApplicationsService {
     return {
       ...empty,
       rollExists: true,
+      rates: fees,
       forms,
       warnings: [...missingAll].map((key) => `${FEE_NAME[key]} is not set for ${level}: it counts as zero on the forms.`),
     };
@@ -164,10 +178,6 @@ export class ExamApplicationsService {
     return rows.map((r) => r.academicYear);
   }
 
-  /** The fee structure the batch follows, with the level's and the branch's names. */
-  private programmeFees(branchId: number, batchYear: number | null): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
-    return loadProgrammeFees(this.prisma, branchId, batchYear);
-  }
 
   /** The institution's name, approvals, address, logos and signatures from Setup → Institution Settings. */
   institution(): Promise<ApplicationInstitution> {

@@ -15,7 +15,6 @@ const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = 
   'internal-test-settings': lazy(() => import('../internal-tests/InternalTestsPage')),
   'transfer-rejoin': lazy(() => import('../movements/TransferRejoinPage')),
   'result-publication': lazy(() => import('../results/ResultPublicationPage')),
-  'student-subject-changes': lazy(() => import('../student-subjects/StudentSubjectsPage')),
   'qp-code-assignment': lazy(() => import('../exam-schedule/QpCodesPage')),
   'exam-timetable': lazy(() => import('../exam-schedule/ExamTimetablePage')),
   'exam-application-forms': lazy(() => import('../exam-applications/ExamApplicationsPage')),

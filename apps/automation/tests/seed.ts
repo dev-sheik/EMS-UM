@@ -36,6 +36,8 @@ export interface RollFixture {
   branchId: number;
   year: number;
   studentIds: { a: number; b: number };
+  /** RS3, an earlier-year subject used as an arrear. */
+  arrearSubjectId: number;
 }
 
 /**
@@ -61,17 +63,17 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
     await api.put('/settings/exam/current-exam', { name: 'END SEMESTER', year, semester: 'ODD', term: 'END_SEMESTER' });
 
     const subject = (code: string, name: string, subjectType: SubjectFields['subjectType'], serialNo: number, subjectYear = year) =>
-      api.post('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, academicYear: subjectYear, branchId: branch.id });
+      api.post<{ id: number }>('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, academicYear: subjectYear, branchId: branch.id });
     await subject('RS1', 'Roll Common Subject', 'COMMON', 1);
     await subject('RS2', 'Roll Optional Subject', 'OPTIONAL', 2);
-    await subject('RS3', 'Roll Arrear Subject', 'COMMON', 3, year - 1);
+    const arrearSubject = await subject('RS3', 'Roll Arrear Subject', 'COMMON', 3, year - 1);
     await subject('RS4', 'Roll Elective Subject', 'COMMON', 4, year - 1);
 
     const student = (admissionNo: string, name: string) =>
       api.post<{ id: number }>('/students', { ...emptyStudent(), admissionNo, name, doorNoStreet: '1 Test Street', phone: '9999999999', academicYear: year, branchId: branch.id } satisfies Partial<StudentFields> & Record<string, unknown>);
     const a = await student('RA001', 'Roll Student A');
     const b = await student('RB001', 'Roll Student B');
-    return { branchId: branch.id, year, studentIds: { a: a.id, b: b.id } };
+    return { branchId: branch.id, year, studentIds: { a: a.id, b: b.id }, arrearSubjectId: arrearSubject.id };
   } finally {
     await api.close();
   }
@@ -89,8 +91,7 @@ export async function saveNominalRoll(fixture: RollFixture): Promise<void> {
     const auto = await api.post<NominalRollData>(`/nominal-roll/auto?cycleId=${f.cycleId}&batchYear=${f.batchYear}&branchId=${f.branchId}`, {});
     const idOf = (code: string) => auto.subjects.find((x) => x.code === code)?.id;
     const optional = idOf('RS2');
-    const extras = await api.get<{ id: number; code: string }[]>(`/student-subjects/subject-search?cycleId=${f.cycleId}&studentId=${fixture.studentIds.a}&q=RS3`);
-    const arrear = extras.find((x) => x.code === 'RS3')?.id;
+    const arrear: number | undefined = fixture.arrearSubjectId;
     await api.put('/nominal-roll', {
       ...f,
       version: null,

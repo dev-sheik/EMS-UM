@@ -115,14 +115,16 @@ test('a save is refused when someone else changed the roll after it was opened',
 
   // Someone else changes a student on the other screen in the meantime.
   const api = await adminApi();
-  const screen = await api.get<{ filter: { cycleId: number } }>('/nominal-roll/screen');
-  const current = await api.get<{ registrations: { subject: { id: number }; kind: string; origin: string }[] }>(
-    `/student-subjects/student/${fixture.studentIds.a}?cycleId=${screen.filter.cycleId}`,
+  const screen = await api.get<{ filter: { cycleId: number; batchYear: number; branchId: number } }>('/nominal-roll/screen');
+  const f = screen.filter;
+  const current = await api.get<{ version: string | null; students: { studentId: number; semesterNo: number; subjects: { subjectId: number; kind: string; origin: string }[] }[] }>(
+    `/nominal-roll?cycleId=${f.cycleId}&batchYear=${f.batchYear}&branchId=${f.branchId}`,
   );
-  // Saving the same subjects again is enough to mark the roll as changed.
-  await api.put(`/student-subjects/student/${fixture.studentIds.a}`, {
-    cycleId: screen.filter.cycleId,
-    subjects: current.registrations.map((r) => ({ subjectId: r.subject.id, kind: r.kind, origin: r.origin })),
+  // Saving the same roll again is enough to mark it as changed.
+  await api.put('/nominal-roll', {
+    ...f,
+    version: current.version,
+    students: current.students.map((s) => ({ studentId: s.studentId, semesterNo: s.semesterNo, subjects: s.subjects.map((x) => ({ subjectId: x.subjectId, kind: x.kind, origin: x.origin })) })),
   });
   await api.close();
 
