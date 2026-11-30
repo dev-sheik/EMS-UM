@@ -61,7 +61,7 @@ export class StudentResultsService {
     if (!rollStudent) throw new NotFoundException('That student is not on the nominal roll of this exam cycle.');
     const decimals = await this.decimals();
     const subjectIds = new Set(rollStudent.subjects.map((s) => s.subjectId));
-    const touched = [...new Set([...input.internal, ...input.external].map((e) => e.subjectId))];
+    const touched = [...new Set([...input.internal, ...input.external, ...input.attendance].map((e) => e.subjectId))];
     if (touched.some((id) => !subjectIds.has(id))) throw new BadRequestException('A subject is not registered for this student in this cycle. Reload the screen.');
 
     const [subjects, internalNow, externalNow] = await Promise.all([
@@ -70,6 +70,11 @@ export class StudentResultsService {
       this.prisma.externalMark.findMany({ where: { cycleId: input.cycleId, studentId: input.studentId, subjectId: { in: touched } } }),
     ]);
     const subjectOf = new Map(subjects.map((s) => [s.id, s]));
+    const timetable = await this.prisma.examTimetableEntry.findMany({ where: { cycleId: input.cycleId, subjectId: { in: touched } }, select: { subjectId: true, qpCode: true } });
+    const qpOf = new Map(timetable.filter((t) => t.qpCode !== '').map((t) => [t.subjectId, t.qpCode]));
+    const attendanceNow = await this.prisma.examAttendance.findMany({ where: { cycleId: input.cycleId, studentId: input.studentId, qpCode: { in: [...qpOf.values()] } } });
+    const unscheduled = input.attendance.filter((a) => !qpOf.has(a.subjectId)).map((a) => subjectOf.get(a.subjectId)?.code ?? String(a.subjectId));
+    if (unscheduled.length > 0) throw new BadRequestException(`Attendance cannot be set for ${unscheduled.join(', ')}: it has no question paper code in the exam timetable.`);
     const factor = 10 ** decimals;
     const round = (n: number) => Math.round(n * factor) / factor;
 
@@ -117,6 +122,20 @@ export class StudentResultsService {
         // A mark typed here replaces the uploaded valuation, so the VAL and OEX it came from no longer apply.
         const data = { status: e.status, mark: cell.mark, valuationMark: null, onlineExamMark: null, updatedById: actorId };
         await tx.externalMark.upsert({ where: { cycleId_studentId_subjectId: { ...base, subjectId: e.subjectId } }, create: { ...base, subjectId: e.subjectId, ...data }, update: data });
+      }
+      // Attendance is kept per question paper code, so it changes for every subject that shares the paper.
+      for (const a of input.attendance) {
+        const qpCode = qpOf.get(a.subjectId);
+        const code = subjectOf.get(a.subjectId)?.code ?? String(a.subjectId);
+        if (!qpCode) continue;
+        const before = attendanceNow.find((x) => x.qpCode === qpCode);
+        if (before?.present === a.present) continue;
+        changes.push({ subject: code, field: 'attendance', from: before ? (before.present ? 'Present' : 'Absent') : '', to: a.present ? 'Present' : 'Absent' });
+        await tx.examAttendance.upsert({
+          where: { cycleId_qpCode_studentId: { ...base, qpCode } },
+          create: { ...base, qpCode, present: a.present, markedById: actorId },
+          update: { present: a.present, markedById: actorId, markedAt: new Date() },
+        });
       }
       if (changes.length > 0) {
         await tx.auditLog.create({
@@ -167,7 +186,9 @@ export class StudentResultsService {
       const present = presentAt.get(codeOf.get(s.id) ?? '');
       return {
         subjectId: s.id, semesterNo: s.semesterNo, code: s.code, name: s.name, credits: s.credits,
-        attendance: present === undefined ? '' : present ? 'PRESENT' : 'ABSENT',
+        // As on the attendance sheet, a student not marked absent is present.
+        attendance: present === false ? 'ABSENT' : 'PRESENT',
+        qpCode: codeOf.get(s.id) ?? '',
         ...scheme, internal: internalCell, external: externalCell, moderation,
         ...computeResult(scheme, internalCell, externalCell, moderation, bands, special),
       };
