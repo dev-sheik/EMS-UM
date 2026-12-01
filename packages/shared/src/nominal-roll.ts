@@ -15,14 +15,21 @@ export type RegistrationOrigin = 'AUTO' | 'MANUAL';
 /**
  * The semester a student is in for an exam cycle, worked out from the batch they joined.
  * An Odd cycle is the first semester of the academic year and an Even cycle the second. A student who
- * joined later than semester 1 (a lateral entry, or a rejoin or transfer) starts that many semesters in.
+ * A student who joined later than semester 1 (a lateral entry, or a rejoin or transfer) sits with the batch: they take the
+ * batch's current semester, and only from the cycle in which the batch reaches the semester they were admitted to
+ * (see `hasJoinedBatch`). Before that they are not yet on the rolls.
  */
 export function studentSemester(
   cycle: { year: number; semester: 'ODD' | 'EVEN' },
   batchYear: number,
-  semesterAdmitted: number | null,
+  _semesterAdmitted?: number | null,
 ): number {
-  return (cycle.year - batchYear) * 2 + (cycle.semester === 'ODD' ? 1 : 2) + ((semesterAdmitted ?? 1) - 1);
+  return (cycle.year - batchYear) * 2 + (cycle.semester === 'ODD' ? 1 : 2);
+}
+
+/** False for a student admitted to a later semester (lateral entry: 3) than the batch has reached in this cycle. */
+export function hasJoinedBatch(semesterNo: number, semesterAdmitted: number | null): boolean {
+  return semesterNo >= (semesterAdmitted ?? 1);
 }
 
 /* ---------- save payload ---------- */

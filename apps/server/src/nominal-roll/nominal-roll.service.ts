@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   studentSemester,
+  hasJoinedBatch,
   type AddableSubjects,
   type NominalRollData,
   type NominalRollFilter,
@@ -124,6 +125,8 @@ export class NominalRollService {
       const semesterNo = studentSemester(cycle, filter.batchYear, student.semesterAdmitted);
       // A student whose programme has already finished, or has not started, is not on this roll.
       if (semesterNo < 1 || (semesters !== null && semesterNo > semesters)) continue;
+      // A lateral entry student (admitted to semester 3, say) joins the batch only when the batch reaches that semester.
+      if (!hasJoinedBatch(semesterNo, student.semesterAdmitted)) continue;
       const subjects: DraftEntry[] = [];
       if (cycle.term === 'END_SEMESTER') {
         for (const s of offered) {
