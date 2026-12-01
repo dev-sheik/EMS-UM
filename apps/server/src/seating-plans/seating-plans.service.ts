@@ -15,6 +15,7 @@ import type {
 } from '@ems/shared';
 import { Prisma } from '../generated/prisma/client.js';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
+import { internalTestStudents } from '../internal-tests/test-students.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -90,18 +91,26 @@ export class SeatingPlansService {
       for (const e of entries) add(e.subjectId, `S${e.subjectId}`, e.subject.code, e.subject.code);
     }
 
-    const registrations = await this.prisma.nominalRollSubject.findMany({
-      where: { subjectId: { in: [...paperOf.keys()] }, rollStudent: { roll: { cycleId: q.cycleId } } },
-      select: {
-        subjectId: true,
-        rollStudent: { select: { studentId: true, student: { select: { name: true, registerNo: true, admissionNo: true, section: true, gender: true, branch: { select: { name: true } } } } } },
-      },
-    });
+    // End semester exams seat the students on the cycle's nominal roll; an internal test is written by every student of the
+    // paper's branch and semester, with no roll needed.
+    const subjectIds = [...paperOf.keys()];
+    const registrations =
+      q.kind === 'END_SEMESTER'
+        ? (
+            await this.prisma.nominalRollSubject.findMany({
+              where: { subjectId: { in: subjectIds }, rollStudent: { roll: { cycleId: q.cycleId } } },
+              select: {
+                subjectId: true,
+                rollStudent: { select: { student: { select: { id: true, name: true, registerNo: true, admissionNo: true, section: true, gender: true, branch: { select: { name: true } } } } } },
+              },
+            })
+          ).map((r) => ({ subjectId: r.subjectId, student: r.rollStudent.student }))
+        : await internalTestStudents(this.prisma, q.cycleId, subjectIds);
     // A student registered for two papers of the session is seated once, with the paper that comes first.
     const chosen = new Map<number, { subjectId: number; reg: (typeof registrations)[number] }>();
     let clashes = 0;
     for (const reg of registrations) {
-      const id = reg.rollStudent.studentId;
+      const id = reg.student.id;
       const have = chosen.get(id);
       if (!have) chosen.set(id, { subjectId: reg.subjectId, reg });
       else {
@@ -110,10 +119,10 @@ export class SeatingPlansService {
       }
     }
     const students: SeatStudent[] = [...chosen.values()].map(({ subjectId, reg }) => {
-      const s = reg.rollStudent.student;
+      const s = reg.student;
       const paper = paperOf.get(subjectId)!;
       return {
-        studentId: reg.rollStudent.studentId, registerNo: s.registerNo ?? s.admissionNo, name: s.name, paperKey: paper.key,
+        studentId: s.id, registerNo: s.registerNo ?? s.admissionNo, name: s.name, paperKey: paper.key,
         branch: s.branch.name, section: s.section, gender: s.gender ?? '',
       };
     });

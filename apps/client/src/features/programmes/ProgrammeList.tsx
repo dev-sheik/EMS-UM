@@ -55,7 +55,9 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onC
     const mine = detailsYear(n);
     if (mine === null) return false;
     const parent = n.parentId === null ? undefined : nodes.find((x) => x.id === n.parentId);
-    if (!parent) return true;
+    // A level belongs to the batches it has its own details for: one made (or cloned) for 2026 does not show in 2027 or 2028.
+    // What is under it then follows it, since its details may not be older than the level's.
+    if (!parent) return n.versionYears.includes(year);
     const theirs = detailsYear(parent);
     return yearOk(parent) && (theirs === null || mine >= theirs);
   };

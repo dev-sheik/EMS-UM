@@ -47,7 +47,6 @@ export const MENUS = [
     name: 'Exam Preparation',
     modules: [
       { key: 'nominal-roll', code: 'EP-01', name: 'Nominal Roll', type: 'LEVELED' },
-      { key: 'student-subject-changes', code: 'EP-02', name: 'Student Subject Changes', type: 'LEVELED' },
       { key: 'exam-application-forms', code: 'EP-03', name: 'Exam Application Forms', type: 'LEVELED' },
       { key: 'qp-code-assignment', code: 'EP-04', name: 'Question Paper Code Assignment', type: 'LEVELED' },
       { key: 'qp-setting-receipts', code: 'EP-05', name: 'Question Paper Setting and Receipts', type: 'LEVELED' },
@@ -67,6 +66,7 @@ export const MENUS = [
     key: 'results',
     name: 'Results',
     modules: [
+      { key: 'mark-entry', code: 'RS-04', name: 'Mark Entry', type: 'LEVELED' },
       { key: 'moderation', code: 'RS-01', name: 'Moderation', type: 'LEVELED' },
       { key: 'individual-mark-entry', code: 'RS-02', name: 'Individual Mark Entry', type: 'LEVELED' },
       { key: 'consolidated-grade-sheet', code: 'RS-03', name: 'Consolidated Grade Sheet (UG)', type: 'LEVELED' },

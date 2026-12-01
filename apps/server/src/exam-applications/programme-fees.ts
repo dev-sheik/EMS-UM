@@ -10,10 +10,17 @@ export const NO_FEES: ApplicationFees = {
   applicationFee: null,
   theoryFee: null,
   practicalRegularFee: null,
+  theoryCumPracticalFee: null,
   projectVivaFee: null,
   internshipFee: null,
   arrearPerPaperFee: null,
   improvementFee: null,
+  semesterMarksheetFee: null,
+  consolidatedMarksheetFee: null,
+  universityCertificatesFee: null,
+  collegeCertificatesFee: null,
+  lateFee: null,
+  otherFee: null,
 };
 
 /**
@@ -24,14 +31,17 @@ export async function loadProgrammeFees(
   prisma: PrismaService,
   branchId: number,
   batchYear: number | null,
-): Promise<{ fees: ApplicationFees; level: string; branch: string }> {
+): Promise<{ fees: ApplicationFees; level: string; branch: string; semesters: number | null }> {
   const chain = await loadChain(prisma, branchId);
   const year = batchYear ?? new Date().getFullYear();
   const withFees = chain.map((n) => applicableVersion(n.versions, year)).find((v) => v?.fees);
   const stored = (withFees?.fees ?? {}) as Record<string, unknown>;
   const fees: ApplicationFees = { ...NO_FEES };
   for (const key of Object.keys(NO_FEES) as (keyof ApplicationFees)[]) fees[key] = asNumber(stored[key]);
-  return { fees, level: chain.find((n) => n.kind === 'LEVEL')?.name ?? '', branch: chain[0]?.name ?? '' };
+  const level = chain.find((n) => n.kind === 'LEVEL');
+  // The number of semesters of the programme level for the batch, to tell the final semester.
+  const semesters = (level && applicableVersion(level.versions, year)?.semesters) ?? null;
+  return { fees, level: level?.name ?? '', branch: chain[0]?.name ?? '', semesters };
 }
 
 /** The institution's name, approvals, address, logos and signatures from Setup → Institution Settings. */
@@ -53,6 +63,7 @@ export async function loadInstitution(settings: SettingsService): Promise<Applic
     approval: await get('institution.approval'),
     accreditation: await get('institution.accreditation'),
     address,
+    street: await get('institution.address'),
     logoLeft: await picture('logoLeft'),
     logoRight: await picture('logoRight'),
     principalSignature: (await get('institution.principalSignature')) || null,

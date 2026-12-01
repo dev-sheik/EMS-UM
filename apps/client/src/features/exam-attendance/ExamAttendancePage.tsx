@@ -78,7 +78,8 @@ export default function ExamAttendancePage() {
   const absentNow = absent ?? saved0;
   // The whole paper is what is saved; a hall filter only narrows what is shown, counted and printed.
   const all = useMemo(() => (studentsQuery.data?.students ?? []).map((s) => ({ ...s, present: !absentNow.has(s.studentId) })), [studentsQuery.data, absentNow]);
-  const halls = studentsQuery.data?.halls ?? [];
+  // Only the halls where this paper's students are seated, not every hall of the session's plan.
+  const halls = (studentsQuery.data?.halls ?? []).filter((h) => all.some((s) => s.hallId === h.id));
   const hallName = halls.find((h) => h.id === hallFilter)?.name ?? '';
   const students = hallFilter === null ? all : all.filter((s) => s.hallId === hallFilter);
   const absentees = students.filter((s) => !s.present);
@@ -227,16 +228,26 @@ export default function ExamAttendancePage() {
               {!paper && <p className="text-muted">{emptyText}</p>}
               {paper && (
                 <>
-                  {hasSeats && (
-                    <div className="mb-3 flex items-center gap-2 print:hidden">
-                      <label htmlFor="at-hall" className="text-xs text-muted">Hall</label>
-                      <select id="at-hall" className="rounded border border-line bg-surface px-2 py-1 text-[13px]" value={hallFilter ?? ''} onChange={(e) => setHallFilter(e.target.value === '' ? null : Number(e.target.value))}>
-                        <option value="">All halls</option>
-                        {halls.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
-                      </select>
-                      <span className="text-xs text-muted">From the saved seating plan; saving always covers the whole paper.</span>
-                    </div>
-                  )}
+                  <div className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
+                    <label htmlFor="at-hall" className="text-xs text-muted">Hall</label>
+                    <select
+                      id="at-hall"
+                      className="min-w-40 rounded border border-line bg-surface px-2 py-1 text-[13px] disabled:opacity-60"
+                      value={hallFilter ?? ''}
+                      disabled={!hasSeats}
+                      onChange={(e) => setHallFilter(e.target.value === '' ? null : Number(e.target.value))}
+                    >
+                      <option value="">All halls</option>
+                      {halls.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+                    </select>
+                    <span className="text-xs text-muted">
+                      {hasSeats
+                        ? 'Mark the absentees hall by hall, as on the invigilator\'s sheet; saving always covers the whole paper.'
+                        : studentsQuery.isFetching
+                          ? 'Loading…'
+                          : 'This paper has no seats in a saved seating plan yet. Save the plan under Seating Plans to mark attendance hall by hall.'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-2 print:hidden">
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('REPORT')} title={dirty ? 'Save first to print' : undefined}>Print Attendance Report</button>
                     <button type="button" className={plain} disabled={absentees.length === 0 || dirty} onClick={() => void print('ABSENTEES')}>Print Absentees</button>

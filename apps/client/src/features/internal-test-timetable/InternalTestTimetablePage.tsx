@@ -15,8 +15,8 @@ import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
-const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
-const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]} · ${TERM[c.term]}${c.isCurrent ? ' (current)' : ''}`;
+/** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
+const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]}${c.isCurrent ? ' (current)' : ''}`;
 const isSunday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay() === 0;
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2 py-1.5';
@@ -150,7 +150,7 @@ export default function InternalTestTimetablePage() {
   let emptyText = 'There are no branches or papers for these choices.';
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
-  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There are no exam cycles yet. Add one under Setup → Exam Settings first.';
+  else if ((start?.cycles.length ?? 0) === 0) emptyText = 'There is no semester yet. Add its end-semester exam cycle under Setup → Exam Settings first.';
   else if ((start?.tests.length ?? 0) === 0) emptyText = 'There are no internal tests yet. Add them under Setup → Internal Test Settings first.';
   else if (rows.every((r) => r.papers.length === 0)) emptyText = `No subjects are set up for semester ${data?.semesterNo ?? ''} of ${cycle?.year ?? ''} for this batch.`;
 
@@ -185,9 +185,9 @@ export default function InternalTestTimetablePage() {
       <div className="min-h-0 overflow-y-auto pb-2">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] items-end gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <div>
-            <label htmlFor="it-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
+            <label htmlFor="it-cycle" className="mb-0.5 block text-xs text-muted">Year · semester</label>
             <select id="it-cycle" className={inputCls} value={query.cycleId ?? ''} onChange={(e) => choose({ cycleId: Number(e.target.value) })}>
-              {(start?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
+              {(start?.cycles ?? []).length === 0 && <option value="">No semesters yet</option>}
               {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </div>

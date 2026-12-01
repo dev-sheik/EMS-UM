@@ -192,7 +192,7 @@ export default function ExamApplicationsPage() {
           )}
           {selected && data ? (
             <div className="overflow-auto bg-surface-2 p-3">
-              <ApplicationSheet form={selected} institution={data.institution} cycle={data.cycle} photo={photos.data?.[selected.studentId]} />
+              <ApplicationSheet form={selected} institution={data.institution} cycle={data.cycle} rates={data.rates} photo={photos.data?.[selected.studentId]} />
             </div>
           ) : (
             <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
@@ -204,7 +204,7 @@ export default function ExamApplicationsPage() {
       {data && sheetsToPrint.length > 0 && (
         <div className="page-application hidden print:block">
           {sheetsToPrint.map((f) => (
-            <ApplicationSheet key={f.studentId} form={f} institution={data.institution} cycle={data.cycle} photo={photos.data?.[f.studentId]} />
+            <ApplicationSheet key={f.studentId} form={f} institution={data.institution} cycle={data.cycle} rates={data.rates} photo={photos.data?.[f.studentId]} />
           ))}
         </div>
       )}

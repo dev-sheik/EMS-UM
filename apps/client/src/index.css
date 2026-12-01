@@ -171,6 +171,10 @@ body {
     size: A4 landscape;
     margin: 12mm;
   }
+  /* Application forms fill the page exactly, so the screen's padding around them would push their last line over. */
+  main:has(.page-application) {
+    padding: 0 !important;
+  }
 }
 
 /* The printed nominal roll is A4 portrait, students signing against their names. */
@@ -185,10 +189,18 @@ body {
 /* Examination application forms are A4 portrait, one student to a page. */
 @page application {
   size: A4 portrait;
-  margin: 10mm;
+  margin: 5mm;
 }
 .page-application {
   page: application;
+}
+/* The book reference (B.R.No. slips) is drawn to exact millimetres on A4 landscape, so the page has no margin of its own. */
+@page bundle-reference {
+  size: A4 landscape;
+  margin: 0;
+}
+.page-bundle-reference {
+  page: bundle-reference;
 }
 .application-sheet {
   break-after: page;

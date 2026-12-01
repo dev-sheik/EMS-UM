@@ -22,6 +22,7 @@ export const FEE_FIELDS = [
   { key: 'theoryFee', label: 'Theory fee' },
   { key: 'practicalRegularFee', label: 'Practical fee (regular hours)' },
   { key: 'practicalSpecialFee', label: 'Practical fee (special hours)' },
+  { key: 'theoryCumPracticalFee', label: 'Theory cum practical fee' },
   { key: 'projectVivaFee', label: 'Project / viva voce fee' },
   { key: 'internshipFee', label: 'Internship / inplant / soft skill fee' },
   { key: 'arrearPerPaperFee', label: 'Additional fee to arrears per paper' },

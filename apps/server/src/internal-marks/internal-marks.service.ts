@@ -15,7 +15,7 @@ import {
 } from '@ems/shared';
 import { cellText, norm } from '../common/import-helpers.js';
 import { LookupsService } from '../lookups/lookups.service.js';
-import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
+import { semesterCycles, toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
@@ -37,12 +37,12 @@ export class InternalMarksService {
   ) {}
 
   async screen(filter: MarksFilter): Promise<MarksScreen> {
-    const [cycles, branches, batchRows] = await Promise.all([
+    const [allCycles, branches, batchRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
       this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
     ]);
-    const chosen = cycles.find((c) => c.id === filter.cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
+    const { cycles, chosen } = semesterCycles(allCycles, filter.cycleId);
     const batches = batchRows.map((b) => b.academicYear);
     const data = await this.data({
       cycleId: chosen?.id ?? null,

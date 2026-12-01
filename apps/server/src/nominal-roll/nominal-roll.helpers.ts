@@ -10,7 +10,21 @@ export const toCycleOption = (c: ExamCycle): CycleOption => ({
   isCurrent: c.isCurrent,
 });
 
-export const toRollSubject = (s: Subject): RollSubject => ({
+/**
+ * Internal tests run within a semester, not in an end-semester or supplementary exam: their screens choose a year and semester.
+ * Each semester is the regular (end-semester) cycle of it; supplementary cycles are left out. The starting choice is the
+ * current cycle's semester. `isCurrent` is set on the semester of the current cycle, even when that cycle is a supplementary.
+ */
+export function semesterCycles<T extends ExamCycle>(all: T[], cycleId?: number | null): { cycles: T[]; chosen: T | undefined } {
+  const current = all.find((c) => c.isCurrent);
+  const cycles = all
+    .filter((c) => c.term === 'END_SEMESTER')
+    .map((c) => ({ ...c, isCurrent: current !== undefined && c.year === current.year && c.semester === current.semester }));
+  const chosen = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
+  return { cycles, chosen };
+}
+
+export const toRollSubject =(s: Subject): RollSubject => ({
   id: s.id,
   code: s.code,
   name: s.name,

@@ -9,7 +9,7 @@ import {
   type TestTimetableScreen,
 } from '@ems/shared';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
-import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
+import { semesterCycles, toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
@@ -27,12 +27,12 @@ export class InternalTestTimetableService {
 
   /** First view: the cycles, categories, tests and batches plus the timetable for the starting choice, in one response. */
   async screen(cycleId?: number, testId?: number, batchYear?: number): Promise<TestTimetableScreen> {
-    const [cycles, setup, batchRows] = await Promise.all([
+    const [allCycles, setup, batchRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.tests.screen(),
       this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
     ]);
-    const chosen = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
+    const { cycles, chosen } = semesterCycles(allCycles, cycleId);
     const batches = batchRows.map((b) => b.academicYear);
     const test = setup.tests.find((t) => t.id === testId) ?? setup.tests[0];
     const batch = batchYear ?? batches.find((b) => chosen === undefined || b <= chosen.year) ?? batches[0];
@@ -151,7 +151,7 @@ export class InternalTestTimetableService {
     if (!cycle || !test) throw new NotFoundException('Exam cycle or test not found');
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Timetable');
-    sheet.addRow([`${test.name} timetable: ${cycle.name}, batch ${batchYear}, semester ${data.semesterNo ?? ''}`]).font = { bold: true, size: 13 };
+    sheet.addRow([`${test.name} timetable: ${cycle.year} ${cycle.semester === 'ODD' ? 'odd' : 'even'} semester, batch ${batchYear}, semester ${data.semesterNo ?? ''}`]).font = { bold: true, size: 13 };
     sheet.addRow([]);
     sheet.addRow(['Branch', 'Paper', 'Subject code', 'Subject', 'Date', 'Day', 'Session']).font = { bold: true };
     for (const row of data.rows) {

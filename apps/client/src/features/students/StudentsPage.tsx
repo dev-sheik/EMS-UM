@@ -304,7 +304,6 @@ export default function StudentsPage() {
           year={year}
           branchId={branchId}
           branchName={branch?.name ?? ''}
-          students={students}
         />
       )}
     </MasterDetail>

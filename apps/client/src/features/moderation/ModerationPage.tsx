@@ -35,13 +35,15 @@ function Field({ id, label, children }: Readonly<{ id: string; label: string; ch
 }
 
 function Analysis({ title, lines, labelHead }: Readonly<{ title: string; lines: AnalysisLine[]; labelHead: string }>) {
-  const th = 'px-2 py-1 font-bold';
+  // The panel scrolls as one; the header stays put at its top while the rows pass under it.
+  const th = 'sticky top-0 z-10 border-b border-line bg-surface px-2 py-1 font-bold';
   return (
-    <div>
+    <div className="flex min-h-0 flex-col">
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">{title}</h3>
       {lines.length === 0 ? (
         <p className="text-[13px] text-muted">Nothing to show.</p>
       ) : (
+        <div className="min-h-0 overflow-auto print:overflow-visible">
         <table className="w-full border-collapse text-[12.5px]">
           <thead>
             <tr className="text-left text-xs">
@@ -65,6 +67,7 @@ function Analysis({ title, lines, labelHead }: Readonly<{ title: string; lines: 
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   );
@@ -163,7 +166,7 @@ export default function ModerationPage() {
         </span>
       </div>
 
-      <div className="min-h-0 overflow-y-auto pb-3">
+      <div className="flex min-h-0 flex-col overflow-y-auto pb-3 xl:overflow-hidden print:block print:overflow-visible">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] items-end gap-x-4 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <Field id="mo-cycle" label="Exam cycle">
             <select id="mo-cycle" className={inputCls} value={filter.cycleId ?? ''} onChange={(e) => set({ cycleId: Number(e.target.value) })}>
@@ -208,7 +211,7 @@ export default function ModerationPage() {
             {screen.isLoading ? 'Loading…' : ready ? 'Change the choices above and choose Run to see who is eligible.' : 'Choose the exam cycle, batch, degree and semester.'}
           </p>
         ) : (
-          <div className="px-3.5 py-3">
+          <div className="flex min-h-0 flex-col px-3.5 py-3 xl:flex-1 print:block">
             <h2 className="hidden pb-2 text-base font-bold print:block">Moderation marks eligibility · batch {data.filter.batchYear} · semester {data.filter.semesterNo}</h2>
             <div className="mb-3 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-5">
               {[
@@ -225,7 +228,7 @@ export default function ModerationPage() {
               ))}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-auto xl:max-h-56 xl:shrink-0 print:max-h-none">
               <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">Eligible students ({data.rows.length})</h3>
               {data.rows.length === 0 ? (
                 <p className="text-[13px] text-muted">No student is eligible: eligible means exactly one failed subject in the semester, needing no more than the allowed marks.</p>
@@ -266,7 +269,7 @@ export default function ModerationPage() {
               )}
             </div>
 
-            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+            <div className="mt-4 grid gap-4 xl:min-h-48 xl:flex-1 xl:grid-cols-2 xl:grid-rows-[minmax(0,1fr)] print:block">
               <Analysis title="Course-wise analysis" lines={data.course} labelHead="Programme" />
               <Analysis title="Subject-wise analysis" lines={data.subject} labelHead="Subject code" />
             </div>

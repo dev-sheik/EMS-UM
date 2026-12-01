@@ -33,6 +33,8 @@ import { SeatingPrint, type SeatingReport } from './SeatingPrint';
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
 const cycleLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]} · ${TERM[c.term]}${c.isCurrent ? ' (current)' : ''}`;
+/** Internal tests run within a semester: the year and semester only. */
+const semesterLabel = (c: CycleOption) => `${c.year} · ${SEMESTER[c.semester]}`;
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2 py-1.5';
@@ -92,6 +94,8 @@ export default function SeatingPlansPage() {
   const screen = useQuery({ queryKey: ['seating', 'screen'], queryFn: async () => (await api.get<SeatingScreen>('/seating-plans/screen')).data });
   const start = screen.data;
   const cycleId = cycleChoice ?? start?.cycleId ?? null;
+  // Internal tests list only the regular (end-semester) cycle of each semester; supplementary cycles have no internal tests.
+  const cycleOptions = kind === 'INTERNAL_TEST' ? (start?.cycles ?? []).filter((c) => c.term === 'END_SEMESTER') : (start?.cycles ?? []);
   const isStartDates = start !== undefined && cycleId === start.cycleId && kind === 'END_SEMESTER';
   const datesQuery = useQuery({
     queryKey: ['seating', 'dates', cycleId, kind, testId],
@@ -290,16 +294,34 @@ export default function SeatingPlansPage() {
     <>
       <div className="flex min-h-0 flex-col gap-3 print:hidden lg:h-full">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] items-end gap-3 rounded border border-line bg-surface px-3.5 py-3">
-          <Field id="sp-cycle" label="Exam cycle">
-            <select id="sp-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => chooseSession(() => (setCycleChoice(Number(e.target.value)), resetSlot()))}>
-              {(start?.cycles ?? []).length === 0 && <option value="">No exam cycles yet</option>}
-              {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
-            </select>
-          </Field>
           <Field id="sp-kind" label="Exam">
-            <select id="sp-kind" className={inputCls} value={kind} onChange={(e) => chooseSession(() => (setKind(e.target.value as SeatingKind), setTestId(null), resetSlot()))}>
+            <select
+              id="sp-kind"
+              className={inputCls}
+              value={kind}
+              onChange={(e) =>
+                chooseSession(() => {
+                  const next = e.target.value as SeatingKind;
+                  setKind(next);
+                  setTestId(null);
+                  // Internal tests belong to a semester: a supplementary cycle gives way to the regular cycle of its semester.
+                  const current = (start?.cycles ?? []).find((c) => c.id === cycleId);
+                  if (next === 'INTERNAL_TEST' && current?.term === 'SUPPLEMENTARY') {
+                    const regular = (start?.cycles ?? []).find((c) => c.term === 'END_SEMESTER' && c.year === current.year && c.semester === current.semester);
+                    setCycleChoice(regular?.id ?? (start?.cycles ?? []).find((c) => c.term === 'END_SEMESTER')?.id ?? null);
+                  }
+                  resetSlot();
+                })
+              }
+            >
               <option value="END_SEMESTER">End semester exam</option>
               <option value="INTERNAL_TEST">Internal test</option>
+            </select>
+          </Field>
+          <Field id="sp-cycle" label={kind === 'INTERNAL_TEST' ? 'Year · semester' : 'Exam cycle'}>
+            <select id="sp-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => chooseSession(() => (setCycleChoice(Number(e.target.value)), resetSlot()))}>
+              {cycleOptions.length === 0 && <option value="">{kind === 'INTERNAL_TEST' ? 'No semesters yet' : 'No exam cycles yet'}</option>}
+              {cycleOptions.map((c) => <option key={c.id} value={c.id}>{kind === 'INTERNAL_TEST' ? semesterLabel(c) : cycleLabel(c)}</option>)}
             </select>
           </Field>
           {kind === 'INTERNAL_TEST' && (
@@ -407,7 +429,7 @@ export default function SeatingPlansPage() {
         {!source || source.papers.length === 0 ? (
           <p className="rounded border border-line bg-surface p-4 text-muted">{sourceQuery.isFetching ? 'Loading…' : emptyText}</p>
         ) : (
-          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,2fr)]">
+          <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,2fr)] lg:grid-rows-[minmax(0,1fr)]">
             <section aria-label="Question papers" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
               <div className="rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">Question papers</div>
               <div className="min-h-0 overflow-auto">

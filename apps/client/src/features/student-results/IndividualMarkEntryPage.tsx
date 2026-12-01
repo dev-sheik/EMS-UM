@@ -73,16 +73,19 @@ export default function IndividualMarkEntryPage() {
   };
 
   /** Typed cells that parse and differ from what is saved, and the ones that do not parse. */
-  const { internal, external, invalid } = useMemo(() => {
+  const { internal, external, attendance, invalid } = useMemo(() => {
     const i: { subjectId: number; status: string; mark: number | null }[] = [];
     const e: { subjectId: number; status: string; mark: number | null }[] = [];
+    const a: { subjectId: number; present: boolean }[] = [];
     const bad = new Set<string>();
     for (const [k, text] of Object.entries(edits)) {
-      const [kind, id] = k.split(':') as ['i' | 'e', string];
+      const [kind, id] = k.split(':') as ['i' | 'e' | 'a', string];
       const subjectId = Number(id);
       const row = data?.rows.find((r) => r.subjectId === subjectId);
       if (!row) continue;
-      if (kind === 'i') {
+      if (kind === 'a') {
+        if ((text === 'PRESENT' || text === 'ABSENT') && text !== row.attendance) a.push({ subjectId, present: text === 'PRESENT' });
+      } else if (kind === 'i') {
         const parsed = parseMarkText(text, decimals);
         if ('error' in parsed) bad.add(k);
         else if (markText(row.internal) !== markText(parsed.cell)) i.push({ subjectId, ...parsed.cell });
@@ -92,12 +95,12 @@ export default function IndividualMarkEntryPage() {
         else if (externalText(row.external) !== externalText(parsed.cell)) e.push({ subjectId, ...parsed.cell });
       }
     }
-    return { internal: i, external: e, invalid: bad };
+    return { internal: i, external: e, attendance: a, invalid: bad };
   }, [edits, data, decimals]);
   const dirty = Object.keys(edits).length > 0;
 
   const save = useMutation({
-    mutationFn: async () => (await api.put<StudentResults>('/individual-marks', { cycleId: data?.cycleId, studentId: data?.student.studentId, internal, external })).data,
+    mutationFn: async () => (await api.put<StudentResults>('/individual-marks', { cycleId: data?.cycleId, studentId: data?.student.studentId, internal, external, attendance })).data,
     onSuccess: (result) => {
       setData(result);
       setEdits({});
@@ -124,7 +127,7 @@ export default function IndividualMarkEntryPage() {
         {canEdit && data && (
           <span className="flex gap-2 normal-case tracking-normal">
             <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setEdits({}), setErrors([]))}>Cancel</button>
-            <button type="button" className={`${btn} ${primary}`} disabled={(internal.length + external.length === 0) || invalid.size > 0 || save.isPending || data.published} onClick={() => save.mutate()}>
+            <button type="button" className={`${btn} ${primary}`} disabled={(internal.length + external.length + attendance.length === 0) || invalid.size > 0 || save.isPending || data.published} onClick={() => save.mutate()}>
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
           </span>
@@ -132,21 +135,44 @@ export default function IndividualMarkEntryPage() {
       </div>
 
       <div className="min-h-0 overflow-y-auto pb-2">
-        <form onSubmit={get} className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 border-b border-line px-3.5 py-3">
-          <div>
+        <form onSubmit={get} className="flex flex-wrap items-end gap-x-5 gap-y-3 border-b border-line px-3.5 py-3">
+          <div className="w-72">
             <label htmlFor="ie-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
             <select id="ie-cycle" className={inputCls} value={cycleId ?? ''} onChange={(e) => (setCycleChoice(Number(e.target.value)), setData(null), setEdits({}), setErrors([]))}>
               {cycles.length === 0 && <option value="">No exam cycles yet</option>}
               {cycles.map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </div>
-          <div>
+          <div className="w-64">
             <label htmlFor="ie-q" className="mb-0.5 block text-xs text-muted">Register number / roll number</label>
             <input id="ie-q" className={inputCls} value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
           </div>
           <div>
             <button type="submit" className={`${btn} ${primary}`} disabled={cycleId === null || query.trim() === '' || find.isPending}>{find.isPending ? 'Loading…' : 'GET'}</button>
           </div>
+          {data && (
+            <div aria-label="Student" className="flex min-w-72 flex-1 flex-wrap items-center gap-x-6 gap-y-1.5 rounded border border-line bg-surface-2 px-4 py-1.5">
+              <div className="min-w-0 pr-1">
+                <div className="truncate text-[15px] font-semibold leading-tight text-fg">{data.student.name}</div>
+                <div className="font-mono text-xs leading-tight text-muted">{data.student.registerNo}</div>
+              </div>
+              {(
+                [
+                  ['Programme', data.student.branch],
+                  ['Batch', String(data.student.batchYear)],
+                  ['Semester', String(data.student.semesterNo)],
+                  ['Roll no.', data.student.rollNo],
+                ] as const
+              )
+                .filter(([, value]) => value !== '')
+                .map(([label, value]) => (
+                  <div key={label} className="border-l border-line pl-6">
+                    <div className="text-[11px] leading-tight text-muted">{label}</div>
+                    <div className="text-[13px] font-medium leading-tight text-fg">{value}</div>
+                  </div>
+                ))}
+            </div>
+          )}
         </form>
 
         {errors.length > 0 && (
@@ -160,38 +186,42 @@ export default function IndividualMarkEntryPage() {
           <p className="p-4 text-muted">{screen.isLoading ? 'Loading…' : asked ? '' : 'Enter a register number or roll number and choose GET.'}</p>
         ) : (
           <>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 px-3.5 py-3 text-[13px]">
-              <div><span className="text-xs text-muted">Name</span><div className="font-semibold">{data.student.name}</div></div>
-              <div><span className="text-xs text-muted">Register no. / roll no.</span><div className="font-mono">{data.student.registerNo}{data.student.rollNo ? ` / ${data.student.rollNo}` : ''}</div></div>
-              <div><span className="text-xs text-muted">Programme / branch</span><div>{data.student.branch}</div></div>
-              <div><span className="text-xs text-muted">Batch · semester</span><div>{data.student.batchYear} · {data.student.semesterNo}</div></div>
-            </div>
             {data.published && (
               <p role="alert" className="mx-3.5 mb-2 rounded bg-warn-bg px-3 py-2 text-[13px] text-warn">
                 The results of this exam cycle are published, so marks cannot be changed. Unpublish them under Setup → Result Publication first.
               </p>
             )}
-            <p className="px-3.5 pb-2 text-[12.5px] text-muted">
-              Type the internal mark as a number, AB or AS, and the end semester mark as a number, AB or WH. The total, grade and result are recalculated when you save.
-            </p>
+            <div className="flex flex-wrap gap-x-8 gap-y-0.5 px-3.5 pb-2.5 pt-2.5 text-xs text-muted">
+              <p>CIA: a number, AB or AS. ESE: a number, AB or WH.</p>
+              <p>Total, grade and result are recalculated on save.</p>
+              <p>Status is the paper's attendance; papers with the same question paper code share it.</p>
+            </div>
             <fieldset disabled={!canEdit || data.published} className="contents">
               <div className="overflow-x-auto px-3.5 pb-3">
                 <table className="w-full min-w-[1100px] border-collapse text-[12.5px]">
                   <thead>
                     <tr>
-                      {['Sem', 'Code', 'Name', 'Att', 'Cr.', 'CIA Max', 'CIA Min', 'ESE Max', 'ESE Min', 'TOT Max', 'TOT Min', 'CIA Mark', 'ESE Mark', 'Mod.', 'TOT Mark', 'Grade', 'GP', 'Result'].map((h) => <th key={h} className={th}>{h}</th>)}
+                      {['Sem', 'Code', 'Name', 'Status', 'Cr.', 'CIA Max', 'CIA Min', 'ESE Max', 'ESE Min', 'TOT Max', 'TOT Min', 'CIA Mark', 'ESE Mark', 'Mod.', 'TOT Mark', 'Grade', 'GP', 'Result'].map((h) => <th key={h} className={th}>{h}</th>)}
                     </tr>
                   </thead>
                   <tbody>
                     {data.rows.map((r) => {
                       const ik = `i:${r.subjectId}`;
                       const ek = `e:${r.subjectId}`;
+                      const ak = `a:${r.subjectId}`;
                       return (
                         <tr key={r.subjectId} className={r.moderation > 0 ? 'bg-warn-bg/40' : ''}>
                           <td className={`${td} text-center`}>{r.semesterNo}</td>
                           <td className={`${td} font-mono`}>{r.code}</td>
                           <td className={td}>{r.name}</td>
-                          <td className={`${td} text-center`}>{r.attendance === 'PRESENT' ? 'P' : r.attendance === 'ABSENT' ? 'A' : ''}</td>
+                          <td className="border border-line p-0.5 text-center">
+                            <select aria-label={`Status of ${r.code}`} disabled={r.qpCode === ''} title={r.qpCode === '' ? 'No question paper code in the exam timetable' : `Attendance of paper ${r.qpCode}`}
+                              value={edits[ak] ?? r.attendance} onChange={(e) => edit(ak, e.target.value)}
+                              className={`w-[5.5rem] rounded border border-transparent bg-surface px-0.5 py-0.5 disabled:opacity-60 ${ak in edits ? 'font-semibold' : ''} ${(edits[ak] ?? r.attendance) === 'ABSENT' ? 'text-bad' : ''}`}>
+                              <option value="PRESENT">Present</option>
+                              <option value="ABSENT">Absent</option>
+                            </select>
+                          </td>
                           <td className={`${td} text-center`}>{num(r.credits)}</td>
                           <td className={`${td} text-center`}>{num(r.internalMax)}</td>
                           <td className={`${td} text-center`}>{num(r.internalMin)}</td>

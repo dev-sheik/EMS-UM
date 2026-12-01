@@ -7,6 +7,8 @@ import type { CycleOption } from './nominal-roll.js';
 export interface TestAttendancePaper {
   subjectId: number;
   subjectCode: string;
+  /** The subject code's question paper code (Exam Timetable → QP codes); empty when it has none yet. */
+  qpCode: string;
   subjectName: string;
   branch: string;
   /** yyyy-mm-dd */

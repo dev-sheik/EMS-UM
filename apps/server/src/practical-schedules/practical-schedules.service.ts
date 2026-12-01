@@ -66,7 +66,7 @@ export class PracticalSchedulesService {
     const [cycles, branches, staff, batchRows, sectionRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
-      this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, name: true, designation: true, category: true }, orderBy: { name: 'asc' } }),
+      this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, name: true, designation: true, category: true, departmentId: true }, orderBy: { name: 'asc' } }),
       this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
       this.prisma.student.findMany({ distinct: ['section'], where: { NOT: { section: '' } }, select: { section: true }, orderBy: { section: 'asc' } }),
     ]);
@@ -100,7 +100,7 @@ export class PracticalSchedulesService {
       this.prisma.practicalSchedule.findMany({ where: { cycleId }, include, orderBy: [{ examDate: 'asc' }, { session: 'asc' }, { id: 'asc' }] }),
     ]);
     const options: PracticalSubject[] = subjects.map((s) => ({
-      subjectId: s.id, code: s.code, name: s.name, semesterNo: s.semesterNo, branchId: s.branchId, branch: s.branch.name, department: s.department?.name ?? '',
+      subjectId: s.id, code: s.code, name: s.name, semesterNo: s.semesterNo, batchYear: s.academicYear, branchId: s.branchId, branch: s.branch.name, department: s.department?.name ?? '', departmentId: s.departmentId,
     }));
     return { cycleId, schedules: schedules.map(toSchedule), subjects: options };
   }

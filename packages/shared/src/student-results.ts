@@ -98,8 +98,10 @@ export interface ResultRow extends ResultScheme, ComputedResult {
   code: string;
   name: string;
   credits: number | null;
-  /** Present or absent at the end semester paper, from its attendance sheet; empty when attendance was not taken. */
-  attendance: 'PRESENT' | 'ABSENT' | '';
+  /** Absent when the paper's attendance sheet marks the student absent, otherwise present. */
+  attendance: 'PRESENT' | 'ABSENT';
+  /** The paper's question paper code; attendance is kept per code, so it can be set only when the timetable gives one. */
+  qpCode: string;
   internal: MarkCell;
   external: ExternalCell;
   moderation: number;
@@ -140,21 +142,24 @@ const externalEntry = z.object({
   mark: z.number().min(0).max(1000).nullable(),
 });
 
+const attendanceEntry = z.object({ subjectId: z.number().int().positive(), present: z.boolean() });
+
 export const resultsSaveSchema = z
   .object({
     cycleId: z.number({ error: 'Choose the exam cycle' }).int().positive(),
     studentId: z.number({ error: 'Choose the student' }).int().positive(),
     internal: z.array(internalEntry).max(200),
     external: z.array(externalEntry).max(200),
+    attendance: z.array(attendanceEntry).max(200).default([]),
   })
   .superRefine((v, ctx) => {
-    if (v.internal.length + v.external.length === 0) ctx.addIssue({ code: 'custom', path: [], message: 'There is nothing to save' });
-    for (const [list, name] of [[v.internal, 'internal'], [v.external, 'external']] as const) {
+    if (v.internal.length + v.external.length + v.attendance.length === 0) ctx.addIssue({ code: 'custom', path: [], message: 'There is nothing to save' });
+    for (const [list, name] of [[v.internal, 'internal'], [v.external, 'external'], [v.attendance, 'attendance']] as const) {
       const seen = new Set<number>();
       list.forEach((e, i) => {
         if (seen.has(e.subjectId)) ctx.addIssue({ code: 'custom', path: [name, i], message: 'A subject is listed twice' });
         seen.add(e.subjectId);
-        if (e.status === 'MARK' && e.mark === null) ctx.addIssue({ code: 'custom', path: [name, i], message: 'A mark is missing' });
+        if ('status' in e && e.status === 'MARK' && e.mark === null) ctx.addIssue({ code: 'custom', path: [name, i], message: 'A mark is missing' });
       });
     }
   });
