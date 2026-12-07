@@ -12,3 +12,4 @@ apps/automation/test-results
 apps/automation/playwright-report
 apps/automation/playwright/.auth
 apps/automation
+.wrangler
