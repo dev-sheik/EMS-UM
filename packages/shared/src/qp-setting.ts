@@ -64,6 +64,10 @@ export interface QpPaper {
   semesterNo: number;
   branchId: number;
   branch: string;
+  /** The board (or, without one, the department) that owns the paper's subject, offered as the starting choice when picking a setter; blank when it has none. */
+  department: string;
+  /** Every branch that sits this paper, so the branch filter finds it under each of them. */
+  branchIds: number[];
   /** Other subjects that share this paper's code. */
   alsoFor: string[];
   /** yyyy-mm-dd, or empty */

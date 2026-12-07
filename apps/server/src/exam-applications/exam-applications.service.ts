@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
+  applicationFeeFor,
   applicationFeeSummary,
   FEE_NAME,
-  applicationFeeFor,
   paperFee,
   type ApplicationFees,
   type ApplicationFeeLine,

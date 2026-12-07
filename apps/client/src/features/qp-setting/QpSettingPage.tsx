@@ -34,6 +34,9 @@ const plain = `${btn} border-line bg-surface text-fg`;
 const primary =
   'border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface';
 
+/** Papers with no question paper code yet are told apart by their subject. */
+const keyOf = (p: QpPaper): string => p.qpCode || `subject:${p.subjectId}`;
+
 const blankOffer = (cycleId: number, paper: QpPaper, setName: string, refNo: string): QpOfferInput => ({
   cycleId,
   qpCode: paper.qpCode,
@@ -153,10 +156,10 @@ export default function QpSettingPage() {
   const data: QpSettingData | undefined = cycleId === startCycle ? screen.data : loaded.data;
   const setters = screen.data?.setters ?? [];
 
-  const papers = useMemo(() => (data?.papers ?? []).filter((p) => branchId === null || p.branchId === branchId), [data, branchId]);
+  const papers = useMemo(() => (data?.papers ?? []).filter((p) => branchId === null || p.branchIds.includes(branchId)), [data, branchId]);
   const offersOf = (code: string) => (data?.offers ?? []).filter((o) => o.qpCode === code);
   const shownPapers = papers.filter((p) => !pending || offersOf(p.qpCode).some((o) => o.receivedDate === '') || offersOf(p.qpCode).length === 0);
-  const paper = papers.find((p) => p.qpCode === paperCode) ?? shownPapers[0] ?? null;
+  const paper = papers.find((p) => keyOf(p) === paperCode) ?? shownPapers[0] ?? null;
   const offers = paper ? offersOf(paper.qpCode) : [];
 
   const history = useQuery({
@@ -215,12 +218,14 @@ export default function QpSettingPage() {
     setSaved(false);
     setForm((f) => (f ? { ...f, [key]: value } : f));
   };
+  /** The subject's own department to start with, if setters can be filtered by it; the user can change it. */
+  const startingDepartment = (name: string) => ((screen.data?.departments ?? []).includes(name) ? name : '');
   const startNew = () => {
     if (!paper || cycleId === null) return;
     setErrors([]);
     setSaved(false);
     setEditingId(null);
-    setDepartmentName('');
+    setDepartmentName(startingDepartment(paper.department));
     setForm(blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? ''));
   };
   const startEdit = (o: QpOffer) => {
@@ -242,6 +247,7 @@ export default function QpSettingPage() {
     const base = blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? '');
     setEditingId(null);
     setErrors([]);
+    setDepartmentName(startingDepartment(paper.department));
     setForm({ ...base, reusedFromId: row.id, setterId: setters.find((s) => s.name === earlier?.setterName)?.id ?? 0, remarks: `Reused from ${row.cycleName}, set ${row.setName}` });
   };
   const submit = () => {
@@ -320,13 +326,13 @@ export default function QpSettingPage() {
                       const received = mine.filter((o) => o.receivedDate !== '').length;
                       return (
                         <tr
-                          key={p.qpCode}
-                          aria-selected={paper?.qpCode === p.qpCode}
-                          onClick={() => (setPaperCode(p.qpCode), cancel())}
-                          className={`cursor-pointer border-t border-line ${paper?.qpCode === p.qpCode ? 'bg-tint' : 'hover:bg-tint/50'}`}
+                          key={keyOf(p)}
+                          aria-selected={paper !== null && keyOf(paper) === keyOf(p)}
+                          onClick={() => (setPaperCode(keyOf(p)), cancel())}
+                          className={`cursor-pointer border-t border-line ${paper !== null && keyOf(paper) === keyOf(p) ? 'bg-tint' : 'hover:bg-tint/50'}`}
                         >
                           <td className="px-2 py-1.5">{i + 1}</td>
-                          <td className="px-2 py-1.5 font-mono text-xs">{p.qpCode}</td>
+                          <td className="px-2 py-1.5 font-mono text-xs">{p.qpCode || <span className="text-muted">none yet</span>}</td>
                           <td className="px-2 py-1.5">{p.code} · {p.name}{p.alsoFor.length > 0 && <span className="text-muted"> (+{p.alsoFor.length})</span>}</td>
                           <td className="px-2 py-1.5">{[...new Set(mine.map((o) => o.setterName))].join(', ')}</td>
                           <td className="px-2 py-1.5 text-right">{mine.length}</td>
@@ -348,7 +354,7 @@ export default function QpSettingPage() {
               <span>{paper ? `Setting · ${paper.code}` : 'Setting'}</span>
               <span className="flex-1" />
               {status && <StatusBadge>{status}</StatusBadge>}
-              {canEdit && paper && !form && (
+              {canEdit && paper && paper.qpCode !== '' && !form && (
                 <button type="button" onClick={startNew} className={`${btn} ${primary} normal-case tracking-normal`}>New setting</button>
               )}
             </div>
@@ -356,7 +362,7 @@ export default function QpSettingPage() {
               {!paper && <p className="text-muted">{emptyText}</p>}
               {paper && (
                 <p className="mb-2 text-[12.5px] text-muted">
-                  {paper.qpCode} · {paper.name} · semester {paper.semesterNo}
+                  {paper.qpCode || "No Q.P. code yet (set it on the exam schedule)"} · {paper.name} · semester {paper.semesterNo}
                   {paper.alsoFor.length > 0 && ` · also for ${paper.alsoFor.join(', ')}`}
                   {paper.examDate && ` · exam on ${dmy(paper.examDate)}`}
                 </p>
