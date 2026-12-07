@@ -38,9 +38,15 @@ export const FEE_NAME: Record<keyof ApplicationFees, string> = {
   otherFee: 'Other fee',
 };
 
+/** The admission quota whose students pay only the additional arrear fee per paper (COE rule). */
+export const ARREAR_ONLY_QUOTA = 'SEVEN_POINT_FIVE';
+const isArrearOnlyQuota = (quota: string | null | undefined): boolean => quota === ARREAR_ONLY_QUOTA;
+
 export interface PaperFeeInput {
   kind: RegistrationKind;
   category: SubjectCategory;
+  /** The student's admission quota (students.admissionQuota). The 7.5 quota pays no regular, improvement, application or other fee: only the additional arrear fee per arrear paper. */
+  quota?: string | null;
   /** The subject's own exam fee (Setup → Subjects); blank or zero means it has none. */
   examFee?: number | null;
   /** The subject's own arrear fee; blank or zero means it has none. */
@@ -53,6 +59,10 @@ export interface PaperFeeInput {
  * Regular: the subject's exam fee, else the programme fee of its category. Arrear: the subject's arrear fee, else what
  * the paper costs as a regular paper (no additional amount: the college charges an arrear like a first appearance).
  * Improvement / additional course: the subject's exam fee, else the programme's improvement fee.
+ *
+ * Two exemptions come first (COE): a SWAYAM paper costs nothing of any kind (the subject's own fees are ignored), and a
+ * student of the 7.5 quota pays only the programme's additional fee to arrears per arrear paper (nothing for regular
+ * and improvement papers; the subject's own fees and the category fee are ignored).
  */
 export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount: number; missing: (keyof ApplicationFees)[] } {
   const missing = new Set<keyof ApplicationFees>();
@@ -61,6 +71,11 @@ export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount:
     if (value === null) missing.add(key);
     return value ?? 0;
   };
+  if (paper.category === 'SWAYAM') return { amount: 0, missing: [] };
+  if (isArrearOnlyQuota(paper.quota)) {
+    const amount = paper.kind === 'ARREAR' ? need('arrearPerPaperFee') : 0;
+    return { amount: Math.round(amount * 100) / 100, missing: [...missing] };
+  }
   const category = (): number => {
     switch (paper.category) {
       case 'THEORY':
@@ -75,8 +90,8 @@ export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount:
       case 'INTERNSHIP':
         return need('internshipFee');
       default:
-        // Extension activities and SWAYAM courses (examined by SWAYAM / NPTEL) carry no programme examination fee;
-        // a fee set on the subject itself still applies.
+        // Extension activities carry no programme examination fee; a fee set on the subject itself still applies.
+        // (SWAYAM courses never reach here: they cost nothing, see above.)
         return 0;
     }
   };
@@ -88,6 +103,21 @@ export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount:
   else if (paper.kind === 'ARREAR') amount = arrearFee ?? examFee ?? category();
   else amount = examFee ?? category();
   return { amount: Math.round(amount * 100) / 100, missing: [...missing] };
+}
+
+/**
+ * The application fee of one form (one student): the programme's application fee, charged once, except that it is zero for a
+ * student of the 7.5 quota and for a form whose papers are all SWAYAM. A form that mixes SWAYAM and ordinary papers is charged the fee
+ * once (PROVISIONAL: the COE has not decided this mixed case yet, and no gating test depends on it).
+ */
+export function applicationFeeFor(
+  papers: readonly { category: SubjectCategory }[],
+  quota: string | null | undefined,
+  fees: ApplicationFees,
+): { amount: number; missing: (keyof ApplicationFees)[] } {
+  if (isArrearOnlyQuota(quota)) return { amount: 0, missing: [] };
+  if (papers.length > 0 && papers.every((p) => p.category === 'SWAYAM')) return { amount: 0, missing: [] };
+  return { amount: fees.applicationFee ?? 0, missing: fees.applicationFee === null ? ['applicationFee'] : [] };
 }
 
 /* ---------- the fee payment particulars of an application ---------- */
