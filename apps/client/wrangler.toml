@@ -1,0 +1,24 @@
+# Cloudflare Worker for the EMS web client.
+# The Worker serves the built SPA (dist/) and forwards /api/* to the NestJS backend,
+# so the browser only ever talks to one origin and the refresh-token cookie stays first-party.
+#
+# Deploy:  npm run deploy:dev -w @ems/client
+name = "ems-client"
+main = "worker/index.ts"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+# Unknown paths fall back to index.html so React Router can handle them.
+not_found_handling = "single-page-application"
+# API calls must reach the Worker (and be proxied), never the asset handler.
+run_worker_first = ["/api/*"]
+
+[env.ems_dev]
+name = "ems_dev"
+vars = { BACKEND_URL = "http://srv2233448.hstgr.cloud:8082", R2_Public_URL = "https://pub-671df9fe41414ca9b25c001c1b1e07bf.r2.dev" }
+# a zone route like the other sites (dashboard: Workers Routes), not a custom domain
+routes = [
+  { pattern = "emsdev.coesystems.in/*", zone_name = "coesystems.in" }
+]
