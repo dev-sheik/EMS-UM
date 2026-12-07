@@ -67,7 +67,7 @@ export class NominalRollExportService {
         st.semesterNo,
         ...Array.from({ length: width }, (_, c) => (papers[c] ? `${papers[c].code}${SUFFIX[papers[c].kind]}` : '')),
         fee.papers,
-        st.feeExempt ? `0 (${st.feeExempt})` : fee.total,
+        st.feeExempt ? `${fee.total} (${st.feeExempt})` : fee.total,
       ]);
       papers.forEach((p, c) => {
         if (p.additional) row.getCell(6 + c).fill = GREEN;
@@ -134,8 +134,8 @@ export class NominalRollExportService {
           line.semesterNo,
           { richText: subjects },
           line.papers.length,
-          st.feeExempt ? 0 : line.amount,
-          n === 0 ? (st.feeExempt ? `0 (${st.feeExempt})` : fee.total) : '',
+          line.amount,
+          n === 0 ? (st.feeExempt ? `${fee.total} (${st.feeExempt})` : fee.total) : '',
           '',
         ]);
         row.alignment = { vertical: 'top', wrapText: true };

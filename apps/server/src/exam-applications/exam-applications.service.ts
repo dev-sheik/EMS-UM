@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
+  applicationFeeFor,
   applicationFeeSummary,
   FEE_NAME,
   paperFee,
@@ -91,7 +92,7 @@ export class ExamApplicationsService {
         .map((e) => {
           const subject = subjects.get(e.subjectId)!;
           const fee = paperFee(
-            { kind: e.kind, category: subject.category, examFee: subject.examFee?.toNumber() ?? null, arrearFee: subject.arrearFee?.toNumber() ?? null },
+            { kind: e.kind, category: subject.category, quota: rs.student.admissionQuota, examFee: subject.examFee?.toNumber() ?? null, arrearFee: subject.arrearFee?.toNumber() ?? null },
             fees,
           );
           for (const m of fee.missing) missingAll.add(m);
@@ -115,6 +116,9 @@ export class ExamApplicationsService {
       const { summary, missing } = applicationFeeSummary(papers, fees, { exempt: feeExempt !== '', finalSemester: semesters !== null && rs.semesterNo >= semesters });
       for (const m of missing) missingAll.add(m);
       const lines: ApplicationFeeLine[] = [];
+      const application = applicationFeeFor(entries.map((e) => ({ category: subjects.get(e.subjectId)!.category })), rs.student.admissionQuota, fees);
+      for (const m of application.missing) missingAll.add(m);
+      lines.push({ label: FEE_NAME.applicationFee, papers: 1, amount: application.amount });
       for (const [label, kinds] of [['Regular papers', ['REGULAR']], ['Arrear papers', ['ARREAR']], ['Improvement papers', ['IMPROVEMENT']]] as const) {
         const group = papers.filter((p) => (kinds as readonly string[]).includes(p.kind));
         if (group.length) lines.push({ label, papers: group.length, amount: Math.round(group.reduce((n, p) => n + p.fee, 0) * 100) / 100 });

@@ -118,7 +118,7 @@ export default function NominalRollPage() {
     setAdded([]);
   }
   const students = useMemo(() => edits ?? base?.students ?? [], [edits, base]);
-  const batchOptions = withCurrent(programmeYears, base?.filter.batchYear);
+  const batchOptions = withCurrent(programmeYears, filter.batchYear ?? base?.filter.batchYear);
 
   const subjectById = useMemo(() => new Map([...(base?.subjects ?? []), ...added].map((s) => [s.id, s])), [base, added]);
   const cycle = pickedCycle;
@@ -228,8 +228,14 @@ export default function NominalRollPage() {
   const confirmDiscard = () => !unsaved || window.confirm('Discard your unsaved changes?');
   const change = (next: Choice) => {
     if (!confirmDiscard()) return;
-    // A different exam, batch or branch starts from the stored roll; the batch is picked again unless given.
-    setChoice({ ...choice, ...next, ...(next.batchYear === undefined ? { batchYear: undefined } : {}) });
+    // A different exam, batch or branch starts from the stored roll. Changing only the major keeps the selected batch;
+    // changing the exam lets the batch be picked again unless given.
+    const keepBatch = next.batchYear === undefined && next.branchId !== undefined && base?.filter.batchYear != null;
+    setChoice({
+      ...choice,
+      ...next,
+      ...(next.batchYear === undefined ? { batchYear: keepBatch ? (base?.filter.batchYear as number) : undefined } : {}),
+    });
     setDraft(null);
     setEdits(null);
     setEditing(false);
@@ -358,7 +364,7 @@ export default function NominalRollPage() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div className="flex items-center gap-2">
                 <label htmlFor="nr-batch" className="text-xs font-semibold uppercase text-muted">Batch</label>
-                <select id="nr-batch" className="rounded border border-line bg-surface px-2 py-1" value={base?.filter.batchYear ?? ''} onChange={(e) => change({ batchYear: Number(e.target.value) })}>
+                <select id="nr-batch" className="rounded border border-line bg-surface px-2 py-1" value={filter.batchYear ?? base?.filter.batchYear ?? ''} onChange={(e) => change({ batchYear: Number(e.target.value) })}>
                   {batchOptions.length === 0 && <option value="">No academic years yet</option>}
                   {batchOptions.map((b) => (
                     <option key={b} value={b}>{b}</option>

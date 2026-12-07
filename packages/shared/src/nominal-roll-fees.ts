@@ -1,4 +1,4 @@
-import { paperFee, type ApplicationFees } from './exam-applications.js';
+import { applicationFeeFor, ARREAR_ONLY_QUOTA, paperFee, type ApplicationFees } from './exam-applications.js';
 import type { CycleOption, RegistrationKind, RollStudent, RollSubject } from './nominal-roll.js';
 
 /** The heading of the printed and exported roll, for example "Nominal roll for the end semester examinations - November/December 2026". */
@@ -18,7 +18,7 @@ export interface RollStudentFees {
   papers: number;
   /** The application fee, charged once to a student with any paper. */
   applicationFee: number;
-  /** Everything the student pays: zero for a student exempt from fees. */
+  /** Everything the student pays (a student of the 7.5 quota pays only the additional arrear fee of each arrear paper). */
   total: number;
   /** Fees of the programme that were needed but are not set up (they count as zero). */
   missing: (keyof ApplicationFees)[];
@@ -35,7 +35,9 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * What a student on the nominal roll registers for and pays, grouped by semester as the printed roll shows it.
- * Each paper costs what `paperFee` says: the subject's own fee, else the programme's fee for its kind and category.
+ * Each paper costs what `paperFee` says (the same rule the examination application forms use): the subject's own fee, else the
+ * programme's fee for its kind and category; SWAYAM papers and the 7.5 quota follow the COE exemptions in `paperFee` and `applicationFeeFor`.
+ * `feeExempt` is set by the server only for the 7.5 quota.
  */
 export function rollStudentFees(
   student: Pick<RollStudent, 'subjects' | 'candidateIds' | 'feeExempt'>,
@@ -48,6 +50,7 @@ export function rollStudentFees(
     const at = student.candidateIds.indexOf(id);
     return at === -1 ? student.candidateIds.length : at;
   };
+  const quota = (student.feeExempt ?? '') !== '' ? ARREAR_ONLY_QUOTA : null;
   const entries = [...student.subjects].sort(
     (a, b) => order(a.subjectId) - order(b.subjectId) || (subjectById.get(a.subjectId)?.code ?? '').localeCompare(subjectById.get(b.subjectId)?.code ?? ''),
   );
@@ -57,7 +60,7 @@ export function rollStudentFees(
     const line = bySemester.get(semesterNo) ?? { semesterNo, papers: [], amount: 0 };
     let amount = 0;
     if (fees && subject) {
-      const fee = paperFee({ kind: e.kind, category: subject.category ?? 'THEORY', examFee: subject.examFee, arrearFee: subject.arrearFee }, fees);
+      const fee = paperFee({ kind: e.kind, category: subject.category ?? 'THEORY', quota, examFee: subject.examFee, arrearFee: subject.arrearFee }, fees);
       amount = fee.amount;
       for (const m of fee.missing) missing.add(m);
     }
@@ -69,15 +72,15 @@ export function rollStudentFees(
   const papers = student.subjects.length;
   let applicationFee = 0;
   if (papers > 0 && fees) {
-    if (fees.applicationFee === null) missing.add('applicationFee');
-    applicationFee = fees.applicationFee ?? 0;
+    const application = applicationFeeFor(entries.map((e) => ({ category: subjectById.get(e.subjectId)?.category ?? 'THEORY' })), quota, fees);
+    for (const m of application.missing) missing.add(m);
+    applicationFee = application.amount;
   }
-  const exempt = (student.feeExempt ?? '') !== '';
   return {
     lines,
     papers,
     applicationFee,
-    total: exempt ? 0 : round(lines.reduce((n, l) => n + l.amount, 0) + applicationFee),
+    total: round(lines.reduce((n, l) => n + l.amount, 0) + applicationFee),
     missing: [...missing],
   };
 }

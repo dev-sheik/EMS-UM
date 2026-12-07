@@ -104,38 +104,40 @@ export class QpSettingService {
     };
   }
 
-  /** The papers of the cycle's timetable (those with a question paper code) and every request made for them. */
+  /** The papers of the subjects on the cycle's nominal rolls (the timetable is not needed) and every request made for them. */
   async data(cycleId: number | null): Promise<QpSettingData> {
     const empty: QpSettingData = { cycleId, papers: [], offers: [], nextRefNo: '' };
     if (cycleId === null) return empty;
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: cycleId } });
     if (!cycle) return empty;
 
-    const [entries, offers, refs] = await Promise.all([
-      this.prisma.examTimetableEntry.findMany({
-        where: { cycleId, NOT: { qpCode: '' } },
-        include: { subject: { include: { branch: { select: { name: true } } } } },
-        orderBy: [{ subject: { branchId: 'asc' } }, { subject: { semesterNo: 'asc' } }, { subject: { serialNo: 'asc' } }, { subject: { code: 'asc' } }],
-      }),
+    const [registered, offers, refs] = await Promise.all([
+      this.registeredSubjects(cycleId),
       this.prisma.qpSettingOffer.findMany({ where: { cycleId }, include: offerInclude, orderBy: [{ qpCode: 'asc' }, { setName: 'asc' }] }),
       this.prisma.qpSettingOffer.findMany({ where: { cycleId }, select: { refNo: true } }),
     ]);
 
     const byCode = new Map<string, QpPaper>();
-    for (const e of entries) {
-      const found = byCode.get(e.qpCode);
+    for (const e of registered) {
+      // A paper with no code yet cannot be shared, so it stands alone under its subject.
+      const key = e.qpCode !== '' ? e.qpCode : `subject:${e.subject.id}`;
+      const found = byCode.get(key);
       if (found) {
-        found.alsoFor.push(e.subject.code);
+        if (!found.branchIds.includes(e.subject.branchId)) found.branchIds.push(e.subject.branchId);
+        if (e.subject.code !== found.code && !found.alsoFor.includes(e.subject.code)) found.alsoFor.push(e.subject.code);
+        if (found.examDate === '' && e.examDate) found.examDate = isoDate(e.examDate);
         continue;
       }
-      byCode.set(e.qpCode, {
+      byCode.set(key, {
         qpCode: e.qpCode,
-        subjectId: e.subjectId,
+        subjectId: e.subject.id,
         code: e.subject.code,
         name: e.subject.name,
         semesterNo: e.subject.semesterNo,
         branchId: e.subject.branchId,
         branch: e.subject.branch.name,
+        department: e.subject.board?.name ?? e.subject.department?.name ?? '',
+        branchIds: [e.subject.branchId],
         alsoFor: [],
         examDate: isoDate(e.examDate),
       });
@@ -258,14 +260,40 @@ export class QpSettingService {
     return newRefNo(await this.settings.institutionShortName(), year, refs.map((r) => r.refNo));
   }
 
-  /** The cycle exists and the paper is on its timetable under that code. */
+  /**
+   * The subjects students are registered for on the cycle's nominal rolls, each with its question paper code: the one on the
+   * cycle's timetable if there is one, otherwise the code kept for the subject code from earlier exams, otherwise blank.
+   */
+  private async registeredSubjects(cycleId: number) {
+    const rows = await this.prisma.nominalRollSubject.findMany({
+      where: { rollStudent: { roll: { cycleId } } },
+      distinct: ['subjectId'],
+      select: { subject: { include: { branch: { select: { name: true } }, department: { select: { name: true } }, board: { select: { name: true } } } } },
+    });
+    const subjects = rows.map((r) => r.subject);
+    const [entries, kept] = await Promise.all([
+      this.prisma.examTimetableEntry.findMany({ where: { cycleId, subjectId: { in: subjects.map((s) => s.id) } } }),
+      this.prisma.subjectQpCode.findMany({ where: { subjectCode: { in: [...new Set(subjects.map((s) => s.code))] } } }),
+    ]);
+    const entryBySubject = new Map(entries.map((e) => [e.subjectId, e]));
+    const keptByCode = new Map(kept.map((k) => [k.subjectCode, k.qpCode]));
+    return subjects
+      .map((subject) => {
+        const entry = entryBySubject.get(subject.id);
+        const onTimetable = entry?.qpCode ?? '';
+        return { subject, qpCode: onTimetable !== '' ? onTimetable : (keptByCode.get(subject.code) ?? ''), examDate: entry?.examDate ?? null };
+      })
+      .sort((a, b) => a.subject.branchId - b.subject.branchId || a.subject.semesterNo - b.subject.semesterNo || (a.subject.serialNo ?? 0) - (b.subject.serialNo ?? 0) || a.subject.code.localeCompare(b.subject.code));
+  }
+
+  /** The cycle exists and the paper's subject is on its nominal rolls under that code. */
   private async checked(input: QpOfferInput) {
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: input.cycleId } });
     if (!cycle) throw new NotFoundException('Exam cycle not found');
-    const entry = await this.prisma.examTimetableEntry.findUnique({ where: { cycleId_subjectId: { cycleId: cycle.id, subjectId: input.subjectId } } });
-    if (!entry || entry.qpCode !== input.qpCode) {
-      throw new BadRequestException('That question paper is not on this cycle\'s timetable any more. Reload the screen.');
-    }
+    const paper = (await this.registeredSubjects(cycle.id)).find((r) => r.subject.id === input.subjectId);
+    if (!paper) throw new BadRequestException('That subject is not on this cycle\'s nominal roll any more. Reload the screen.');
+    if (paper.qpCode === '') throw new BadRequestException('This subject has no question paper code yet. Give it one on the exam schedule first.');
+    if (paper.qpCode !== input.qpCode) throw new BadRequestException('The question paper code of this subject has changed. Reload the screen.');
     const setter = await this.prisma.staff.findUnique({ where: { id: input.setterId }, select: { id: true } });
     if (!setter) throw new BadRequestException('Choose the question paper setter from the list.');
     return cycle;

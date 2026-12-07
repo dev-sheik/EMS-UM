@@ -87,7 +87,7 @@ export class StudentSubjectsService {
     const semesterNo = rollStudent?.semesterNo ?? studentSemester(cycle, student.academicYear, student.semesterAdmitted);
 
     const offered = await this.prisma.subject.findMany({
-      where: { branchId: student.branchId, academicYear: cycle.year, semesterNo },
+      where: { branchId: student.branchId, academicYear: student.academicYear, semesterNo },
       orderBy: [{ serialNo: 'asc' }, { code: 'asc' }],
     });
     const candidates = offered.filter((s) => sameRegulation(s.regulation, student.regulation));
