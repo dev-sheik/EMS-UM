@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import {
   BLOOD_GROUPS,
   STUDENT_IMPORT_REQUIRED,
+  dateOfBirthError,
   emptyStudent,
   studentCreateSchema,
   type AdmissionMode,
@@ -14,6 +15,7 @@ import {
   type StudentImportRowResult,
 } from '@ems/shared';
 import { cellText, norm, resolveBranch, toIsoDate, type ImportBranch } from '../common/import-helpers.js';
+import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { canonicalBranches } from '../lookups/branches.js';
 import { fieldsData } from './students.service.js';
@@ -226,8 +228,13 @@ export class StudentImportService {
         fail(`${label}: "${text}" is not a date. Use DD-MM-YYYY.`);
         return '';
       }
-      const year = Number(iso.slice(0, 4));
-      if (year < 1940 || year > 2100) fail(`${label}: ${iso} does not look right.`);
+      // A date of birth follows the same range as the screen; other dates only need to look sensible.
+      const problem = f === 'dateOfBirth' ? dateOfBirthError(iso) : null;
+      if (problem) fail(`${label}: ${iso}. ${problem}.`);
+      else if (f !== 'dateOfBirth') {
+        const year = Number(iso.slice(0, 4));
+        if (year < 1940 || year > 2100) fail(`${label}: ${iso} does not look right.`);
+      }
       return iso;
     };
     const choice = <T extends string>(f: Field, label: string, map: Record<string, T>, hint: string): T | null => {
@@ -249,7 +256,7 @@ export class StudentImportService {
     }
 
     const input = emptyStudent();
-    input.admissionNo = get('admissionNo');
+    input.admissionNo = get('admissionNo').toUpperCase();
     input.name = get('name');
     input.initial = get('initial');
     input.section = get('section');
@@ -332,15 +339,14 @@ export class StudentImportService {
     }
     if (candidates.length > 0) {
       const existing = await this.prisma.student.findMany({
-        where: {
-          OR: [
-            { admissionNo: { in: candidates.map((p) => p.input!.admissionNo) } },
-            { registerNo: { in: candidates.map((p) => p.input!.registerNo).filter((x) => x !== '') } },
-          ],
-        },
-        select: { admissionNo: true, registerNo: true },
+        where: { registerNo: { in: candidates.map((p) => p.input!.registerNo).filter((x) => x !== '') } },
+        select: { registerNo: true },
       });
-      const haveAdmission = new Set(existing.map((e) => e.admissionNo));
+      // Admission numbers match regardless of case, so older lowercase records still count as duplicates.
+      const savedAdmission = await this.prisma.$queryRaw<{ admissionNo: string }[]>(Prisma.sql`
+        SELECT UPPER("admissionNo") AS "admissionNo" FROM students
+        WHERE UPPER("admissionNo") = ANY(${candidates.map((p) => p.input!.admissionNo)})`);
+      const haveAdmission = new Set(savedAdmission.map((e) => e.admissionNo));
       const haveRegister = new Set(existing.map((e) => e.registerNo).filter((x): x is string => x !== null));
       for (const p of candidates) {
         if (haveAdmission.has(p.input!.admissionNo)) p.result.errors.push('This admission no is already saved.');

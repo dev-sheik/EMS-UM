@@ -75,6 +75,27 @@ test('starting a new level puts the cursor in the first field and keeps Save rea
   await expect(status(page)).toHaveText('EDITING');
 });
 
+test('a new level shows its regulation year as the batch year, and keeps it in step', async ({ page }) => {
+  await page.goto(SCREEN);
+  await page.getByRole('button', { name: 'New level' }).click();
+
+  const batch = page.getByRole('textbox', { name: 'Batch' });
+  const regulation = page.getByLabel('Regulation year');
+  // Not editable (there is no earlier regulation to follow), but never left blank.
+  await expect(regulation).toHaveJSProperty('readOnly', true);
+  await expect(regulation).toHaveValue(await batch.inputValue());
+
+  await batch.fill('2027');
+  await expect(regulation).toHaveValue('2027');
+
+  // The batch field takes digits only.
+  await batch.fill('');
+  await batch.pressSequentially('2a0d2x8');
+  await expect(batch).toHaveValue('2028');
+  await expect(regulation).toHaveValue('2028');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+});
+
 test('creates a level and keeps it after a reload', async ({ page }) => {
   await page.goto(SCREEN);
   await page.getByRole('button', { name: 'New level' }).click();

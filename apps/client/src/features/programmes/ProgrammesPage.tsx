@@ -371,6 +371,7 @@ export default function ProgrammesPage() {
             parentLabel={parentLabel}
             form={form}
             regulationEditable={forceNew}
+            regulationFollowsBatch={isNew}
             onRegulation={(v) => void changeRegulation(v)}
             onChange={change}
           />

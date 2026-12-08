@@ -3,10 +3,12 @@ import {
   ADMISSION_QUOTAS,
   BLOOD_GROUPS,
   BOARDING_STATUSES,
+  DOB_MIN,
   HSC_MEDIUMS,
   NCRF_ELIGIBILITIES,
   STUDENT_STATUSES,
   GENDERS,
+  todayIso,
   type LookupOption,
   type StudentFields,
 } from '@ems/shared';
@@ -51,9 +53,18 @@ type TextKey =
 export function StudentForm({ form, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, photo }: Readonly<Props>) {
   const set = (change: Partial<StudentFields>) => onChange({ ...form, ...change });
 
-  const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
+  const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean; upper?: boolean; min?: string; max?: string } = {}) => (
     <Field label={label} htmlFor={`stu-${key}`} wide={opts.wide}>
-      <input id={`stu-${key}`} type={opts.type ?? 'text'} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+      <input
+        id={`stu-${key}`}
+        type={opts.type ?? 'text'}
+        className={inputCls}
+        maxLength={max}
+        min={opts.min}
+        max={opts.max}
+        value={form[key]}
+        onChange={(e) => set({ [key]: opts.upper ? e.target.value.toUpperCase() : e.target.value })}
+      />
     </Field>
   );
   const semester = (key: 'semesterAdmitted' | 'statusSemester', label: string) => (
@@ -85,14 +96,14 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
               ))}
             </select>
           </Field>
-          {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
+          {text('dateOfBirth', 'Date of birth', 10, { type: 'date', min: DOB_MIN, max: todayIso() })}
         </div>
         {photo}
       </div>
 
       <SectionBar>Admission and academic identification</SectionBar>
       <div className={tightGrid + ' px-3.5 py-2.5'}>
-        {text('admissionNo', 'Admission no.', 30)}
+        {text('admissionNo', 'Admission no.', 30, { upper: true })}
         {text('admissionDate', 'Admission date', 10, { type: 'date' })}
         {text('rollNo', 'Roll number', 30)}
         {text('section', 'Section', 10)}
