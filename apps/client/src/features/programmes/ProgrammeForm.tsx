@@ -22,8 +22,6 @@ interface Props {
   /** True while a batch is being added: the regulation it follows can then be chosen. */
   regulationEditable?: boolean;
   onRegulation?: (value: string) => void;
-  /** A record being created: it has no earlier details to follow, so its regulation is its own batch year (shown, not stored separately). */
-  regulationFollowsBatch?: boolean;
   onChange: (next: FormState) => void;
 }
 
@@ -42,7 +40,7 @@ function Field({ label, htmlFor, children }: { label: string; htmlFor: string; c
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, regulationEditable, onRegulation, regulationFollowsBatch, onChange }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, regulationEditable, onRegulation, onChange }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -100,16 +98,11 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
             autoComplete="off"
             readOnly={!regulationEditable}
             tabIndex={regulationEditable ? undefined : -1}
-            value={regulationFollowsBatch ? form.academicYear : form.regulationYear}
+            placeholder={form.academicYear}
+            value={form.regulationYear}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => onRegulation?.(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            title={
-              regulationEditable
-                ? 'The regulation this batch follows. Enter an earlier year to follow it, or the batch year to start a new regulation.'
-                : regulationFollowsBatch
-                  ? 'A new record starts its own regulation, which is the batch year'
-                  : 'The regulation this batch follows'
-            }
+            title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it; leave blank (or enter the batch year) to start a new regulation.' : 'The regulation this batch follows'}
           />
         </Field>
         <Field label="Short name" htmlFor="p-short">

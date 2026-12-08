@@ -130,6 +130,12 @@ export class ProgrammesService {
       kind = child;
     }
     await this.assertCodeFree(input.parentId, input.code);
+    // A new record may follow an earlier regulation than its own batch year (the year it starts from is only a label).
+    const followed = input.regulationYear;
+    if (followed !== undefined && followed > input.academicYear) {
+      throw new BadRequestException(`A batch cannot be under a regulation that starts later (${followed}).`);
+    }
+    const regulationLabel = followed === undefined || followed === input.academicYear ? {} : { regulationYear: followed };
 
     const last = await this.prisma.programme.findFirst({
       where: { parentId: input.parentId },
@@ -145,7 +151,7 @@ export class ProgrammesService {
           name: input.name,
           shortName: input.shortName,
           sortOrder: (last?.sortOrder ?? 0) + 1,
-          versions: { create: { academicYear: input.academicYear, ...versionData(input.config ?? emptyLevelConfig()) } },
+          versions: { create: { academicYear: input.academicYear, ...regulationLabel, ...versionData(input.config ?? emptyLevelConfig()) } },
         },
       });
       await tx.auditLog.create({

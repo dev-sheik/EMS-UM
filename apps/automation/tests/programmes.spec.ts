@@ -75,25 +75,39 @@ test('starting a new level puts the cursor in the first field and keeps Save rea
   await expect(status(page)).toHaveText('EDITING');
 });
 
-test('a new level shows its regulation year as the batch year, and keeps it in step', async ({ page }) => {
+test('a new level can follow an earlier regulation than its batch year', async ({ page }) => {
   await page.goto(SCREEN);
   await page.getByRole('button', { name: 'New level' }).click();
 
   const batch = page.getByRole('textbox', { name: 'Batch' });
   const regulation = page.getByLabel('Regulation year');
-  // Not editable (there is no earlier regulation to follow), but never left blank.
-  await expect(regulation).toHaveJSProperty('readOnly', true);
-  await expect(regulation).toHaveValue(await batch.inputValue());
-
-  await batch.fill('2027');
-  await expect(regulation).toHaveValue('2027');
+  // Editable on a new record; blank means "its own batch year", which the placeholder shows.
+  await expect(regulation).toBeEditable();
+  await expect(regulation).toHaveValue('');
+  await expect(regulation).toHaveAttribute('placeholder', await batch.inputValue());
 
   // The batch field takes digits only.
   await batch.fill('');
-  await batch.pressSequentially('2a0d2x8');
-  await expect(batch).toHaveValue('2028');
-  await expect(regulation).toHaveValue('2028');
-  await page.getByRole('button', { name: 'Cancel' }).click();
+  await batch.pressSequentially('2a0d2x6');
+  await expect(batch).toHaveValue('2026');
+
+  // A regulation later than the batch is refused; an earlier one is saved and shown again after a reload.
+  await fillLevel(page, 'E2E-REG', 'E2E Regulation Level', 'REG');
+  await regulation.fill('2027');
+  await save(page).click();
+  await expect(page.getByRole('alert')).toContainText('A batch cannot be under a regulation that starts later');
+
+  await regulation.fill('2024');
+  await save(page).click();
+  await expect(status(page)).toHaveText('SAVED');
+  await page.reload();
+  await page.getByRole('button', { name: 'E2E Regulation Level', exact: true }).click();
+  await expect(page.getByLabel('Regulation year')).toHaveValue('2024');
+
+  // Leave the suite as it was found.
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'E2E Regulation Level', exact: true })).toHaveCount(0);
 });
 
 test('creates a level and keeps it after a reload', async ({ page }) => {
