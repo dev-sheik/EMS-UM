@@ -15,7 +15,7 @@ export const SUBJECT_CATEGORIES = [
   { value: 'INTERNSHIP', label: 'Internship / inplant / soft skill' },
   { value: 'PROJECT_VIVA', label: 'Project / viva voce' },
   { value: 'EXTENSION', label: 'Extension activities (no marks)' },
-  { value: 'SWAYAM', label: 'SWAYAM (online course)' },
+  { value: 'SWAYAM', label: 'NPTEL/SWAYAM (online course)' },
 ] as const;
 export type SubjectCategory = (typeof SUBJECT_CATEGORIES)[number]['value'];
 
@@ -170,6 +170,9 @@ const decimal = (label: string, max: number) =>
     .min(0, { error: `${label} cannot be negative` })
     .max(max, { error: `${label} cannot be more than ${max}` })
     .nullable();
+/** A fee the subject must have. The type stays nullable (a new subject starts blank), but blank does not pass. Zero is allowed. */
+const requiredFee = (label: string, name: string) =>
+  decimal(label, 100_000_000).refine((v) => v !== null, { error: `Enter the ${name}` });
 const text = (label: string, max: number) =>
   z.string().trim().max(max, { error: `${label} can be up to ${max} characters` });
 
@@ -213,8 +216,9 @@ export const subjectFieldsSchema = z
     tutorialHours: decimal('Tutorial hours', 100),
     practicalHours: decimal('Practical hours', 100),
     credits: decimal('Credits', 50),
-    examFee: decimal('Exam fee', 100_000_000),
-    arrearFee: decimal('Arrear fee', 100_000_000),
+    // Required: the subject's own fees are the only source of what its papers cost (no fallback to the programme's fees).
+    examFee: requiredFee('Exam fee', 'exam fee'),
+    arrearFee: requiredFee('Arrear fee', 'arrear fee'),
     reattempt: z.enum(['EVERY_SEMESTER', 'RESPECTIVE_ODD_EVEN']),
     outcomes: z
       .array(

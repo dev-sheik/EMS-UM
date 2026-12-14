@@ -37,11 +37,12 @@ const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, required = false, children }: { label: string; htmlFor: string; required?: boolean; children: React.ReactNode }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
         {label}
+        {required && <span className="ml-0.5 text-bad" aria-hidden="true">*</span>}
       </label>
       {children}
     </div>
@@ -208,11 +209,11 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
         {number('tutorialHours', 'Tutorial (T)', 'any')}
         {number('practicalHours', 'Practical (P)', 'any')}
         {number('credits', 'Credits (C)', 'any')}
-        <Field label="Exam fee" htmlFor="s-examFee">
-          <AmountInput id="s-examFee" className={inputCls} value={form.examFee} onChange={(v) => set({ examFee: v })} />
+        <Field label="Exam fee" htmlFor="s-examFee" required>
+          <AmountInput id="s-examFee" required aria-required="true" className={inputCls} value={form.examFee} onChange={(v) => set({ examFee: v })} />
         </Field>
-        <Field label="Arrear fee" htmlFor="s-arrearFee">
-          <AmountInput id="s-arrearFee" className={inputCls} value={form.arrearFee} onChange={(v) => set({ arrearFee: v })} />
+        <Field label="Arrear fee" htmlFor="s-arrearFee" required>
+          <AmountInput id="s-arrearFee" required aria-required="true" className={inputCls} value={form.arrearFee} onChange={(v) => set({ arrearFee: v })} />
         </Field>
       </div>
 

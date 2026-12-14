@@ -22,6 +22,8 @@ export interface RollStudentFees {
   total: number;
   /** Fees of the programme that were needed but are not set up (they count as zero). */
   missing: (keyof ApplicationFees)[];
+  /** Codes of subjects whose exam or arrear fee is needed but not set under Setup → Subjects (they count as zero). */
+  noSubjectFee: string[];
 }
 
 /**
@@ -35,8 +37,8 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * What a student on the nominal roll registers for and pays, grouped by semester as the printed roll shows it.
- * Each paper costs what `paperFee` says (the same rule the examination application forms use): the subject's own fee, else the
- * programme's fee for its kind and category; SWAYAM papers and the 7.5 quota follow the COE exemptions in `paperFee` and `applicationFeeFor`.
+ * Each paper costs what `paperFee` says (the same rule the examination application forms use): the subject's exam fee, or its
+ * arrear fee for an arrear paper, with no fallback to the programme's fees; NPTEL/SWAYAM papers and the 7.5 quota follow the COE exemptions in `paperFee` and `applicationFeeFor`.
  * `feeExempt` is set by the server only for the 7.5 quota.
  */
 export function rollStudentFees(
@@ -45,6 +47,7 @@ export function rollStudentFees(
   fees: ApplicationFees | undefined,
 ): RollStudentFees {
   const missing = new Set<keyof ApplicationFees>();
+  const noSubjectFee = new Set<string>();
   const bySemester = new Map<number, RollFeeLine>();
   const order = (id: number) => {
     const at = student.candidateIds.indexOf(id);
@@ -63,6 +66,7 @@ export function rollStudentFees(
       const fee = paperFee({ kind: e.kind, category: subject.category ?? 'THEORY', quota, examFee: subject.examFee, arrearFee: subject.arrearFee }, fees);
       amount = fee.amount;
       for (const m of fee.missing) missing.add(m);
+      if (fee.noSubjectFee) noSubjectFee.add(subject.code);
     }
     line.papers.push({ subjectId: e.subjectId, code: subject?.code ?? String(e.subjectId), kind: e.kind, additional: isAdditional(e.kind, subject) });
     line.amount = round(line.amount + amount);
@@ -82,5 +86,6 @@ export function rollStudentFees(
     applicationFee,
     total: round(lines.reduce((n, l) => n + l.amount, 0) + applicationFee),
     missing: [...missing],
+    noSubjectFee: [...noSubjectFee],
   };
 }

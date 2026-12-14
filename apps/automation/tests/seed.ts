@@ -63,7 +63,8 @@ export async function seedNominalRollData(year: number): Promise<RollFixture> {
     await api.put('/settings/exam/current-exam', { name: 'END SEMESTER', year, semester: 'ODD', term: 'END_SEMESTER' });
 
     const subject = (code: string, name: string, subjectType: SubjectFields['subjectType'], serialNo: number, subjectYear = year) =>
-      api.post<{ id: number }>('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, academicYear: subjectYear, branchId: branch.id });
+      // A paper's fee comes from its subject only: 150 for a regular paper, 200 for an arrear paper.
+      api.post<{ id: number }>('/subjects', { ...emptySubject(), semesterNo: 1, serialNo, code, name, subjectType, examFee: 150, arrearFee: 200, academicYear: subjectYear, branchId: branch.id });
     await subject('RS1', 'Roll Common Subject', 'COMMON', 1);
     await subject('RS2', 'Roll Optional Subject', 'OPTIONAL', 2);
     const arrearSubject = await subject('RS3', 'Roll Arrear Subject', 'COMMON', 3, year - 1);

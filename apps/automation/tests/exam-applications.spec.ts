@@ -5,7 +5,7 @@ import { saveNominalRoll, seedNominalRollData } from './seed.js';
 
 /**
  * Exam Application Forms (Exam Preparation menu). The seeded roll has two students: A has RS1 and RS2 as regular papers
- * and RS3 as an arrear, B has RS1 and RS2. Fees: application 100, theory 150, arrear paper 150 + 50.
+ * and RS3 as an arrear, B has RS1 and RS2. Fees: application 100 (programme); each subject's exam fee 150 and arrear fee 200.
  */
 test.describe.configure({ mode: 'serial' });
 
@@ -24,7 +24,7 @@ const sheet = (page: Page) => page.locator('.application-sheet').first();
 
 test('lists the students with their papers and fee', async ({ page }) => {
   await page.goto(SCREEN);
-  // A: 3 papers, 100 + 150 + 150 + (150 + 50) = 600. B: 2 papers, 100 + 150 + 150 = 400.
+  // A: 3 papers, 100 + 150 + 150 + 200 (arrear fee) = 600. B: 2 papers, 100 + 150 + 150 = 400.
   await expect(row(page, 'Roll Student A')).toContainText('3');
   await expect(row(page, 'Roll Student A')).toContainText('600.00');
   await expect(row(page, 'Roll Student B')).toContainText('400.00');
@@ -55,7 +55,7 @@ test('choosing another student shows that student\'s form', async ({ page }) => 
 test('the Arrear filter keeps only students with arrears, and their arrear papers', async ({ page }) => {
   await page.goto(SCREEN);
   await page.getByLabel('Application', { exact: true }).selectOption('ARREAR');
-  await expect(row(page, 'Roll Student A')).toContainText('300.00'); // 100 application + 150 + 50
+  await expect(row(page, 'Roll Student A')).toContainText('300.00'); // 100 application + 200 arrear fee
   await expect(row(page, 'Roll Student B')).toHaveCount(0);
   await expect(sheet(page).getByText('RS3', { exact: true })).toBeVisible();
   await expect(sheet(page).getByText('RS1', { exact: true })).toHaveCount(0);

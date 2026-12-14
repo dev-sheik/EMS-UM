@@ -134,6 +134,7 @@ export default function NominalRollPage() {
   const studentFees = useMemo(() => new Map(students.map((s) => [s.studentId, rollStudentFees(s, subjectById, fees)])), [students, subjectById, fees]);
   const feeTotal = [...studentFees.values()].reduce((n, f) => n + f.total, 0);
   const missingFees = [...new Set([...studentFees.values()].flatMap((f) => f.missing))];
+  const noSubjectFee = [...new Set([...studentFees.values()].flatMap((f) => f.noSubjectFee))].sort();
 
   const unsaved = base !== undefined && (base.saved === false || edits !== null);
   const status = unsaved ? 'EDITING' : saved ? 'SAVED' : '';
@@ -430,6 +431,11 @@ export default function NominalRollPage() {
               {missingFees.length > 0 && (
                 <p className="px-3.5 pt-1 text-[12.5px] text-warn">
                   {missingFees.map((k) => FEE_NAME[k]).join(', ')} {missingFees.length === 1 ? 'is' : 'are'} not set under Setup → Programmes & Branches: counted as zero.
+                </p>
+              )}
+              {noSubjectFee.length > 0 && (
+                <p className="px-3.5 pt-1 text-[12.5px] text-warn">
+                  The exam or arrear fee is not set under Setup → Subjects for {noSubjectFee.join(', ')}: counted as zero.
                 </p>
               )}
               <div className="overflow-x-auto px-3.5 py-3">

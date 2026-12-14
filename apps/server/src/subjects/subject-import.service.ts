@@ -146,6 +146,7 @@ const CATEGORY_NAMES: Record<string, SubjectCategory> = {
   extensionactivities: 'EXTENSION',
   swayam: 'SWAYAM',
   nptel: 'SWAYAM',
+  nptelswayam: 'SWAYAM',
   mooc: 'SWAYAM',
 };
 /** Numeric paper types as the course list uses them, read from the sample: 0 theory, 1 lab, 2 internship, 3 project, 5 integrated. */
@@ -355,7 +356,7 @@ export class SubjectImportService {
     else {
       const found = CATEGORY_CODES[cat] ?? CATEGORY_NAMES[norm(cat)];
       if (found) input.category = found;
-      else fail(`PaperType: "${cat}" is not recognised. Use THEORY, THEORY CUM PRACTICAL, PRACTICAL, INTERNSHIP, PROJECT, EXTENSION or SWAYAM (or 0, 5, 1, 2, 3).`);
+      else fail(`PaperType: "${cat}" is not recognised. Use THEORY, THEORY CUM PRACTICAL, PRACTICAL, INTERNSHIP, PROJECT, EXTENSION or NPTEL/SWAYAM (or 0, 5, 1, 2, 3).`);
     }
 
     // External valuation: 1 means "Ext. max."; otherwise the marks the paper is valued out of.
@@ -563,13 +564,13 @@ export class SubjectImportService {
       ['Code / Name', 'Required. A code can be used once per year and branch.'],
       ['Department / Board', 'Names. A name not yet in the list is added when the file is imported.'],
       ['SubjectType', '0 = Common, 1 = Optional.'],
-      ['PaperType', 'THEORY / PRACTICAL / THEORY CUM PRACTICAL / INTERNSHIP / PROJECT / EXTENSION / SWAYAM, or 0 = theory, 1 = practical, 2 = internship, 3 = project / viva, 5 = theory cum practical.'],
+      ['PaperType', 'THEORY / PRACTICAL / THEORY CUM PRACTICAL / INTERNSHIP / PROJECT / EXTENSION / NPTEL/SWAYAM, or 0 = theory, 1 = practical, 2 = internship, 3 = project / viva, 5 = theory cum practical.'],
       ['Marks columns', 'Internal and external marks go in InternalMaximum / InternalMinimum / ExternalMaximum / ExternalMinimum. Your own names work too: CIAMaximum, CAMax, IAMin, ESEMaximum, ExtMin, EndSemMax ... and the captions set on Programmes & Branches. TotalMaximum is worked out as internal + external when left out.'],
       ['LTPC', 'Lecture, tutorial, practical hours and credits as one code, for example 3-0-2-4 (spaces, commas or slashes also work). Leave empty if not known. Separate L, T, P and C columns work too.'],
       ['OnlineExamMaximum', 'Marks taken off the external valuation for the online part. Leave 0 if none.'],
       ['ValuateTo', `1 = valued out of the external maximum; or the marks it is valued out of: ${EXTERNAL_VALUATION_CHOICES.join(', ')}.`],
       ['Valuation', 'Valuation mode, default 1.'],
-      ['Fees / ArrearFees', 'Exam fee and arrear fee amounts.'],
+      ['Fees / ArrearFees', 'Required. Exam fee and arrear fee amounts; these are the only source of what a paper costs. Enter 0 for a course with no fee.'],
       ['ReAttemptRepeatsIn', 'A = every semester, R = respective odd / even semester.'],
       ['IgnoreInThisSem', '0 = no, 1 = yes.'],
       ['HandlingStaffs', 'login-id:section pairs separated by semicolons, for example t.kumar:A; s.devi:B.'],

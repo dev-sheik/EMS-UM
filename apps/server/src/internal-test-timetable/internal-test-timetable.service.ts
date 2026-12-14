@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import ExcelJS from 'exceljs';
 import {
   studentSemester,
+  TIMETABLE_EXCLUDED_CATEGORY,
   type ExamSession,
   type TestBranchRow,
   type TestTimetableData,
@@ -68,7 +69,8 @@ export class InternalTestTimetableService {
 
     const [subjects, entries, holidays] = await Promise.all([
       this.prisma.subject.findMany({
-        where: { branchId: { in: branches.map((b) => b.id) }, academicYear: cycle.year, semesterNo },
+        // Internship subjects are never fetched for the timetable.
+        where: { branchId: { in: branches.map((b) => b.id) }, academicYear: cycle.year, semesterNo, category: { not: TIMETABLE_EXCLUDED_CATEGORY } },
         orderBy: [{ serialNo: 'asc' }, { code: 'asc' }],
       }),
       this.prisma.examInternalTimetableEntry.findMany({ where: { cycleId, testId } }),
@@ -106,7 +108,7 @@ export class InternalTestTimetableService {
     if (!cycle) throw new NotFoundException('Exam cycle not found');
     if (!test) throw new NotFoundException('Internal test not found');
     const ids = input.entries.map((e) => e.subjectId);
-    const found = await this.prisma.subject.count({ where: { id: { in: ids } } });
+    const found = await this.prisma.subject.count({ where: { id: { in: ids }, category: { not: TIMETABLE_EXCLUDED_CATEGORY } } });
     if (found !== new Set(ids).size) throw new BadRequestException('A subject no longer exists. Reload the screen.');
 
     await this.prisma.$transaction(async (tx) => {
