@@ -122,19 +122,6 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
               <input id="p-sem" type="number" min={1} max={20} className={inputCls} value={config.semesters ?? ''}
                 onChange={(e) => setConfig({ semesters: toNumber(e.target.value) })} />
             </Field>
-            <fieldset>
-              <legend className="mb-0.5 text-xs text-muted">Need part number in subjects?</legend>
-              <div className="flex gap-5 py-1.5">
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="part" checked={config.needPartNumber} onChange={() => setConfig({ needPartNumber: true })} />
-                  Yes
-                </label>
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="part" checked={!config.needPartNumber} onChange={() => setConfig({ needPartNumber: false })} />
-                  No
-                </label>
-              </div>
-            </fieldset>
           </div>
 
           <SectionBar aside="Amounts are entered by the college">Default exam fee structure</SectionBar>

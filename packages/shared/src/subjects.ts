@@ -56,6 +56,11 @@ export const SUBJECT_COMPONENTS = [
 ] as const;
 export type SubjectComponent = (typeof SUBJECT_COMPONENTS)[number];
 
+/** A subject marked ALC in its classification does not add its credits to the CGPA. */
+export function countsInCgpa(components: readonly string[]): boolean {
+  return !components.includes('ALC');
+}
+
 /* ---------- L-T-P-C ---------- */
 
 /** Lecture, tutorial, practical hours and credits as one code, for example "3-0-2-4". Null until all four are known. */

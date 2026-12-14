@@ -83,11 +83,11 @@ function toDetail(row: Row, year: number): ProgrammeDetail {
 
 /** The fields of a version. Valuation and term captions are not collected for now, so they are stored as null. */
 function versionData(config: LevelConfig | null) {
-  if (!config) return { years: null, semesters: null, needPartNumber: false, fees: Prisma.DbNull, valuation: Prisma.DbNull, termCaptions: Prisma.DbNull };
+  if (!config) return { years: null, semesters: null, needPartNumber: null, fees: Prisma.DbNull, valuation: Prisma.DbNull, termCaptions: Prisma.DbNull };
   return {
     years: config.years,
     semesters: config.semesters,
-    needPartNumber: config.needPartNumber,
+    needPartNumber: config.needPartNumber ?? null,
     fees: config.fees as unknown as Prisma.InputJsonValue,
     valuation: Prisma.DbNull,
     termCaptions: Prisma.DbNull,
