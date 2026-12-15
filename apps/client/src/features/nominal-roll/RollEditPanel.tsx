@@ -1,12 +1,10 @@
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { isAdditional, rollStudentFees, type ApplicationFees, type RegistrationKind, type RollStudent, type RollSubject } from '@ems/shared';
-import { errorLines } from '../../lib/errors';
 import { nominalRollApi } from './api';
 import { KIND_LABEL, addBlock, additionalCount, removeBlock, type RollRules } from './rules';
-import { askConfirm } from '../../lib/confirm';
 
-export type EditTool = 'student' | 'subject' | 'improvement' | 'changes';
+export type EditTool = 'student' | 'subject' | 'improvement';
 /** A registration to set (kind) or take off (null). */
 export interface RollChange {
   studentId: number;
@@ -29,7 +27,6 @@ interface Props {
   /** Subjects fetched here (earlier semesters) that the roll does not list yet, so they can be shown once added. */
   onSubjects: (subjects: RollSubject[]) => void;
   unsaved: boolean;
-  onChangesDeleted: () => void;
   /** Opens the Options dialog, where the registration rules are changed. */
   onOpenOptions: () => void;
 }
@@ -38,7 +35,6 @@ const TOOLS: { id: EditTool; label: string; hint: string }[] = [
   { id: 'student', label: 'Edit by student', hint: 'Tick or untick the subjects of one student' },
   { id: 'subject', label: 'Edit by subject', hint: 'Tick or untick the students who write one subject' },
   { id: 'improvement', label: 'Add improvement / additional', hint: 'Add an optional subject of the student’s semester or an earlier one' },
-  { id: 'changes', label: 'Delete subject changes', hint: 'Undo a subject a student took in place of another' },
 ];
 
 const money = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
@@ -94,7 +90,7 @@ export function RollEditPanel(p: Readonly<Props>) {
         ))}
       </div>
       <div role="tabpanel" className="bg-surface p-3 text-[13px]">
-        {p.rules.options.enrollMandatory && p.tool !== 'changes' && (
+        {p.rules.options.enrollMandatory && (
           <p className="mb-3 flex flex-wrap items-center gap-2 rounded border border-warn bg-warn-bg px-3 py-2 text-xs text-warn">
             <span aria-hidden>🔒</span>
             <span className="flex-1">
@@ -115,10 +111,8 @@ export function RollEditPanel(p: Readonly<Props>) {
               <p className="mt-3 text-muted">Choose a student, or click a name in the roll below.</p>
             ) : p.tool === 'student' ? (
               <ByStudent {...p} student={student} />
-            ) : p.tool === 'improvement' ? (
-              <Improvement {...p} student={student} />
             ) : (
-              <Changes {...p} student={student} />
+              <Improvement {...p} student={student} />
             )}
           </>
         )}
@@ -410,80 +404,6 @@ function Improvement({ student, ...p }: Readonly<Props & { student: RollStudent 
         </table>
       )}
       <FeeLine student={student} p={p} />
-    </>
-  );
-}
-
-function Changes({ student, ...p }: Readonly<Props & { student: RollStudent }>) {
-  const queryClient = useQueryClient();
-  const changes = useQuery({
-    queryKey: ['nominal-roll', 'changes', p.cycleId, student.studentId],
-    queryFn: () => nominalRollApi.changes(p.cycleId, student.studentId),
-  });
-  const [ticked, setTicked] = useState<number[]>([]);
-  const [errors, setErrors] = useState<string[]>([]);
-  const rows = changes.data ?? [];
-  const live = ticked.filter((id) => rows.some((c) => c.id === id));
-  const remove = useMutation({
-    mutationFn: () => nominalRollApi.cancelChanges(live),
-    onSuccess: () => {
-      setTicked([]);
-      setErrors([]);
-      void queryClient.invalidateQueries({ queryKey: ['nominal-roll'] });
-      p.onChangesDeleted();
-    },
-    onError: (error) => setErrors(errorLines(error)),
-  });
-  return (
-    <>
-      <p className="mt-2 text-xs text-muted">
-        Subjects this student takes in place of the ones they were due to take, recorded under Exam Preparation → Student Subject Changes. Deleting a change puts the
-        original subject back on the saved roll at once.
-      </p>
-      {changes.isLoading ? (
-        <p className="mt-2 text-muted">Loading…</p>
-      ) : rows.length === 0 ? (
-        <p className="mt-2 text-muted">This student has no subject changes in this exam.</p>
-      ) : (
-        <table className="mt-2 w-full border-collapse [&_td]:border-t [&_td]:border-line">
-          <thead>
-            <tr className="bg-tint text-tint-fg">
-              <th className={`${th} w-8`}>
-                <input type="checkbox" aria-label="Tick every change" checked={live.length === rows.length} onChange={(e) => setTicked(e.target.checked ? rows.map((c) => c.id) : [])} />
-              </th>
-              <th className={`${th} w-12`}>Sem</th>
-              <th className={th}>Actual</th>
-              <th className={th}>Changed</th>
-              <th className={th}>Remarks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => (
-              <tr key={c.id}>
-                <td className={td}>
-                  <input type="checkbox" aria-label={`Change ${c.actual.code} to ${c.changed.code}`} checked={live.includes(c.id)} onChange={(e) => setTicked(e.target.checked ? [...live, c.id] : live.filter((x) => x !== c.id))} />
-                </td>
-                <td className={td}>{c.semesterNo}</td>
-                <td className={td}><span className="font-mono text-xs">{c.actual.code}</span> {c.actual.name}</td>
-                <td className={td}><span className="font-mono text-xs">{c.changed.code}</span> {c.changed.name}</td>
-                <td className={`${td} text-muted`}>{c.remarks}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="rounded border border-bad bg-surface px-2.5 py-1 text-xs font-semibold text-bad hover:bg-bad-bg disabled:opacity-50"
-          disabled={live.length === 0 || p.unsaved || remove.isPending}
-          onClick={() => void askConfirm(`Delete ${live.length} subject change${live.length === 1 ? '' : 's'}? The student goes back to the original subject${live.length === 1 ? '' : 's'}.`, { danger: true }).then((ok) => ok && remove.mutate())}
-        >
-          {remove.isPending ? 'Deleting…' : 'Delete ticked changes'}
-        </button>
-        {p.unsaved && <span className="text-xs text-warn">Save or reload the roll first: deleting a change updates the saved roll.</span>}
-      </div>
-      {errors.length > 0 && <p role="alert" className="mt-2 text-xs text-bad">{errors.join(' ')}</p>}
     </>
   );
 }

@@ -1,8 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Post, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
-  cancelChangesSchema,
-  type CancelChangesInput,
   nominalRollOptionsSchema,
   nominalRollSaveSchema,
   type AddableSubjects,
@@ -13,7 +11,6 @@ import {
   type NominalRollSaveInput,
   type RollImportResult,
   type NominalRollScreen,
-  type RollSubjectChange,
 } from '@ems/shared';
 import { RequireAccess } from '../access/require-access.decorator.js';
 import type { AuthUser } from '../auth/auth.types.js';
@@ -83,25 +80,6 @@ export class NominalRollController {
     const student = positiveInt(studentId);
     if (cycle === undefined || student === undefined) throw new BadRequestException('Choose the exam cycle and the student first.');
     return this.rolls.addable(cycle, student);
-  }
-
-  /** A student's active subject changes in a cycle. */
-  @Get('changes')
-  @RequireAccess('nominal-roll', 'READ')
-  changes(@Query('cycleId') cycleId?: string, @Query('studentId') studentId?: string): Promise<RollSubjectChange[]> {
-    const cycle = positiveInt(cycleId);
-    const student = positiveInt(studentId);
-    if (cycle === undefined || student === undefined) throw new BadRequestException('Choose the exam cycle and the student first.');
-    return this.rolls.changes(cycle, student);
-  }
-
-  /** Deletes subject changes; the students go back to the subjects they were due to take. */
-  @Post('changes/cancel')
-  @HttpCode(200)
-  @RequireAccess('nominal-roll', 'FULL')
-  async cancelChanges(@Body(new ZodPipe(cancelChangesSchema)) body: CancelChangesInput, @CurrentUser() actor: AuthUser): Promise<{ cancelled: number }> {
-    await this.rolls.cancelChanges(body.ids, actor.id);
-    return { cancelled: body.ids.length };
   }
 
   /** The registration rules (also in Setup → Exam Settings → Registration). */

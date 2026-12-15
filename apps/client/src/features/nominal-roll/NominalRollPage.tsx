@@ -409,10 +409,6 @@ export default function NominalRollPage() {
               onChange={applyChanges}
               onSubjects={rememberSubjects}
               unsaved={unsaved}
-              onChangesDeleted={() => {
-                setDraft(null);
-                setEdits(null);
-              }}
               onOpenOptions={() => setOptionsOpen(true)}
             />
           )}
