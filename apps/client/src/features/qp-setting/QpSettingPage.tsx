@@ -150,7 +150,7 @@ export default function QpSettingPage() {
   /** Validation messages shown beside the field they belong to, by field name. */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
-  const [printing, setPrinting] = useState<QpOrder | null>(null);
+  const [printing, setPrinting] = useState<QpOrder[] | null>(null);
 
   const screen = useQuery({ queryKey: ['qp-setting', 'screen'], queryFn: async () => (await api.get<QpSettingScreen>('/qp-setting/screen')).data });
   const startCycle = screen.data?.cycleId ?? null;
@@ -168,6 +168,8 @@ export default function QpSettingPage() {
   const shownPapers = papers.filter((p) => !pending || offersOf(p.qpCode).some((o) => o.receivedDate === '') || offersOf(p.qpCode).length === 0);
   const paper = papers.find((p) => keyOf(p) === paperCode) ?? shownPapers[0] ?? null;
   const offers = paper ? offersOf(paper.qpCode) : [];
+  /** Every request of the papers listed (after the course filter): the letters "Print all appointments" prints. */
+  const appointed = shownPapers.flatMap((p) => (p.qpCode === '' ? [] : offersOf(p.qpCode)));
 
   const history = useQuery({
     queryKey: ['qp-setting', 'history', paper?.subjectId, form?.setterId ?? 0, cycleId],
@@ -217,13 +219,14 @@ export default function QpSettingPage() {
       window.removeEventListener('afterprint', done);
     };
   }, [printing]);
-  const printOrder = async (id: number) => {
+  const printOrders = async (ids: number[]) => {
     try {
-      setPrinting((await api.get<QpOrder>(`/qp-setting/offers/${id}/order`)).data);
+      setPrinting(await Promise.all(ids.map(async (id) => (await api.get<QpOrder>(`/qp-setting/offers/${id}/order`)).data)));
     } catch (error) {
       setErrors(errorLines(error));
     }
   };
+  const printOrder = (id: number) => printOrders([id]);
 
   const set = <K extends keyof QpOfferInput>(key: K, value: QpOfferInput[K]) => {
     setSaved(false);
@@ -327,8 +330,18 @@ export default function QpSettingPage() {
 
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <section aria-label="Papers" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
-            <div className="flex min-h-9 items-center rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
-              Question papers
+            <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
+              <span>Question papers</span>
+              <span className="flex-1" />
+              <button
+                type="button"
+                className={`${plain} normal-case tracking-normal`}
+                disabled={appointed.length === 0 || printing !== null}
+                title="Print the appointment letters of every request listed here (all setters of the papers shown)"
+                onClick={() => void printOrders(appointed.map((o) => o.id))}
+              >
+                Print all appointments{appointed.length > 0 ? ` (${appointed.length})` : ''}
+              </button>
             </div>
             {shownPapers.length === 0 ? (
               <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
@@ -518,7 +531,7 @@ export default function QpSettingPage() {
 
       {printing && (
         <div className="page-application hidden print:block">
-          <QpOrderSheet order={printing} />
+          {printing.map((order, i) => <QpOrderSheet key={`${i}-${order.refNo}`} order={order} />)}
         </div>
       )}
     </>
