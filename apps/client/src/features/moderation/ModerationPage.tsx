@@ -5,6 +5,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -159,7 +160,7 @@ export default function ModerationPage() {
           {canEdit && (
             <>
               <button type="button" className={plain} disabled={!data || selected.length === 0 || applied || data.published || busy} onClick={() => update.mutate()} title={applied ? 'Already applied: reverse it first' : undefined}>Update</button>
-              <button type="button" className={plain} disabled={!applied || (data?.published ?? false) || busy} onClick={() => window.confirm('Reverse the latest moderation for this batch, degree and semester?') && reverse.mutate()}>Reverse</button>
+              <button type="button" className={plain} disabled={!applied || (data?.published ?? false) || busy} onClick={() => void askConfirm('Reverse the latest moderation for this batch, degree and semester?', { danger: true }).then((ok) => ok && reverse.mutate())}>Reverse</button>
             </>
           )}
           <button type="button" className={plain} disabled={!data} onClick={() => window.print()}>PDF</button>

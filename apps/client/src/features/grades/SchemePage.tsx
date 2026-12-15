@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AmountInput } from '../../components/AmountInput';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 import type { ModuleKey } from '@ems/shared';
 
@@ -108,7 +109,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
   });
   const busy = save.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
@@ -133,7 +134,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
       listCount={list.length}
       listActions={
         canEdit && (
-          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+          <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
             New batch
           </button>
         )
@@ -152,7 +153,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                 <tr
                   key={s.id}
                   aria-current={record?.id === s.id}
-                  onClick={() => confirmDiscard() && reset({ type: 'scheme', id: s.id })}
+                  onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'scheme', id: s.id }))}
                   className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                 >
                   <td className="px-3 py-2">
@@ -178,7 +179,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => window.confirm(`Delete the scheme for the ${record?.effectiveFrom} batch? This cannot be undone.`) && remove.mutate()}
+                onClick={() => void askConfirm(`Delete the scheme for the ${record?.effectiveFrom} batch? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())}
                 className={`${btn} border-line bg-surface text-bad`}
               >
                 Delete

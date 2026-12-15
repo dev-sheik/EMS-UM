@@ -21,6 +21,7 @@ import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 import { QpOrderSheet } from './QpOrderSheet';
 import { SetterPicker } from './SetterPicker';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -80,8 +81,8 @@ function Field({ id, label, error, children }: Readonly<{ id: string; label: str
     <div>
       <label htmlFor={id} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
-    </div>
       {error && <p role="alert" className="mt-0.5 text-xs text-red-700">{error}</p>}
+    </div>
   );
 }
 
@@ -146,9 +147,9 @@ export default function QpSettingPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [departmentName, setDepartmentName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
-  const [saved, setSaved] = useState(false);
   /** Validation messages shown beside the field they belong to, by field name. */
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState(false);
   const [printing, setPrinting] = useState<QpOrder | null>(null);
 
   const screen = useQuery({ queryKey: ['qp-setting', 'screen'], queryFn: async () => (await api.get<QpSettingScreen>('/qp-setting/screen')).data });
@@ -222,7 +223,6 @@ export default function QpSettingPage() {
 
   const set = <K extends keyof QpOfferInput>(key: K, value: QpOfferInput[K]) => {
     setSaved(false);
-    setForm((f) => (f ? { ...f, [key]: value } : f));
     // Editing a field (or the request date, which the other dates depend on) clears its message.
     setFieldErrors((old) => {
       const rest: Record<string, string> = { ...old };
@@ -234,29 +234,30 @@ export default function QpSettingPage() {
       if (key === 'receivedDate') delete rest.usage;
       return rest;
     });
+    setForm((f) => (f ? { ...f, [key]: value } : f));
   };
   /** The subject's own department to start with, if setters can be filtered by it; the user can change it. */
   const startingDepartment = (name: string) => ((screen.data?.departments ?? []).includes(name) ? name : '');
   const startNew = () => {
     if (!paper || cycleId === null) return;
     setErrors([]);
-    setSaved(false);
     setFieldErrors({});
+    setSaved(false);
     setEditingId(null);
     setDepartmentName(startingDepartment(paper.department));
     setForm(blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? ''));
   };
   const startEdit = (o: QpOffer) => {
     setErrors([]);
-    setSaved(false);
     setFieldErrors({});
+    setSaved(false);
     setEditingId(o.id);
     setDepartmentName('');
     setForm(toInput(o));
   };
   const cancel = () => {
-    setForm(null);
     setFieldErrors({});
+    setForm(null);
     setEditingId(null);
     setErrors([]);
   };
@@ -267,8 +268,8 @@ export default function QpSettingPage() {
     const base = blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? '');
     setEditingId(null);
     setErrors([]);
-    setDepartmentName(startingDepartment(paper.department));
     setFieldErrors({});
+    setDepartmentName(startingDepartment(paper.department));
     setForm({ ...base, reusedFromId: row.id, setterId: setters.find((s) => s.name === earlier?.setterName)?.id ?? 0, remarks: `Reused from ${row.cycleName}, set ${row.setName}` });
   };
   const submit = () => {
@@ -286,8 +287,8 @@ export default function QpSettingPage() {
       setErrors(general);
       return;
     }
-    save.mutate(parsed.data);
     setFieldErrors({});
+    save.mutate(parsed.data);
   };
 
   const visibleSetters = setters.filter((s) => s.id === form?.setterId || departmentName === '' || s.department === departmentName);
@@ -425,7 +426,7 @@ export default function QpSettingPage() {
                       <button
                         type="button"
                         className={`${plain} text-bad`}
-                        onClick={() => window.confirm(`Delete the request to ${o.setterName} for set ${o.setName}?`) && remove.mutate(o.id)}
+                        onClick={() => void askConfirm(`Delete the request to ${o.setterName} for set ${o.setName}?`, { danger: true }).then((ok) => ok && remove.mutate(o.id))}
                       >
                         Delete
                       </button>

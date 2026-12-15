@@ -13,6 +13,7 @@ import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
 
 type Selection = { type: 'test'; id: number } | { type: 'new' };
 type MarkKey = Extract<keyof InternalTestFields, `${string}TestMax` | `${string}TqaMax` | `${string}HoursMark` | 'attendancePrescribedHours'>;
@@ -91,7 +92,7 @@ export default function InternalTestsPage() {
   });
   const busy = save.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
@@ -131,7 +132,7 @@ export default function InternalTestsPage() {
       listActions={
         canEdit &&
         levelId !== null && (
-          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+          <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
             New test
           </button>
         )
@@ -144,7 +145,10 @@ export default function InternalTestsPage() {
               id="it-level"
               className="w-full rounded border border-line bg-surface px-2 py-1.5"
               value={levelId ?? ''}
-              onChange={(e) => confirmDiscard() && (setLevelChoice(Number(e.target.value)), reset(null))}
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                void confirmDiscard().then((ok) => ok && (setLevelChoice(value), reset(null)));
+              }}
             >
               {levels.length === 0 && <option value="">No categories yet</option>}
               {levels.map((l) => (
@@ -168,11 +172,11 @@ export default function InternalTestsPage() {
                   <tr
                     key={t.id}
                     aria-current={record?.id === t.id}
-                    onClick={() => confirmDiscard() && reset({ type: 'test', id: t.id })}
+                    onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'test', id: t.id }))}
                     className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                   >
                     <td className="px-2 py-1.5 font-mono text-xs">
-                      <button type="button" onClick={() => confirmDiscard() && reset({ type: 'test', id: t.id })} className="text-left">{t.code}</button>
+                      <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'test', id: t.id }))} className="text-left">{t.code}</button>
                     </td>
                     <td className="px-2 py-1.5">{t.name}</td>
                     <td className="px-2 py-1.5 text-center">{tick(t.hasMark)}</td>
@@ -193,7 +197,7 @@ export default function InternalTestsPage() {
         canEdit && initial ? (
           <>
             {!isNew && (
-              <button type="button" disabled={busy} onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()} className={`${btn} border-line bg-surface text-bad`}>
+              <button type="button" disabled={busy} onClick={() => void askConfirm(`Delete "${record?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())} className={`${btn} border-line bg-surface text-bad`}>
                 Delete
               </button>
             )}

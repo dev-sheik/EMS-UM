@@ -5,6 +5,7 @@ import { MasterDetail } from '../../components/MasterDetail';
 import { errorLines, usersApi } from './api';
 import { emptyForm, fromDetail, toPayload, type FormState } from './formState';
 import { UserForm } from './UserForm';
+import { askConfirm } from '../../lib/confirm';
 
 const STATUS: Record<UserStatus, { label: string; cls: string }> = {
   ACTIVE: { label: 'Active', cls: 'bg-ok-bg text-ok' },
@@ -74,8 +75,8 @@ export default function UsersPage() {
     onError: (error) => setErrors(errorLines(error)),
   });
 
-  const choose = (id: number | 'new') => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (id: number | 'new') => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setSelectedId(id);
     setErrors([]);
     setSaved(false);

@@ -17,6 +17,7 @@ import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 import { PracticalCoverSheet } from './PracticalCoverSheet';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -448,7 +449,7 @@ export default function PracticalSchedulesPage() {
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3">
           {editingId !== null && canEdit && (
-            <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Remove this sitting?') && remove.mutate(editingId)}>Remove</button>
+            <button type="button" className={`${plain} text-bad`} onClick={() => void askConfirm('Remove this sitting?', { danger: true }).then((ok) => ok && remove.mutate(editingId))}>Remove</button>
           )}
           <button type="button" className={plain} onClick={cancel}>Cancel</button>
           {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}

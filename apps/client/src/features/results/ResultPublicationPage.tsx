@@ -4,6 +4,7 @@ import type { PublicationList, PublicationRow, PublicationSaveInput } from '@ems
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
 
 const publicationsApi = {
   list: async () => (await api.get<PublicationList>('/result-publications')).data,
@@ -55,8 +56,8 @@ export default function ResultPublicationPage() {
     setEdits({ ...edits, [r.cycleId]: { ...valueOf(r), ...next } });
     setSaved(false);
   };
-  const chooseYear = (y: number) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const chooseYear = async (y: number) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setYearChoice(y);
     setEdits({});
     setErrors([]);

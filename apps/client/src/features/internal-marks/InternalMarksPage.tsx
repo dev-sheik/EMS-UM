@@ -4,6 +4,7 @@ import { markText, parseMarkText, type CycleOption, type MarksData, type MarksFi
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -87,8 +88,8 @@ export default function InternalMarksPage() {
   }, [edits, data, decimals]);
   const dirty = Object.keys(edits).length > 0;
 
-  const choose = (next: Partial<MarksFilter>) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (next: Partial<MarksFilter>) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setChoice({ ...choice, ...next });
     setEdits({});
     setErrors([]);
@@ -181,23 +182,23 @@ export default function InternalMarksPage() {
       <div className="min-h-0 overflow-y-auto pb-2">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] items-end gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <Field id="im-cycle" label="Year · semester">
-            <select id="im-cycle" className={inputCls} value={filter.cycleId ?? ''} onChange={(e) => choose({ cycleId: Number(e.target.value) })}>
+            <select id="im-cycle" className={inputCls} value={filter.cycleId ?? ''} onChange={(e) => void choose({ cycleId: Number(e.target.value) })}>
               {(start?.cycles ?? []).length === 0 && <option value="">No semesters yet</option>}
               {(start?.cycles ?? []).map((c) => <option key={c.id} value={c.id}>{cycleLabel(c)}</option>)}
             </select>
           </Field>
           <Field id="im-batch" label="Batch">
-            <select id="im-batch" className={inputCls} value={filter.batchYear ?? ''} onChange={(e) => choose({ batchYear: Number(e.target.value) })}>
+            <select id="im-batch" className={inputCls} value={filter.batchYear ?? ''} onChange={(e) => void choose({ batchYear: Number(e.target.value) })}>
               {(start?.batches ?? []).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </Field>
           <Field id="im-branch" label="Programme / branch">
-            <select id="im-branch" className={inputCls} value={filter.branchId ?? ''} onChange={(e) => choose({ branchId: Number(e.target.value) })}>
+            <select id="im-branch" className={inputCls} value={filter.branchId ?? ''} onChange={(e) => void choose({ branchId: Number(e.target.value) })}>
               {(start?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           <Field id="im-section" label="Section">
-            <select id="im-section" className={inputCls} value={filter.section} onChange={(e) => choose({ section: e.target.value })}>
+            <select id="im-section" className={inputCls} value={filter.section} onChange={(e) => void choose({ section: e.target.value })}>
               <option value="">All</option>
               {(data?.sections ?? start?.sections ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
             </select>

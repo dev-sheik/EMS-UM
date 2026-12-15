@@ -13,6 +13,7 @@ import { StudentForm } from './StudentForm';
 import { StudentImportDialog } from './StudentImportDialog';
 import { StudentPhoto } from './StudentPhoto';
 import { StudentList } from './StudentList';
+import { askConfirm } from '../../lib/confirm';
 
 type Selection = { type: 'student'; id: number } | { type: 'new' };
 
@@ -148,15 +149,15 @@ export default function StudentsPage() {
   });
   const busy = save.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
     setSaved(false);
     setPendingPhoto(null);
   };
-  const changeFilter = (change: Partial<typeof filter>) => {
-    if (!confirmDiscard()) return;
+  const changeFilter = async (change: Partial<typeof filter>) => {
+    if (!(await confirmDiscard())) return;
     setFilter({ ...filter, ...change });
     reset(null);
   };
@@ -179,9 +180,9 @@ export default function StudentsPage() {
     }
   };
   const menuActions: RailAction[] = [
-    ...(canEdit ? [{ key: 'import', label: 'Import students from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
+    ...(canEdit ? [{ key: 'import', label: 'Import students from Excel', icon: ImportIcon, onClick: () => void confirmDiscard().then((ok) => ok && setImporting(true)) }] : []),
     ...(canEdit && branchId !== null && year !== undefined
-      ? [{ key: 'register-numbers', label: 'Register numbers', icon: NumberIcon, onClick: () => confirmDiscard() && setNumbering(true) }]
+      ? [{ key: 'register-numbers', label: 'Register numbers', icon: NumberIcon, onClick: () => void confirmDiscard().then((ok) => ok && setNumbering(true)) }]
       : []),
     ...(canEdit && branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
@@ -209,7 +210,7 @@ export default function StudentsPage() {
           {canEdit && branchId !== null && (
             <button
               type="button"
-              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
             >
               New student
@@ -229,7 +230,7 @@ export default function StudentsPage() {
           students={students}
           selectedId={isNew ? null : activeId}
           loading={screen.isLoading || listQuery.isFetching}
-          onSelect={(id) => confirmDiscard() && reset({ type: 'student', id })}
+          onSelect={(id) => void confirmDiscard().then((ok) => ok && reset({ type: 'student', id }))}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -242,7 +243,7 @@ export default function StudentsPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => window.confirm(`Delete "${detail?.name}"? This cannot be undone.`) && remove.mutate()}
+                onClick={() => void askConfirm(`Delete "${detail?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())}
                 className={`${btn} border-line bg-surface text-bad`}
               >
                 Delete

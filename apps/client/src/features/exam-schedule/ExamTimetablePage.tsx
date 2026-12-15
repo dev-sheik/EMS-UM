@@ -16,6 +16,7 @@ import {
 import { StatusBadge } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 import TimetableCheck from './TimetableCheck';
 import { useSchedule } from './useSchedule';
@@ -250,14 +251,14 @@ export default function ExamTimetablePage() {
     onError: () => s.setErrors(['Could not export the timetable.']),
   });
 
-  const save = () => {
+  const save = async () => {
     // Dates changed in this edit that fall on a holiday (a Sunday included) need a second look.
     const stored = new Map((s.data?.rows ?? []).map((r) => [r.subjectId, r.examDate]));
     const onHoliday = s.rows.filter((r) => r.examDate !== '' && r.examDate !== stored.get(r.subjectId) && holidays.has(r.examDate));
     if (onHoliday.length > 0) {
       const first = onHoliday[0] as ScheduleRow;
       const h = holidays.get(first.examDate) as ScheduleHoliday;
-      if (!window.confirm(`${onHoliday.length} exam date${onHoliday.length === 1 ? '' : 's'} fall on a holiday, for example ${shortDate(first.examDate)} (${h.nature}). Save anyway?`)) return;
+      if (!(await askConfirm(`${onHoliday.length} exam date${onHoliday.length === 1 ? '' : 's'} fall on a holiday, for example ${shortDate(first.examDate)} (${h.nature}). Save anyway?`))) return;
     }
     s.save();
   };
@@ -292,7 +293,7 @@ export default function ExamTimetablePage() {
               <button type="button" disabled={!s.dirty || s.saving} onClick={s.reset} className={`${btn} border-line bg-surface text-fg`}>
                 Cancel
               </button>
-              <button type="button" disabled={!s.dirty || s.saving} onClick={save} className={`${btn} ${primary}`}>
+              <button type="button" disabled={!s.dirty || s.saving} onClick={() => void save()} className={`${btn} ${primary}`}>
                 {s.saving ? 'Saving…' : 'Save'}
               </button>
             </>
@@ -308,7 +309,10 @@ export default function ExamTimetablePage() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <div>
             <label htmlFor="tt-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
-            <select id="tt-cycle" className={selectCls} value={s.cycleId ?? ''} onChange={(e) => (!s.dirty || window.confirm('Discard your unsaved changes?')) && (s.chooseCycle(Number(e.target.value)), setPicked(new Set()))}>
+            <select id="tt-cycle" className={selectCls} value={s.cycleId ?? ''} onChange={(e) => {
+                const id = Number(e.target.value);
+                void (async () => (!s.dirty || (await askConfirm('Discard your unsaved changes?'))) && (s.chooseCycle(id), setPicked(new Set())))();
+              }}>
               {s.cycles.length === 0 && <option value="">No exam cycles yet</option>}
               {s.cycles.map((c) => (
                 <option key={c.id} value={c.id}>{cycleLabel(c)}</option>
@@ -499,8 +503,8 @@ export default function ExamTimetablePage() {
                     <button type="button" disabled={bulkSession === ''} onClick={() => changeBy(target, { session: bulkSession === '' ? null : bulkSession })} className={small}>Set session</button>
                   </div>
                 </div>
-                <button type="button" onClick={() => window.confirm(`Clear the question paper codes of ${targetNote}?`) && s.editMany(target, { qpCode: '' })} className={small}>Clear Q.P. codes</button>
-                <button type="button" onClick={() => window.confirm(`Clear the exam dates and sessions of ${targetNote}?`) && s.editMany(target, { examDate: '', session: null })} className={small}>Clear dates</button>
+                <button type="button" onClick={() => void askConfirm(`Clear the question paper codes of ${targetNote}?`, { danger: true }).then((ok) => ok && s.editMany(target, { qpCode: '' }))} className={small}>Clear Q.P. codes</button>
+                <button type="button" onClick={() => void askConfirm(`Clear the exam dates and sessions of ${targetNote}?`, { danger: true }).then((ok) => ok && s.editMany(target, { examDate: '', session: null }))} className={small}>Clear dates</button>
               </div>
             )}
           </fieldset>

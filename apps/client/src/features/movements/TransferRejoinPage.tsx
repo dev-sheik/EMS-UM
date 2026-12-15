@@ -6,6 +6,7 @@ import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { errorLines } from '../../lib/errors';
 import { StudentList } from '../students/StudentList';
+import { askConfirm } from '../../lib/confirm';
 
 interface List {
   academicYear: number;
@@ -217,7 +218,7 @@ export default function TransferRejoinPage() {
                 <button
                   type="button"
                   disabled={record.isPending || form.toBranchId === 0}
-                  onClick={() => window.confirm(`${type === 'TRANSFER' ? 'Transfer' : 'Rejoin'} ${student.name}? This moves the student to the chosen year and branch.`) && record.mutate()}
+                  onClick={() => void askConfirm(`${type === 'TRANSFER' ? 'Transfer' : 'Rejoin'} ${student.name}? This moves the student to the chosen year and branch.`).then((ok) => ok && record.mutate())}
                   className="rounded border border-brand bg-brand px-3 py-1 text-xs font-medium text-brand-fg hover:bg-brand-2 disabled:opacity-50"
                 >
                   {record.isPending ? 'Saving…' : type === 'TRANSFER' ? 'Transfer student' : 'Rejoin student'}

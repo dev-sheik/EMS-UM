@@ -16,6 +16,7 @@ import { settingsApi } from './api';
 import { CyclesPanel } from './CyclesPanel';
 import { FormFields } from './FormFields';
 import { RatesPanel } from './RatesPanel';
+import { askConfirm } from '../../lib/confirm';
 
 const pickValues = (group: SettingGroup, values: Record<string, SettingValue>) =>
   Object.fromEntries(groupFields(group).map((f) => [f.key, values[f.key] ?? null]));
@@ -77,9 +78,9 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
     onError: (error) => setErrors(errorLines(error)),
   });
 
-  const choose = (id: string) => {
+  const choose = async (id: string) => {
     if (id === groupId) return;
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setGroupId(id);
     setErrors([]);
     setSaved(false);

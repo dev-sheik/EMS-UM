@@ -22,6 +22,7 @@ import { SubjectForm } from './SubjectForm';
 import { SubjectImportDialog } from './SubjectImportDialog';
 import { SubjectMigrationDialog } from './SubjectMigrationDialog';
 import { SubjectList } from './SubjectList';
+import { askConfirm } from '../../lib/confirm';
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
 
@@ -139,14 +140,14 @@ export default function SubjectsPage() {
   });
   const busy = save.isPending || clone.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
     setSaved(false);
   };
-  const changeFilter = (change: Partial<typeof filter>) => {
-    if (!confirmDiscard()) return;
+  const changeFilter = async (change: Partial<typeof filter>) => {
+    if (!(await confirmDiscard())) return;
     setFilter({ ...filter, ...change });
     reset(null);
   };
@@ -168,8 +169,8 @@ export default function SubjectsPage() {
     }
   };
   const menuActions: RailAction[] = [
-    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
-    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
+    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => void confirmDiscard().then((ok) => ok && setImporting(true)) }] : []),
+    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => void confirmDiscard().then((ok) => ok && setMigrating(true)) }] : []),
     // Reading subjects needs only Read access, so anyone who can open the screen can export.
     ...(branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
@@ -195,7 +196,7 @@ export default function SubjectsPage() {
           {canEdit && branchId !== null && (
             <button
               type="button"
-              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
             >
               New subject
@@ -218,7 +219,7 @@ export default function SubjectsPage() {
           subjects={subjects}
           selectedId={selectedId}
           loading={screen.isLoading || listQuery.isFetching}
-          onSelect={(id) => confirmDiscard() && reset({ type: 'subject', id })}
+          onSelect={(id) => void confirmDiscard().then((ok) => ok && reset({ type: 'subject', id }))}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -235,7 +236,7 @@ export default function SubjectsPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()}
+                  onClick={() => void askConfirm(`Delete "${record?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())}
                   className={`${btn} border-line bg-surface text-bad`}
                 >
                   Delete

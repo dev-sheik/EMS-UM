@@ -4,6 +4,7 @@ import { isAdditional, rollStudentFees, type ApplicationFees, type RegistrationK
 import { errorLines } from '../../lib/errors';
 import { nominalRollApi } from './api';
 import { KIND_LABEL, addBlock, additionalCount, removeBlock, type RollRules } from './rules';
+import { askConfirm } from '../../lib/confirm';
 
 export type EditTool = 'student' | 'subject' | 'improvement' | 'changes';
 /** A registration to set (kind) or take off (null). */
@@ -476,7 +477,7 @@ function Changes({ student, ...p }: Readonly<Props & { student: RollStudent }>) 
           type="button"
           className="rounded border border-bad bg-surface px-2.5 py-1 text-xs font-semibold text-bad hover:bg-bad-bg disabled:opacity-50"
           disabled={live.length === 0 || p.unsaved || remove.isPending}
-          onClick={() => window.confirm(`Delete ${live.length} subject change${live.length === 1 ? '' : 's'}? The student goes back to the original subject${live.length === 1 ? '' : 's'}.`) && remove.mutate()}
+          onClick={() => void askConfirm(`Delete ${live.length} subject change${live.length === 1 ? '' : 's'}? The student goes back to the original subject${live.length === 1 ? '' : 's'}.`, { danger: true }).then((ok) => ok && remove.mutate())}
         >
           {remove.isPending ? 'Deleting…' : 'Delete ticked changes'}
         </button>

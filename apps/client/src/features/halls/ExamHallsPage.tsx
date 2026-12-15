@@ -5,6 +5,7 @@ import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 
 type Selection = { type: 'hall'; id: number } | { type: 'new' };
@@ -155,7 +156,7 @@ export default function ExamHallsPage() {
   });
   const busy = save.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
@@ -195,7 +196,7 @@ export default function ExamHallsPage() {
       listCount={list.length}
       listActions={
         canEdit && (
-          <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+          <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
             New hall
           </button>
         )
@@ -215,7 +216,7 @@ export default function ExamHallsPage() {
                 <tr
                   key={h.id}
                   aria-current={record?.id === h.id}
-                  onClick={() => confirmDiscard() && reset({ type: 'hall', id: h.id })}
+                  onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'hall', id: h.id }))}
                   className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                 >
                   <td className="px-3 py-1.5">
@@ -237,7 +238,7 @@ export default function ExamHallsPage() {
         canEdit && initial ? (
           <>
             {!isNew && (
-              <button type="button" disabled={busy} onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()} className={`${btn} border-line bg-surface text-bad`}>
+              <button type="button" disabled={busy} onClick={() => void askConfirm(`Delete "${record?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())} className={`${btn} border-line bg-surface text-bad`}>
                 Delete
               </button>
             )}

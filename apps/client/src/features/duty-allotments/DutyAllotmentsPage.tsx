@@ -19,6 +19,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 import { ClaimSheet } from './ClaimSheet';
 
@@ -378,7 +379,7 @@ export default function DutyAllotmentsPage() {
                     </Field>
                     <div className="col-span-full flex flex-wrap justify-end gap-2">
                       {editingId !== null && canEdit && (
-                        <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Delete this duty?') && remove.mutate(editingId)}>Delete</button>
+                        <button type="button" className={`${plain} text-bad`} onClick={() => void askConfirm('Delete this duty?', { danger: true }).then((ok) => ok && remove.mutate(editingId))}>Delete</button>
                       )}
                       <button type="button" className={plain} onClick={cancel}>Cancel</button>
                       {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}

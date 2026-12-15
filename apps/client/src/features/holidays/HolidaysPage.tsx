@@ -6,6 +6,7 @@ import type { RailAction } from '../../components/ActionRail';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 import { printHolidays } from './printHolidays';
 
@@ -86,7 +87,7 @@ export default function HolidaysPage() {
   });
   const busy = save.isPending || remove.isPending || sundays.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
@@ -124,7 +125,7 @@ export default function HolidaysPage() {
             key: 'sundays',
             label: 'Add all Sundays',
             disabled: busy,
-            onClick: () => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate(),
+            onClick: () => void askConfirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`).then((ok) => ok && sundays.mutate()),
             icon: (
               <svg {...iconProps}>
                 <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -149,7 +150,7 @@ export default function HolidaysPage() {
       listActions={
         <>
           {canEdit && (
-            <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+            <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
               New holiday
             </button>
           )}
@@ -160,7 +161,10 @@ export default function HolidaysPage() {
         <>
           <div className="border-b border-line p-2">
             <label htmlFor="h-year" className="mb-0.5 block text-xs text-muted">Year</label>
-            <select id="h-year" className="w-full rounded border border-line bg-surface px-2 py-1.5" value={year} onChange={(e) => confirmDiscard() && (setYear(Number(e.target.value)), reset(null))}>
+            <select id="h-year" className="w-full rounded border border-line bg-surface px-2 py-1.5" value={year} onChange={(e) => {
+                const next = Number(e.target.value);
+                void confirmDiscard().then((ok) => ok && (setYear(next), reset(null)));
+              }}>
               {years.map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
@@ -182,7 +186,7 @@ export default function HolidaysPage() {
                   <tr
                     key={h.id}
                     aria-current={record?.id === h.id}
-                    onClick={() => confirmDiscard() && reset({ type: 'holiday', id: h.id })}
+                    onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'holiday', id: h.id }))}
                     className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                   >
                     <td className="px-2 py-1.5">{i + 1}</td>
@@ -207,7 +211,7 @@ export default function HolidaysPage() {
         canEdit && initial ? (
           <>
             {!isNew && (
-              <button type="button" disabled={busy} onClick={() => window.confirm(`Delete the holiday on ${displayDate(record?.date ?? '')}? This cannot be undone.`) && remove.mutate()} className={`${btn} border-line bg-surface text-bad`}>
+              <button type="button" disabled={busy} onClick={() => void askConfirm(`Delete the holiday on ${displayDate(record?.date ?? '')}? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())} className={`${btn} border-line bg-surface text-bad`}>
                 Delete
               </button>
             )}

@@ -11,6 +11,7 @@ import { staffApi } from './api';
 import { StaffForm } from './StaffForm';
 import { StaffImportDialog } from './StaffImportDialog';
 import { StaffList } from './StaffList';
+import { askConfirm } from '../../lib/confirm';
 
 type Selection = { type: 'staff'; id: number } | { type: 'new' };
 
@@ -106,7 +107,7 @@ export default function StaffPage() {
   });
   const busy = save.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
@@ -130,7 +131,7 @@ export default function StaffPage() {
   };
   const menuActions: RailAction[] = canEdit
     ? [
-        { key: 'import', label: 'Import staff from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) },
+        { key: 'import', label: 'Import staff from Excel', icon: ImportIcon, onClick: () => void confirmDiscard().then((ok) => ok && setImporting(true)) },
         { key: 'export', label: 'Export staff to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport() },
       ]
     : [];
@@ -151,7 +152,7 @@ export default function StaffPage() {
           {canEdit && (
             <button
               type="button"
-              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
             >
               New staff
@@ -165,7 +166,7 @@ export default function StaffPage() {
           staff={staff}
           departments={departments}
           selectedId={activeId}
-          onSelect={(id) => confirmDiscard() && reset({ type: 'staff', id })}
+          onSelect={(id) => void confirmDiscard().then((ok) => ok && reset({ type: 'staff', id }))}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -178,7 +179,7 @@ export default function StaffPage() {
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => window.confirm(`Delete "${detail?.name}"? This cannot be undone.`) && remove.mutate()}
+                onClick={() => void askConfirm(`Delete "${detail?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())}
                 className={`${btn} border-line bg-surface text-bad`}
               >
                 Delete

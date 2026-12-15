@@ -13,6 +13,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 /** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
@@ -71,8 +72,8 @@ export default function InternalTestTimetablePage() {
   const test = start?.tests.find((t) => t.id === query.testId);
   const cycle = start?.cycles.find((c) => c.id === query.cycleId);
 
-  const choose = (next: typeof choice) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (next: typeof choice) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setChoice({ ...choice, ...next });
     setEdits({});
     setErrors([]);
@@ -130,9 +131,9 @@ export default function InternalTestTimetablePage() {
   });
 
   /** Gives paper number n the n-th working day from the start date (the same for every branch), forenoon unless already set. */
-  const fill = () => {
+  const fill = async () => {
     if (startDate === '') return;
-    if (hasDates && !window.confirm('Replace the dates already set for these papers?')) return;
+    if (hasDates && !(await askConfirm('Replace the dates already set for these papers?'))) return;
     const days = workingDays(startDate, columns, new Set((data?.holidays ?? []).filter((h) => h.isFullDay).map((h) => h.date)));
     setSaved(false);
     setEdits((current) => {
@@ -171,7 +172,7 @@ export default function InternalTestTimetablePage() {
                 type="button"
                 className={plain}
                 disabled={dirty || clear.isPending || !hasDates}
-                onClick={() => window.confirm('Clear every date and session shown?') && clear.mutate()}
+                onClick={() => void askConfirm('Clear every date and session shown?', { danger: true }).then((ok) => ok && clear.mutate())}
               >
                 Clear Ex.Date
               </button>

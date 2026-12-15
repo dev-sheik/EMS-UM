@@ -21,6 +21,7 @@ import { OptionsDialog } from './OptionsDialog';
 import { RollEditPanel, type EditTool, type RollChange } from './RollEditPanel';
 import { RollPrintSheet } from './RollPrintSheet';
 import { KIND_LABEL, addBlock, isOwnSubject, removeBlock, type RollRules } from './rules';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -225,9 +226,9 @@ export default function NominalRollPage() {
   const busy = auto.isPending || save.isPending || download.isPending;
   const canExport = base?.exists === true && base.saved && !unsaved;
 
-  const confirmDiscard = () => !unsaved || window.confirm('Discard your unsaved changes?');
-  const change = (next: Choice) => {
-    if (!confirmDiscard()) return;
+  const confirmDiscard = async () => !unsaved || (await askConfirm('Discard your unsaved changes?'));
+  const change = async (next: Choice) => {
+    if (!(await confirmDiscard())) return;
     // A different exam, batch or branch starts from the stored roll. Changing only the major keeps the selected batch;
     // changing the exam lets the batch be picked again unless given.
     const keepBatch = next.batchYear === undefined && next.branchId !== undefined && base?.filter.batchYear != null;
@@ -244,8 +245,8 @@ export default function NominalRollPage() {
     setSaved(false);
   };
   /** Load: drop anything not saved and show the stored roll again. */
-  const reload = () => {
-    if (!confirmDiscard()) return;
+  const reload = async () => {
+    if (!(await confirmDiscard())) return;
     setDraft(null);
     setEdits(null);
     setErrors([]);
@@ -296,7 +297,7 @@ export default function NominalRollPage() {
           {status && <StatusBadge>{status}</StatusBadge>}
           <span className="flex flex-wrap gap-1.5 normal-case tracking-normal print:hidden">
             {canEdit && (
-              <button type="button" disabled={busy || pickedCycle === undefined || base?.filter.batchYear == null} onClick={() => confirmDiscard() && auto.mutate()} className={headBtn} title="Build the roll: the batch's regular subjects of the semester, keeping the arrears, improvements and courses added by hand. Nothing is saved until you click Save.">
+              <button type="button" disabled={busy || pickedCycle === undefined || base?.filter.batchYear == null} onClick={() => void confirmDiscard().then((ok) => ok && auto.mutate())} className={headBtn} title="Build the roll: the batch's regular subjects of the semester, keeping the arrears, improvements and courses added by hand. Nothing is saved until you click Save.">
                 {auto.isPending ? 'Working…' : 'Auto'}
               </button>
             )}
