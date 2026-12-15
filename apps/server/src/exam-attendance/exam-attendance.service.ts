@@ -111,28 +111,22 @@ export class ExamAttendanceService {
     return { institution: await this.applications.institution(), examName: cycle.name };
   }
 
-  /** Absentees, or the barcode label data of those who appeared, as an Excel file. */
-  async export(cycleId: number, qpCode: string, kind: 'absentees' | 'labels', hallId: number | null = null): Promise<Buffer> {
+  /** The absentees of a paper as an Excel file. */
+  async export(cycleId: number, qpCode: string, hallId: number | null = null): Promise<Buffer> {
     const [{ students: everyone }, paper] = await Promise.all([
       this.students(cycleId, qpCode),
-      this.prisma.examTimetableEntry.findFirst({ where: { cycleId, qpCode }, include: { subject: { select: { code: true, name: true } } }, orderBy: { subjectId: 'asc' } }),
+      this.prisma.examTimetableEntry.findFirst({ where: { cycleId, qpCode }, include: { subject: { select: { name: true } } }, orderBy: { subjectId: 'asc' } }),
     ]);
     const students = hallId === null ? everyone : everyone.filter((s) => s.hallId === hallId);
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet(kind === 'absentees' ? 'Absentees' : 'BC labels');
+    const sheet = workbook.addWorksheet('Absentees');
     const date = isoDate(paper?.examDate ?? null);
     const session = paper?.session ? SESSION[paper.session] : '';
-    if (kind === 'absentees') {
-      sheet.addRow([`Absentees: ${qpCode} ${paper?.subject.name ?? ''} ${date} ${session}`]).font = { bold: true, size: 13 };
-      sheet.addRow([]);
-      sheet.addRow(['S.No', 'Register No.', 'Student name']).font = { bold: true };
-      students.filter((s) => !s.present).forEach((s, i) => sheet.addRow([i + 1, s.registerNo, s.name]));
-      [6, 18, 32].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
-    } else {
-      sheet.addRow(['Register No.', 'Student name', 'Q.P. code', 'Subject code', 'Subject name', 'Date', 'Session']).font = { bold: true };
-      students.filter((s) => s.present).forEach((s) => sheet.addRow([s.registerNo, s.name, qpCode, paper?.subject.code ?? '', paper?.subject.name ?? '', date, session]));
-      [18, 32, 14, 14, 32, 12, 9].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
-    }
+    sheet.addRow([`Absentees: ${qpCode} ${paper?.subject.name ?? ''} ${date} ${session}`]).font = { bold: true, size: 13 };
+    sheet.addRow([]);
+    sheet.addRow(['S.No', 'Register No.', 'Student name']).font = { bold: true };
+    students.filter((s) => !s.present).forEach((s, i) => sheet.addRow([i + 1, s.registerNo, s.name]));
+    [6, 18, 32].forEach((w, i) => (sheet.getColumn(i + 1).width = w));
     return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 }

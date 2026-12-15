@@ -13,7 +13,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
-import { AttendanceReport, BarcodeLabels } from './AttendancePrint';
+import { AttendanceReport } from './AttendancePrint';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -26,7 +26,7 @@ const plain = `${btn} border-line bg-surface text-fg`;
 const primary =
   'border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface';
 
-type PrintKind = 'REPORT' | 'ABSENTEES' | 'LABELS';
+type PrintKind = 'REPORT' | 'ABSENTEES';
 
 function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
   return (
@@ -121,13 +121,13 @@ export default function ExamAttendancePage() {
     onError: (error) => setErrors(errorLines(error)),
   });
   const download = useMutation({
-    mutationFn: async (kind: 'absentees' | 'labels') =>
-      (await api.get<Blob>('/exam-attendance/export', { params: { cycleId, qpCode: paper?.qpCode, kind, ...(hallFilter !== null && { hallId: hallFilter }) }, responseType: 'blob' })).data,
-    onSuccess: (blob, kind) => {
+    mutationFn: async () =>
+      (await api.get<Blob>('/exam-attendance/export', { params: { cycleId, qpCode: paper?.qpCode, ...(hallFilter !== null && { hallId: hallFilter }) }, responseType: 'blob' })).data,
+    onSuccess: (blob) => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = kind === 'labels' ? 'bc-labels.xlsx' : 'absentees.xlsx';
+      link.download = 'absentees.xlsx';
       link.click();
       URL.revokeObjectURL(url);
     },
@@ -147,7 +147,7 @@ export default function ExamAttendancePage() {
   }, [printing]);
   const print = async (kind: PrintKind) => {
     try {
-      const setup = kind === 'LABELS' ? null : (await api.get<DummySetup>('/exam-attendance/setup', { params: { cycleId } })).data;
+      const setup = (await api.get<DummySetup>('/exam-attendance/setup', { params: { cycleId } })).data;
       setPrinting({ kind, setup });
     } catch (error) {
       setErrors(errorLines(error));
@@ -255,9 +255,7 @@ export default function ExamAttendancePage() {
                   <div className="flex flex-wrap gap-2 print:hidden">
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('REPORT')} title={dirty ? 'Save first to print' : undefined}>Print Attendance Report</button>
                     <button type="button" className={plain} disabled={absentees.length === 0 || dirty} onClick={() => void print('ABSENTEES')}>Print Absentees</button>
-                    <button type="button" className={plain} disabled={absentees.length === 0 || dirty || download.isPending} onClick={() => download.mutate('absentees')}>Export Absentees</button>
-                    <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('LABELS')}>Print BC Label</button>
-                    <button type="button" className={plain} disabled={students.length === 0 || dirty || download.isPending} onClick={() => download.mutate('labels')}>Export BC Label</button>
+                    <button type="button" className={plain} disabled={absentees.length === 0 || dirty || download.isPending} onClick={() => download.mutate()}>Export Absentees</button>
                   </div>
 
                   {errors.length > 0 && (
@@ -334,11 +332,7 @@ export default function ExamAttendancePage() {
 
       {printing && paper && (
         <div className="page-application hidden print:block">
-          {printing.kind === 'LABELS' ? (
-            <BarcodeLabels paper={paper} students={students.filter((s) => s.present)} />
-          ) : (
-            printing.setup && <AttendanceReport setup={printing.setup} paper={paper} students={students} absenteesOnly={printing.kind === 'ABSENTEES'} hallName={hallName} />
-          )}
+          {printing.setup && <AttendanceReport setup={printing.setup} paper={paper} students={students} absenteesOnly={printing.kind === 'ABSENTEES'} hallName={hallName} />}
         </div>
       )}
     </>
