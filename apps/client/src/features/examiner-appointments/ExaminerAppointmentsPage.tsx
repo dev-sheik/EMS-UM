@@ -51,12 +51,16 @@ const toInput = (a: ExaminerAppointment): ExaminerAppointmentInput => ({
   cycleId: a.cycleId, subjectId: a.subjectId, mode: a.mode, examinerId: a.examinerId, refNo: a.refNo, letterDate: a.letterDate, dates: slots(a.dates), scripts: a.scripts,
 });
 
-function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['examinerId', 'refNo', 'letterDate', 'dates', 'scripts']);
+
+function Field({ id, label, error, children }: Readonly<{ id: string; label: string; error?: string; children: React.ReactNode }>) {
   return (
     <div>
       <label htmlFor={id} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
     </div>
+      {error && <p role="alert" className="mt-0.5 text-xs text-red-700">{error}</p>}
   );
 }
 
@@ -80,6 +84,8 @@ export default function ExaminerAppointmentsPage() {
   const [departmentName, setDepartmentName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [printing, setPrinting] = useState<ExaminerLetter | null>(null);
 
   const screen = useQuery({ queryKey: ['examiners', 'screen'], queryFn: async () => (await api.get<ExaminerScreen>('/examiner-appointments/screen')).data });
@@ -156,9 +162,17 @@ export default function ExaminerAppointmentsPage() {
   const set = <K extends keyof ExaminerAppointmentInput>(key: K, value: ExaminerAppointmentInput[K]) => {
     setSaved(false);
     setForm((f) => (f ? { ...f, [key]: value } : f));
+    // Editing a field (or the letter date, which the dates depend on) clears its message.
+    setFieldErrors((old) => {
+      const rest: Record<string, string> = { ...old };
+      delete rest[key];
+      if (key === 'letterDate') delete rest.dates;
+      return rest;
+    });
   };
   const cancel = () => {
     setForm(null);
+    setFieldErrors({});
     setEditingId(null);
     setErrors([]);
   };
@@ -175,6 +189,7 @@ export default function ExaminerAppointmentsPage() {
   const startEdit = (a: ExaminerAppointment) => {
     setErrors([]);
     setSaved(false);
+    setFieldErrors({});
     setEditingId(a.id);
     setDepartmentName(subject?.board ?? '');
     setForm(toInput(a));
@@ -183,10 +198,19 @@ export default function ExaminerAppointmentsPage() {
     if (!form) return;
     const parsed = examinerAppointmentSchema.safeParse({ ...form, dates: form.dates.filter((d) => d.date !== '') });
     if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => i.message));
+      const byField: Record<string, string> = {};
+      const general: string[] = [];
+      for (const i of parsed.error.issues) {
+        const key = String(i.path[0] ?? '');
+        if (FIELD_KEYS.has(key)) byField[key] ??= i.message;
+        else general.push(i.message);
+      }
+      setFieldErrors(byField);
+      setErrors(general);
       return;
     }
     save.mutate(parsed.data);
+    setFieldErrors({});
   };
 
   const visibleExaminers = examiners.filter((e) => e.id === form?.examinerId || departmentName === '' || e.department === departmentName);
@@ -335,7 +359,7 @@ export default function ExaminerAppointmentsPage() {
                     </Field>
                   </div>
                   <div className="col-span-full">
-                    <Field id="ex-examiner" label="Examiner">
+                    <Field id="ex-examiner" label="Examiner" error={fieldErrors.examinerId}>
                       <select id="ex-examiner" className={inputCls} value={form.examinerId || ''} onChange={(e) => set('examinerId', Number(e.target.value))}>
                         <option value="">Choose…</option>
                         {visibleExaminers.map((e) => (
@@ -379,10 +403,10 @@ export default function ExaminerAppointmentsPage() {
                       {EXAMINER_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                     </select>
                   </Field>
-                  <Field id="ex-ref" label="Reference number">
+                  <Field id="ex-ref" label="Reference number" error={fieldErrors.refNo}>
                     <input id="ex-ref" className={inputCls} maxLength={40} value={form.refNo} onChange={(e) => set('refNo', e.target.value)} />
                   </Field>
-                  <Field id="ex-letter" label="Letter date"><input id="ex-letter" type="date" className={inputCls} value={form.letterDate} onChange={(e) => set('letterDate', e.target.value)} /></Field>
+                  <Field id="ex-letter" label="Letter date" error={fieldErrors.letterDate}><input id="ex-letter" type="date" className={inputCls} value={form.letterDate} onChange={(e) => set('letterDate', e.target.value)} /></Field>
                   <div className="col-span-full">
                     <span className="mb-0.5 block text-xs text-muted">Appointment dates (up to five, each forenoon or afternoon)</span>
                     <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
@@ -392,6 +416,7 @@ export default function ExaminerAppointmentsPage() {
                             aria-label={`Appointment date ${i + 1}`}
                             type="date"
                             className={inputCls}
+                            min={form.letterDate || undefined}
                             value={d.date}
                             onChange={(e) => set('dates', form.dates.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))}
                           />
@@ -407,7 +432,8 @@ export default function ExaminerAppointmentsPage() {
                       ))}
                     </div>
                   </div>
-                  <Field id="ex-scripts" label={`No. of students (of ${subject?.scripts ?? ''} scripts)`}>
+                    {fieldErrors.dates && <p role="alert" className="mt-0.5 text-xs text-red-700">{fieldErrors.dates}</p>}
+                  <Field id="ex-scripts" label={`No. of students (of ${subject?.scripts ?? ''} scripts)`} error={fieldErrors.scripts}>
                     <AmountInput id="ex-scripts" decimals={0} className={inputCls} value={form.scripts} onChange={(v) => set('scripts', v)} />
                   </Field>
                   <div className="col-span-full flex justify-end gap-2">
@@ -416,7 +442,6 @@ export default function ExaminerAppointmentsPage() {
                   </div>
                 </fieldset>
               )}
-                            min={form.letterDate || undefined}
               {data?.contactHidden && <p className="mt-3 text-[12px] text-muted">Phone numbers are shown only to users with Full access.</p>}
             </div>
           </section>
