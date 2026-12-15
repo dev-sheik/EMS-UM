@@ -11,6 +11,7 @@ import {
   type StaffFields,
 } from '@ems/shared';
 import { AmountInput } from '../../components/AmountInput';
+import { FieldError } from '../../components/FieldError';
 import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { LookupField } from '../../components/LookupField';
 import { SectionBar } from '../../components/MasterDetail';
@@ -18,6 +19,8 @@ import { HandlingSubjects } from './HandlingSubjects';
 
 interface Props {
   form: StaffFields;
+  /** Validation messages from the last save, by field name. */
+  fieldErrors: Record<string, string>;
   onChange: (next: StaffFields) => void;
   context?: string;
   departments: LookupOption[];
@@ -35,13 +38,14 @@ const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
-function Field({ label, htmlFor, children, wide }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean }) {
+function Field({ label, htmlFor, children, wide, error }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean; error?: string }) {
   return (
     <div className={wide ? 'col-span-full' : undefined}>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
         {label}
       </label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
@@ -52,17 +56,17 @@ type TextKey =
   | 'bankAccountNumber' | 'bankAccountName' | 'bankName' | 'bankBranch' | 'ifscCode' | 'loginId'
   | 'dateOfBirth' | 'dateOfRetirement';
 
-export function StaffForm({ form, onChange, context, departments, boards, onAddDepartment, onAddBoard, subjectYears, branches, sensitiveHidden }: Readonly<Props>) {
+export function StaffForm({ form, fieldErrors, onChange, context, departments, boards, onAddDepartment, onAddBoard, subjectYears, branches, sensitiveHidden }: Readonly<Props>) {
   const set = (change: Partial<StaffFields>) => onChange({ ...form, ...change });
 
   const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
-    <Field label={label} htmlFor={`st-${key}`} wide={opts.wide}>
-      <input id={`st-${key}`} type={opts.type ?? 'text'} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    <Field label={label} htmlFor={`st-${key}`} wide={opts.wide} error={fieldErrors[key]}>
+      <input id={`st-${key}`} aria-invalid={!!fieldErrors[key]} type={opts.type ?? 'text'} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
     </Field>
   );
   const area = (key: 'collegeAddress' | 'residentialAddress', label: string) => (
-    <Field label={label} htmlFor={`st-${key}`} wide>
-      <textarea id={`st-${key}`} rows={3} className={inputCls} maxLength={500} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    <Field label={label} htmlFor={`st-${key}`} wide error={fieldErrors[key]}>
+      <textarea id={`st-${key}`} aria-invalid={!!fieldErrors[key]} rows={3} className={inputCls} maxLength={500} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
     </Field>
   );
 
@@ -74,15 +78,15 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
     <>
       <SectionBar aside={context}>Personal and professional information</SectionBar>
       <div className={grid}>
-        <ChoiceBoxes legend="Category" options={STAFF_CATEGORIES} value={form.category} onChange={(category) => set({ category })} />
+        <ChoiceBoxes legend="Category" options={STAFF_CATEGORIES} value={form.category} error={fieldErrors.category} onChange={(category) => set({ category })} />
         {text('name', 'Name of staff', 120)}
         {text('code', 'Code', 30)}
-        <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} onChange={(gender) => set({ gender })} />
+        <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} error={fieldErrors.gender} onChange={(gender) => set({ gender })} />
         {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
         {text('dateOfRetirement', 'Date of retirement', 10, { type: 'date' })}
         {text('qualification', 'Qualification', 120)}
         {text('designation', 'Designation', 120)}
-        <Field label="Years of experience" htmlFor="st-yearsOfExperience">
+        <Field label="Years of experience" htmlFor="st-yearsOfExperience" error={fieldErrors.yearsOfExperience}>
           <AmountInput id="st-yearsOfExperience" decimals={1} className={inputCls} value={form.yearsOfExperience}
             onChange={(yearsOfExperience) => set({ yearsOfExperience })} />
         </Field>
@@ -90,16 +94,22 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
 
       <SectionBar>Department and institution</SectionBar>
       <div className={grid}>
-        <LookupField id="st-department" label="Department" options={departments} value={form.departmentId}
-          onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
-        <LookupField id="st-board" label="Board" options={boards} value={form.boardId}
-          onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+        <div>
+          <LookupField id="st-department" label="Department" options={departments} value={form.departmentId}
+            onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+          <FieldError message={fieldErrors.departmentId} />
+        </div>
+        <div>
+          <LookupField id="st-board" label="Board" options={boards} value={form.boardId}
+            onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+          <FieldError message={fieldErrors.boardId} />
+        </div>
         {text('institution', 'Institution', 200)}
         {text('location', 'Location', 120)}
-        <Field label="Fare / travelling allowance" htmlFor="st-fare">
+        <Field label="Fare / travelling allowance" htmlFor="st-fare" error={fieldErrors.fare}>
           <AmountInput id="st-fare" className={inputCls} value={form.fare} onChange={(fare) => set({ fare })} />
         </Field>
-        <Field label="Distance (kms)" htmlFor="st-distanceKm">
+        <Field label="Distance (kms)" htmlFor="st-distanceKm" error={fieldErrors.distanceKm}>
           <input id="st-distanceKm" type="number" min={0} className={inputCls} value={form.distanceKm ?? ''}
             onChange={(e) => set({ distanceKm: toNumber(e.target.value) })} />
         </Field>
@@ -116,7 +126,7 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
         {text('residentialPin', 'Residential PIN code', 12)}
         {text('residentialPhone', 'Residential contact number', 40)}
         {text('residentialEmail', 'Residential email', 120, { type: 'email' })}
-        <ChoiceBoxes wide legend="Preferred contact" options={PREFERRED_CONTACTS} value={form.preferredContact} onChange={(preferredContact) => set({ preferredContact })} />
+        <ChoiceBoxes wide legend="Preferred contact" options={PREFERRED_CONTACTS} value={form.preferredContact} error={fieldErrors.preferredContact} onChange={(preferredContact) => set({ preferredContact })} />
       </div>
 
       <SectionBar>Examination preferences</SectionBar>
@@ -149,6 +159,7 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
 
       <SectionBar aside={`${form.handling.length} assigned`}>Subjects handling</SectionBar>
       <HandlingSubjects rows={form.handling} onChange={(handling) => set({ handling })} years={subjectYears} branches={branches} />
+      {fieldErrors.handling && <div className="px-3.5"><FieldError message={fieldErrors.handling} /></div>}
 
       <SectionBar aside="Visible to users with Full access">Bank information</SectionBar>
       {hiddenNote}
@@ -163,9 +174,9 @@ export function StaffForm({ form, onChange, context, departments, boards, onAddD
       <SectionBar>Login and status information</SectionBar>
       <div className={grid}>
         {text('loginId', 'Login ID', 40)}
-        <ChoiceBoxes legend="Status" options={STAFF_STATUSES} value={form.status} onChange={(status) => set({ status })} />
-        <ChoiceBoxes legend="Internal mark entry" options={ENTRY_MODES} value={form.internalMarkEntryMode} onChange={(internalMarkEntryMode) => set({ internalMarkEntryMode })} />
-        <ChoiceBoxes legend="Attendance entry" options={ENTRY_MODES} value={form.attendanceEntryMode} onChange={(attendanceEntryMode) => set({ attendanceEntryMode })} />
+        <ChoiceBoxes legend="Status" options={STAFF_STATUSES} value={form.status} error={fieldErrors.status} onChange={(status) => set({ status })} />
+        <ChoiceBoxes legend="Internal mark entry" options={ENTRY_MODES} value={form.internalMarkEntryMode} error={fieldErrors.internalMarkEntryMode} onChange={(internalMarkEntryMode) => set({ internalMarkEntryMode })} />
+        <ChoiceBoxes legend="Attendance entry" options={ENTRY_MODES} value={form.attendanceEntryMode} error={fieldErrors.attendanceEntryMode} onChange={(attendanceEntryMode) => set({ attendanceEntryMode })} />
       </div>
     </>
   );

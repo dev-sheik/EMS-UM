@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BranchOption, SubjectMigrateResult } from '@ems/shared';
-import { errorLines } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 import { subjectsApi } from './api';
 
 interface Props {
@@ -18,6 +19,8 @@ interface RowState {
   migrate: boolean;
   newCode: string;
 }
+
+const FIELD_KEYS = new Set(['toYear', 'toBranchId']);
 
 const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
 const selectCls = 'rounded border border-line bg-surface px-2 py-1';
@@ -38,6 +41,7 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
   const [toBranchId, setToBranchId] = useState<number | null>(defaultBranchId);
   const [copyStaff, setCopyStaff] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [result, setResult] = useState<SubjectMigrateResult | null>(null);
 
   // The "from" side follows the screen each time the dialog is opened.
@@ -52,6 +56,7 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
       setSemester(null);
       setCopyStaff(false);
       setErrors([]);
+      setFieldErrors({});
       setResult(null);
       el.showModal();
     }
@@ -83,6 +88,7 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
     setRows(Object.fromEntries(subjects.map((s) => [s.id, { migrate: true, newCode: s.code }])));
     setResult(null);
     setErrors([]);
+    setFieldErrors({});
   }, [subjects]);
 
   const existingCodes = useMemo(() => new Set((target.data?.subjects ?? []).map((s) => s.code)), [target.data]);
@@ -128,9 +134,14 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
     onSuccess: (r) => {
       setResult(r);
       setErrors([]);
+      setFieldErrors({});
       if (r.migrated > 0) void queryClient.invalidateQueries({ queryKey: ['subjects'] });
     },
-    onError: (e) => setErrors(errorLines(e)),
+    onError: (e) => {
+      const { fields, general } = splitErrors(e, FIELD_KEYS);
+      setFieldErrors(fields);
+      setErrors(general);
+    },
   });
 
   const done = result !== null && result.migrated > 0;
@@ -267,8 +278,10 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-2 text-[13px]">
         <span className="text-xs font-bold uppercase text-tint-fg">Migrate to</span>
+        <span>
         <input
           aria-label="Migrate to year"
+          aria-invalid={!!fieldErrors.toYear}
           type="number"
           min={2000}
           max={2100}
@@ -277,22 +290,28 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
           disabled={done}
           onChange={(e) => {
             setToYear(Number(e.target.value));
+            setFieldErrors(({ toYear: _, ...rest }) => rest);
             setResult(null);
           }}
           className={`${selectCls} w-24`}
         />
+        <FieldError message={fieldErrors.toYear} />
+        </span>
         <datalist id="migrate-years">
           {yearChoices.map((y) => (
             <option key={y} value={y} />
           ))}
         </datalist>
+        <span>
         <select
           aria-label="Migrate to course"
+          aria-invalid={!!fieldErrors.toBranchId}
           className={`${selectCls} min-w-[260px] max-w-full`}
           value={toBranchId ?? ''}
           disabled={done}
           onChange={(e) => {
             setToBranchId(e.target.value === '' ? null : Number(e.target.value));
+            setFieldErrors(({ toBranchId: _, ...rest }) => rest);
             setResult(null);
           }}
         >
@@ -301,6 +320,8 @@ export function SubjectMigrationDialog({ open, onClose, years, branches, default
             <option key={b.id} value={b.id}>{b.name} ({b.path})</option>
           ))}
         </select>
+        <FieldError message={fieldErrors.toBranchId} />
+        </span>
         <label className="inline-flex items-center gap-2">
           <input type="checkbox" checked={copyStaff} disabled={done} onChange={(e) => setCopyStaff(e.target.checked)} />
           Also copy handling staff

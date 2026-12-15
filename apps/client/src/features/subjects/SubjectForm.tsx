@@ -12,6 +12,7 @@ import {
   type StaffOption,
   type SubjectType,
 } from '@ems/shared';
+import { FieldError } from '../../components/FieldError';
 import { AmountInput } from '../../components/AmountInput';
 import { SectionBar } from '../../components/MasterDetail';
 // import { HandlingStaff } from './HandlingStaff';
@@ -20,6 +21,8 @@ import { Outcomes } from './Outcomes';
 
 interface Props {
   form: SubjectFields;
+  /** Validation messages from the last save, by field name. */
+  fieldErrors: Record<string, string>;
   onChange: (next: SubjectFields) => void;
   /** Text next to the heading, for example "2026 · B.E. Civil Engineering". */
   context?: string;
@@ -37,23 +40,24 @@ const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, error, children }: { label: string; htmlFor: string; error?: string; children: React.ReactNode }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
         {label}
       </label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
 
-export function SubjectForm({ form, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment, markLabels }: Props) {
+export function SubjectForm({ form, fieldErrors, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment, markLabels }: Props) {
   const set = (change: Partial<SubjectFields>) => onChange({ ...form, ...change });
 
   const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number) => (
-    <Field label={label} htmlFor={`s-${key}`}>
-      <input id={`s-${key}`} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+    <Field label={label} htmlFor={`s-${key}`} error={fieldErrors[key]}>
+      <input id={`s-${key}`} aria-invalid={!!fieldErrors[key]} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
     </Field>
   );
 
@@ -62,11 +66,11 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
     | 'internalMax' | 'internalMin' | 'externalMax' | 'externalMin' | 'totalMax' | 'totalMin'
     | 'lectureHours' | 'tutorialHours' | 'practicalHours' | 'credits';
   const number = (key: NumberKey, label: string, step: string = '1') => (
-    <Field label={label} htmlFor={`s-${key}`}>
+    <Field label={label} htmlFor={`s-${key}`} error={fieldErrors[key]}>
       {step === 'any' ? (
-        <AmountInput id={`s-${key}`} className={inputCls} value={form[key]} onChange={(v) => set({ [key]: v })} />
+        <AmountInput id={`s-${key}`} aria-invalid={!!fieldErrors[key]} className={inputCls} value={form[key]} onChange={(v) => set({ [key]: v })} />
       ) : (
-        <input id={`s-${key}`} type="number" min={0} step={step} className={inputCls} value={form[key] ?? ''}
+        <input id={`s-${key}`} aria-invalid={!!fieldErrors[key]} type="number" min={0} step={step} className={inputCls} value={form[key] ?? ''}
           onChange={(e) => set({ [key]: toNumber(e.target.value) })} />
       )}
     </Field>
@@ -105,6 +109,7 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
               </label>
             ))}
           </div>
+          <FieldError message={fieldErrors.subjectType} />
         </fieldset>
         {text('regulation', 'Regulation', 40)}
       </div>
@@ -121,6 +126,7 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
               </label>
             ))}
           </div>
+          <FieldError message={fieldErrors.category} />
         </fieldset>
         {number('prescribedHours', 'Prescribed hours')}
         {number('labExperiments', 'Number of experiments in lab')}
@@ -134,6 +140,7 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
               </label>
             ))}
           </div>
+          <FieldError message={fieldErrors.components} />
         </fieldset>
       </div>
 
@@ -165,8 +172,10 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
                       min={0}
                       className={inputCls}
                       value={form[key] ?? ''}
+                      aria-invalid={!!fieldErrors[key]}
                       onChange={(e) => setMark(key, toNumber(e.target.value))}
                     />
+                    <FieldError message={fieldErrors[key]} />
                   </td>
                 ))}
               </tr>
@@ -191,12 +200,13 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
               </label>
             ))}
           </div>
+          <FieldError message={fieldErrors.externalValuationMax} />
         </fieldset>
-        <Field label="Valuation mode" htmlFor="s-valuationMode">
+        <Field label="Valuation mode" htmlFor="s-valuationMode" error={fieldErrors.valuationMode}>
           <input id="s-valuationMode" type="number" min={0} max={99} className={inputCls} value={form.valuationMode}
             onChange={(e) => set({ valuationMode: Number(e.target.value) || 0 })} />
         </Field>
-        <Field label="Less: online exam, max. mark of" htmlFor="s-onlineExamMax">
+        <Field label="Less: online exam, max. mark of" htmlFor="s-onlineExamMax" error={fieldErrors.onlineExamMax}>
           <input id="s-onlineExamMax" type="number" min={0} className={inputCls} value={form.onlineExamMax}
             onChange={(e) => set({ onlineExamMax: Number(e.target.value) || 0 })} />
         </Field>
@@ -208,10 +218,10 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
         {number('tutorialHours', 'Tutorial (T)', 'any')}
         {number('practicalHours', 'Practical (P)', 'any')}
         {number('credits', 'Credits (C)', 'any')}
-        <Field label="Exam fee" htmlFor="s-examFee">
+        <Field label="Exam fee" htmlFor="s-examFee" error={fieldErrors.examFee}>
           <AmountInput id="s-examFee" className={inputCls} value={form.examFee} onChange={(v) => set({ examFee: v })} />
         </Field>
-        <Field label="Arrear fee" htmlFor="s-arrearFee">
+        <Field label="Arrear fee" htmlFor="s-arrearFee" error={fieldErrors.arrearFee}>
           <AmountInput id="s-arrearFee" className={inputCls} value={form.arrearFee} onChange={(v) => set({ arrearFee: v })} />
         </Field>
       </div>
@@ -231,18 +241,26 @@ export function SubjectForm({ form, onChange, context, boards, departments, staf
           <input type="checkbox" checked={form.ignoreInSemester} onChange={(e) => set({ ignoreInSemester: e.target.checked })} />
           Ignore in this semester
         </label>
+        <FieldError message={fieldErrors.reattempt || fieldErrors.ignoreInSemester} />
       </fieldset>
 
       <SectionBar>Board and department</SectionBar>
       <div className={grid}>
-        <LookupField id="s-board" label="Board" options={boards} value={form.boardId}
-          onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
-        <LookupField id="s-department" label="Department" options={departments} value={form.departmentId}
-          onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+        <div>
+          <LookupField id="s-board" label="Board" options={boards} value={form.boardId}
+            onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+          <FieldError message={fieldErrors.boardId} />
+        </div>
+        <div>
+          <LookupField id="s-department" label="Department" options={departments} value={form.departmentId}
+            onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+          <FieldError message={fieldErrors.departmentId} />
+        </div>
       </div>
 
       {/* <HandlingStaff rows={form.handlingStaff} staff={staff} onChange={(handlingStaff) => set({ handlingStaff })} /> */}
       <Outcomes rows={form.outcomes} onChange={(outcomes) => set({ outcomes })} />
+      {fieldErrors.outcomes && <div className="px-3.5"><FieldError message={fieldErrors.outcomes} /></div>}
     </>
   );
 }
