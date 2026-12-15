@@ -72,12 +72,16 @@ const nextSet = (offers: QpOffer[]) => {
   return 'Z';
 };
 
-function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['setName', 'setterId', 'refNo', 'letterDate', 'expectedDate', 'maxMarks', 'setCount', 'schemeCount', 'receivedDate', 'usage', 'remarks']);
+
+function Field({ id, label, error, children }: Readonly<{ id: string; label: string; error?: string; children: React.ReactNode }>) {
   return (
     <div>
       <label htmlFor={id} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
     </div>
+      {error && <p role="alert" className="mt-0.5 text-xs text-red-700">{error}</p>}
   );
 }
 
@@ -143,6 +147,8 @@ export default function QpSettingPage() {
   const [departmentName, setDepartmentName] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [printing, setPrinting] = useState<QpOrder | null>(null);
 
   const screen = useQuery({ queryKey: ['qp-setting', 'screen'], queryFn: async () => (await api.get<QpSettingScreen>('/qp-setting/screen')).data });
@@ -217,6 +223,17 @@ export default function QpSettingPage() {
   const set = <K extends keyof QpOfferInput>(key: K, value: QpOfferInput[K]) => {
     setSaved(false);
     setForm((f) => (f ? { ...f, [key]: value } : f));
+    // Editing a field (or the request date, which the other dates depend on) clears its message.
+    setFieldErrors((old) => {
+      const rest: Record<string, string> = { ...old };
+      delete rest[key];
+      if (key === 'letterDate') {
+        delete rest.expectedDate;
+        delete rest.receivedDate;
+      }
+      if (key === 'receivedDate') delete rest.usage;
+      return rest;
+    });
   };
   /** The subject's own department to start with, if setters can be filtered by it; the user can change it. */
   const startingDepartment = (name: string) => ((screen.data?.departments ?? []).includes(name) ? name : '');
@@ -224,6 +241,7 @@ export default function QpSettingPage() {
     if (!paper || cycleId === null) return;
     setErrors([]);
     setSaved(false);
+    setFieldErrors({});
     setEditingId(null);
     setDepartmentName(startingDepartment(paper.department));
     setForm(blankOffer(cycleId, paper, nextSet(offers), data?.nextRefNo ?? ''));
@@ -231,12 +249,14 @@ export default function QpSettingPage() {
   const startEdit = (o: QpOffer) => {
     setErrors([]);
     setSaved(false);
+    setFieldErrors({});
     setEditingId(o.id);
     setDepartmentName('');
     setForm(toInput(o));
   };
   const cancel = () => {
     setForm(null);
+    setFieldErrors({});
     setEditingId(null);
     setErrors([]);
   };
@@ -248,16 +268,26 @@ export default function QpSettingPage() {
     setEditingId(null);
     setErrors([]);
     setDepartmentName(startingDepartment(paper.department));
+    setFieldErrors({});
     setForm({ ...base, reusedFromId: row.id, setterId: setters.find((s) => s.name === earlier?.setterName)?.id ?? 0, remarks: `Reused from ${row.cycleName}, set ${row.setName}` });
   };
   const submit = () => {
     if (!form) return;
     const parsed = qpOfferSchema.safeParse(form);
     if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => i.message));
+      const byField: Record<string, string> = {};
+      const general: string[] = [];
+      for (const i of parsed.error.issues) {
+        const key = String(i.path[0] ?? '');
+        if (FIELD_KEYS.has(key)) byField[key] ??= i.message;
+        else general.push(i.message);
+      }
+      setFieldErrors(byField);
+      setErrors(general);
       return;
     }
     save.mutate(parsed.data);
+    setFieldErrors({});
   };
 
   const visibleSetters = setters.filter((s) => s.id === form?.setterId || departmentName === '' || s.department === departmentName);
@@ -423,7 +453,7 @@ export default function QpSettingPage() {
                     </Field>
                   </div>
                   <div className="col-span-full">
-                    <Field id="qs-setter" label="Question paper setter">
+                    <Field id="qs-setter" error={fieldErrors.setterId} label="Question paper setter">
                       <SetterPicker id="qs-setter" setters={visibleSetters} value={form.setterId} onChange={(id) => set('setterId', id)} className={inputCls} />
                     </Field>
                   </div>
@@ -446,28 +476,28 @@ export default function QpSettingPage() {
                       )}
                     </dl>
                   </div>
-                  <Field id="qs-set" label="Set"><input id="qs-set" className={inputCls} maxLength={10} value={form.setName} onChange={(e) => set('setName', e.target.value)} /></Field>
-                  <Field id="qs-ref" label="Reference number">
+                  <Field id="qs-set" error={fieldErrors.setName} label="Set"><input id="qs-set" className={inputCls} maxLength={10} value={form.setName} onChange={(e) => set('setName', e.target.value)} /></Field>
+                  <Field id="qs-ref" error={fieldErrors.refNo} label="Reference number">
                     <input id="qs-ref" className={inputCls} maxLength={40} value={form.refNo} placeholder={editingId === null ? (data?.nextRefNo ?? '') : ''} onChange={(e) => set('refNo', e.target.value)} />
                   </Field>
-                  <Field id="qs-letter" label="Request date"><input id="qs-letter" type="date" className={inputCls} value={form.letterDate} onChange={(e) => set('letterDate', e.target.value)} /></Field>
-                  <Field id="qs-expected" label="Expected date"><input id="qs-expected" type="date" className={inputCls} value={form.expectedDate} onChange={(e) => set('expectedDate', e.target.value)} /></Field>
-                  <Field id="qs-max" label="Maximum marks"><AmountInput id="qs-max" decimals={0} className={inputCls} value={form.maxMarks} onChange={(v) => set('maxMarks', v)} /></Field>
-                  <Field id="qs-sets" label="Number of sets"><AmountInput id="qs-sets" decimals={0} className={inputCls} value={form.setCount} onChange={(v) => set('setCount', v ?? 0)} /></Field>
-                  <Field id="qs-schemes" label="Number of schemes"><AmountInput id="qs-schemes" decimals={0} className={inputCls} value={form.schemeCount} onChange={(v) => set('schemeCount', v ?? 0)} /></Field>
+                  <Field id="qs-letter" error={fieldErrors.letterDate} label="Request date"><input id="qs-letter" type="date" className={inputCls} value={form.letterDate} onChange={(e) => set('letterDate', e.target.value)} /></Field>
+                  <Field id="qs-expected" error={fieldErrors.expectedDate} label="Expected date"><input id="qs-expected" type="date" min={form.letterDate || undefined} className={inputCls} value={form.expectedDate} onChange={(e) => set('expectedDate', e.target.value)} /></Field>
+                  <Field id="qs-max" error={fieldErrors.maxMarks} label="Maximum marks"><AmountInput id="qs-max" decimals={0} className={inputCls} value={form.maxMarks} onChange={(v) => set('maxMarks', v)} /></Field>
+                  <Field id="qs-sets" error={fieldErrors.setCount} label="Number of sets"><AmountInput id="qs-sets" decimals={0} className={inputCls} value={form.setCount} onChange={(v) => set('setCount', v ?? 0)} /></Field>
+                  <Field id="qs-schemes" error={fieldErrors.schemeCount} label="Number of schemes"><AmountInput id="qs-schemes" decimals={0} className={inputCls} value={form.schemeCount} onChange={(v) => set('schemeCount', v ?? 0)} /></Field>
                   <label className="flex items-center gap-2 self-end pb-1.5 text-[13px]">
                     <input type="checkbox" checked={form.translation} onChange={(e) => set('translation', e.target.checked)} />
                     Translation needed
                   </label>
-                  <Field id="qs-received" label="Received on"><input id="qs-received" type="date" className={inputCls} value={form.receivedDate} onChange={(e) => set('receivedDate', e.target.value)} /></Field>
-                  <Field id="qs-usage" label="Used in the exam?">
+                  <Field id="qs-received" error={fieldErrors.receivedDate} label="Received on"><input id="qs-received" type="date" min={form.letterDate || undefined} className={inputCls} value={form.receivedDate} onChange={(e) => set('receivedDate', e.target.value)} /></Field>
+                  <Field id="qs-usage" error={fieldErrors.usage} label="Used in the exam?">
                     <select id="qs-usage" className={inputCls} value={form.usage ?? ''} onChange={(e) => set('usage', e.target.value === '' ? null : (e.target.value as QpOfferInput['usage']))}>
                       <option value="">Not decided</option>
                       {QP_USAGES.map((u) => <option key={u.value} value={u.value}>{u.label}</option>)}
                     </select>
                   </Field>
                   <div className="col-span-full">
-                    <Field id="qs-remarks" label="Remarks"><input id="qs-remarks" className={inputCls} maxLength={300} value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
+                    <Field id="qs-remarks" error={fieldErrors.remarks} label="Remarks"><input id="qs-remarks" className={inputCls} maxLength={300} value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
                   </div>
                   <div className="col-span-full flex justify-end gap-2">
                     <button type="button" className={plain} onClick={cancel}>Cancel</button>
