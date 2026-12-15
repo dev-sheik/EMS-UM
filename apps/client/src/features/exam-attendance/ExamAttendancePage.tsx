@@ -85,6 +85,8 @@ export default function ExamAttendancePage() {
   const absentees = students.filter((s) => !s.present);
   const hasSeats = halls.length > 0;
   const dirty = absent !== null;
+  // Attendance not taken yet: everyone shows as present, and that can be saved as it is.
+  const canSave = dirty || (studentsQuery.data?.taken === false && (studentsQuery.data?.students.length ?? 0) > 0);
 
   const choosePaper = (code: string) => {
     setQpCode(code);
@@ -92,6 +94,8 @@ export default function ExamAttendancePage() {
     setAbsent(null);
     setErrors([]);
     setSaved(false);
+    // On a long list the attendance panel may be out of view; bring it up.
+    document.getElementById('attendance-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   const toggle = (id: number) => {
     setSaved(false);
@@ -188,9 +192,9 @@ export default function ExamAttendancePage() {
             {papers.length === 0 ? (
               <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
             ) : (
-              <div className="min-h-0 overflow-auto">
+              <div className="min-h-0 max-h-[calc(100vh-16rem)] overflow-auto">
                 <table className="w-full min-w-[480px] border-collapse text-[13px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-surface">
                     <tr className="text-left text-xs">
                       {['Q.P. code', 'Subject name', 'Date', 'Reg.', 'Pres.', 'Abs.'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
                     </tr>
@@ -212,7 +216,7 @@ export default function ExamAttendancePage() {
             )}
           </section>
 
-          <section aria-label="Attendance" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
+          <section id="attendance-panel" aria-label="Attendance" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
             <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
               <span>{paper ? `Attendance · ${paper.qpCode}` : 'Attendance'}</span>
               <span className="flex-1" />
@@ -220,7 +224,7 @@ export default function ExamAttendancePage() {
               {canEdit && (
                 <span className="flex gap-2 normal-case tracking-normal">
                   <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setAbsent(null), setErrors([]))}>Cancel</button>
-                  <button type="button" className={`${btn} ${primary}`} disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
+                  <button type="button" className={`${btn} ${primary}`} disabled={!canSave || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
                 </span>
               )}
             </div>
