@@ -416,6 +416,7 @@ export default function ExaminerAppointmentsPage() {
                   </div>
                 </fieldset>
               )}
+                            min={form.letterDate || undefined}
               {data?.contactHidden && <p className="mt-3 text-[12px] text-muted">Phone numbers are shown only to users with Full access.</p>}
             </div>
           </section>
