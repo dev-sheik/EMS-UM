@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   paperKey,
   qpCodeLines,
@@ -37,7 +37,16 @@ export default function QpCodesPage() {
   const [onlyBlank, setOnlyBlank] = useState(false);
 
   const all = useMemo(() => qpCodeLines(s.rows, { branchId, kind, registration }), [s.rows, branchId, kind, registration]);
-  const lines = onlyBlank ? all.filter((l) => l.row.qpCode.trim() === '') : all;
+  // With "only those without a code" on, a line stays listed after you type its code (so it doesn't vanish mid-typing)
+  // until the box is unticked or the cycle changes.
+  const [seenBlank, setSeenBlank] = useState<Set<string>>(new Set());
+  useEffect(() => setSeenBlank(new Set()), [onlyBlank, s.cycleId]);
+  useEffect(() => {
+    if (!onlyBlank) return;
+    const fresh = all.filter((l) => l.row.qpCode.trim() === '' && !seenBlank.has(l.key)).map((l) => l.key);
+    if (fresh.length > 0) setSeenBlank((old) => new Set([...old, ...fresh]));
+  }, [all, onlyBlank, seenBlank]);
+  const lines = onlyBlank ? all.filter((l) => l.row.qpCode.trim() === '' || seenBlank.has(l.key)) : all;
   const blankCodes = [...new Set(all.filter((l) => l.row.qpCode.trim() === '').map((l) => l.row.code))];
   const subjectCodes = new Set(all.map((l) => l.row.code)).size;
   // A code typed against two subject codes, among everything in the cycle (not only the lines shown).
