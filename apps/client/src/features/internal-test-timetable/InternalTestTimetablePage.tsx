@@ -12,7 +12,8 @@ import {
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
 import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -43,6 +44,8 @@ export default function InternalTestTimetablePage() {
   const [edits, setEdits] = useState<Record<number, Edit>>({});
   const [startDate, setStartDate] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown in the cell of the paper they belong to, by subject id. */
+  const [paperErrors, setPaperErrors] = useState<Record<number, string>>({});
   const [saved, setSaved] = useState(false);
 
   const screen = useQuery({ queryKey: ['test-timetable', 'screen'], queryFn: async () => (await api.get<TestTimetableScreen>('/internal-test-timetable/screen')).data });
@@ -77,10 +80,12 @@ export default function InternalTestTimetablePage() {
     setChoice({ ...choice, ...next });
     setEdits({});
     setErrors([]);
+    setPaperErrors({});
     setSaved(false);
   };
   const edit = (subjectId: number, patch: Edit) => {
     setSaved(false);
+    setPaperErrors(({ [subjectId]: _gone, ...rest }) => rest);
     setEdits((e) => ({ ...e, [subjectId]: { ...e[subjectId], ...patch } }));
   };
 
@@ -89,6 +94,7 @@ export default function InternalTestTimetablePage() {
     else queryClient.setQueryData(key, result);
     setEdits({});
     setErrors([]);
+    setPaperErrors({});
   };
   const save = useMutation({
     mutationFn: async () =>
@@ -107,7 +113,16 @@ export default function InternalTestTimetablePage() {
       store(result);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      // The server names a paper as "entries.<position>", in the order the papers were sent.
+      const sent = rows.flatMap((r) => r.papers).filter((p) => edits[p.subjectId] !== undefined);
+      const split = splitErrors(error, sent.map((_, i) => `entries.${i}`));
+      setPaperErrors(Object.fromEntries(Object.entries(split.fields).flatMap(([key, message]) => {
+        const paper = sent[Number(key.split('.')[1])];
+        return paper ? [[paper.subjectId, message]] : [];
+      })));
+      setErrors(split.general);
+    },
   });
   const clear = useMutation({
     mutationFn: async () => (await api.delete<TestTimetableData>('/internal-test-timetable', { params: query })).data,
@@ -176,7 +191,7 @@ export default function InternalTestTimetablePage() {
               >
                 Clear Ex.Date
               </button>
-              <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setEdits({}), setErrors([]))}>Cancel</button>
+              <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setEdits({}), setErrors([]), setPaperErrors({}))}>Cancel</button>
               <button type="button" className={`${btn} ${primary}`} disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
             </>
           )}
@@ -269,6 +284,7 @@ export default function InternalTestTimetablePage() {
                                 {p.examDate.split('-').reverse().join('-')} {EXAM_SESSIONS.find((s) => s.value === p.session)?.label}
                               </div>
                               {holiday && <div className="text-xs text-warn print:hidden">Holiday: {holiday}</div>}
+                              <FieldError message={paperErrors[p.subjectId]} />
                             </td>
                           );
                         })}

@@ -22,7 +22,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { askConfirm } from '../../lib/confirm';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors, splitIssues } from '../../lib/errors';
 import { ExaminerLetterSheet } from './ExaminerLetterSheet';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -130,7 +130,11 @@ export default function ExaminerAppointmentsPage() {
       setErrors([]);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const split = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
+    },
   });
   const remove = useMutation({
     mutationFn: async (id: number) => (await api.delete<ExaminerData>(`/examiner-appointments/appointments/${id}`)).data,
@@ -199,15 +203,9 @@ export default function ExaminerAppointmentsPage() {
     if (!form) return;
     const parsed = examinerAppointmentSchema.safeParse({ ...form, dates: form.dates.filter((d) => d.date !== '') });
     if (!parsed.success) {
-      const byField: Record<string, string> = {};
-      const general: string[] = [];
-      for (const i of parsed.error.issues) {
-        const key = String(i.path[0] ?? '');
-        if (FIELD_KEYS.has(key)) byField[key] ??= i.message;
-        else general.push(i.message);
-      }
-      setFieldErrors(byField);
-      setErrors(general);
+      const split = splitIssues(parsed.error.issues, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
       return;
     }
     setFieldErrors({});

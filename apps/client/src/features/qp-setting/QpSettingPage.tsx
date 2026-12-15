@@ -18,7 +18,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors, splitIssues } from '../../lib/errors';
 import { QpOrderSheet } from './QpOrderSheet';
 import { SetterPicker } from './SetterPicker';
 import { askConfirm } from '../../lib/confirm';
@@ -191,7 +191,11 @@ export default function QpSettingPage() {
       setErrors([]);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const split = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
+    },
   });
   const remove = useMutation({
     mutationFn: async (id: number) => (await api.delete<QpSettingData>(`/qp-setting/offers/${id}`)).data,
@@ -276,15 +280,9 @@ export default function QpSettingPage() {
     if (!form) return;
     const parsed = qpOfferSchema.safeParse(form);
     if (!parsed.success) {
-      const byField: Record<string, string> = {};
-      const general: string[] = [];
-      for (const i of parsed.error.issues) {
-        const key = String(i.path[0] ?? '');
-        if (FIELD_KEYS.has(key)) byField[key] ??= i.message;
-        else general.push(i.message);
-      }
-      setFieldErrors(byField);
-      setErrors(general);
+      const split = splitIssues(parsed.error.issues, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
       return;
     }
     setFieldErrors({});
