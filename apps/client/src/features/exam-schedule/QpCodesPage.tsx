@@ -78,15 +78,6 @@ export default function QpCodesPage() {
           <span className="flex gap-2 normal-case tracking-normal">
             <button
               type="button"
-              disabled={blankCodes.length === 0 || s.saving}
-              onClick={() => blankCodes.forEach((code) => setCode(code, code))}
-              className={`${btn} border-line bg-surface text-fg`}
-              title="Give every subject without a code its own subject code as the question paper code"
-            >
-              Use subject code
-            </button>
-            <button
-              type="button"
               disabled={lines.every((l) => l.row.qpCode === '') || s.saving}
               onClick={() => window.confirm(`Clear the question paper codes of the ${lines.length} lines shown? They are also forgotten for later exams.`) && [...new Set(lines.map((l) => l.row.code))].forEach((code) => setCode(code, ''))}
               className={`${btn} border-line bg-surface text-fg`}
