@@ -5,13 +5,16 @@ import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { askConfirm } from '../../lib/confirm';
-import { errorLines } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 
 type Selection = { type: 'class'; id: number } | { type: 'new' };
 
 const blank: NonLetterGradeInput = { code: '', description: '', isPass: false, isReappear: false };
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const queryKey = ['non-letter-grades'];
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['code', 'description', 'isReappear']);
 
 const gradesApi = {
   list: async () => (await api.get<NonLetterGradeRecord[]>('/non-letter-grades')).data,
@@ -32,6 +35,13 @@ export default function NonLetterGradesPage() {
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const showError = (error: unknown) => {
+    const { fields, general } = splitErrors(error, FIELD_KEYS);
+    setFieldErrors(fields);
+    setErrors(general);
+  };
   const [saved, setSaved] = useState(false);
 
   const classes = useQuery({ queryKey, queryFn: gradesApi.list });
@@ -59,6 +69,7 @@ export default function NonLetterGradesPage() {
     void queryClient.invalidateQueries({ queryKey });
     setSelection(id === null ? null : { type: 'class', id });
     setErrors([]);
+    setFieldErrors({});
   };
   const save = useMutation({
     mutationFn: () => (isNew ? gradesApi.create(form) : gradesApi.update((record as NonLetterGradeRecord).id, form)),
@@ -66,12 +77,12 @@ export default function NonLetterGradesPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const remove = useMutation({
     mutationFn: () => gradesApi.remove((record as NonLetterGradeRecord).id),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const busy = save.isPending || remove.isPending;
 
@@ -79,9 +90,12 @@ export default function NonLetterGradesPage() {
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: NonLetterGradeInput) => {
+    // Editing a field (or the result ticks, which its rule depends on) clears its message.
+    setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => form[k as keyof NonLetterGradeInput] === next[k as keyof NonLetterGradeInput] && !(k === 'isReappear' && form.isPass !== next.isPass))));
     setForm(next);
     setSaved(false);
   };
@@ -147,7 +161,7 @@ export default function NonLetterGradesPage() {
                 Delete
               </button>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -175,11 +189,13 @@ export default function NonLetterGradesPage() {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
             <div>
               <label htmlFor="nl-code" className="mb-0.5 block text-xs text-muted">Code</label>
-              <input id="nl-code" className={inputCls} maxLength={10} value={form.code} onChange={(e) => change({ ...form, code: e.target.value })} />
+              <input id="nl-code" className={inputCls} maxLength={10} value={form.code} aria-invalid={fieldErrors.code ? true : undefined} onChange={(e) => change({ ...form, code: e.target.value })} />
+              <FieldError message={fieldErrors.code} />
             </div>
             <div>
               <label htmlFor="nl-description" className="mb-0.5 block text-xs text-muted">Description</label>
-              <input id="nl-description" className={inputCls} maxLength={60} value={form.description} onChange={(e) => change({ ...form, description: e.target.value })} />
+              <input id="nl-description" className={inputCls} maxLength={60} value={form.description} aria-invalid={fieldErrors.description ? true : undefined} onChange={(e) => change({ ...form, description: e.target.value })} />
+              <FieldError message={fieldErrors.description} />
             </div>
             <fieldset>
               <legend className="mb-0.5 text-xs text-muted">Result</legend>
@@ -193,6 +209,7 @@ export default function NonLetterGradesPage() {
                   RE-APPEAR
                 </label>
               </div>
+              <FieldError message={fieldErrors.isReappear} />
             </fieldset>
           </div>
         </fieldset>

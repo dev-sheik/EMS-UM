@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AmountInput } from '../../components/AmountInput';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { askConfirm } from '../../lib/confirm';
-import { errorLines } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 import type { ModuleKey } from '@ems/shared';
 
 type Band = Record<string, number | string | null>;
@@ -64,6 +65,15 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name ("effectiveFrom", "bands", "bands.2", "bands.2.grade"). */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const showError = (error: unknown) => {
+    const keys = ['effectiveFrom', 'bands', ...draft.bands.flatMap((_, i) => [`bands.${i}`, ...columns.map((c) => `bands.${i}.${c.key}`)])];
+    const { fields, general } = splitErrors(error, keys);
+    setFieldErrors(fields);
+    setErrors(general);
+  };
+  const clearFields = (match: (key: string) => boolean) => setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !match(k))));
   const [saved, setSaved] = useState(false);
 
   const schemes = useQuery({ queryKey, queryFn: api.list });
@@ -92,6 +102,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
     void queryClient.invalidateQueries({ queryKey });
     setSelection(id === null ? null : { type: 'scheme', id });
     setErrors([]);
+    setFieldErrors({});
   };
 
   const save = useMutation({
@@ -100,12 +111,12 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const remove = useMutation({
     mutationFn: () => api.remove((record as SchemeRecord).id),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const busy = save.isPending || remove.isPending;
 
@@ -113,11 +124,14 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
 
-  const setBand = (index: number, key: string, value: number | string | null) =>
+  const setBand = (index: number, key: string, value: number | string | null) => {
+    clearFields((k) => k === `bands.${index}` || k.startsWith(`bands.${index}.`));
     setDraft({ ...draft, bands: draft.bands.map((b, i) => (i === index ? { ...b, [key]: value } : b)) });
+  };
 
   const status = dirty ? 'EDITING' : saved ? 'SAVED' : '';
   const btn = 'rounded border px-3 py-1 text-xs font-medium disabled:opacity-50';
@@ -185,7 +199,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                 Delete
               </button>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => setDraft(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setDraft(initial); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -217,11 +231,14 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
               type="number"
               className={`${inputCls} max-w-48`}
               value={draft.effectiveFrom ?? ''}
+              aria-invalid={fieldErrors.effectiveFrom ? true : undefined}
               onChange={(e) => {
+                clearFields((k) => k === 'effectiveFrom');
                 setDraft({ ...draft, effectiveFrom: toNumber(e.target.value) });
                 setSaved(false);
               }}
             />
+            <FieldError message={fieldErrors.effectiveFrom} />
           </div>
 
           <SectionBar aside={hint}>{`${title} ranges`}</SectionBar>
@@ -237,7 +254,8 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
               </thead>
               <tbody>
                 {draft.bands.map((band, i) => (
-                  <tr key={i}>
+                  <Fragment key={i}>
+                  <tr>
                     {columns.map((c) => (
                       <td key={c.key} className="px-2 py-1">
                         {c.kind === 'decimal' ? (
@@ -245,6 +263,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                             aria-label={`${c.label}, ${rangeNoun} ${i + 1}`}
                             decimals={2}
                             className={`${inputCls} ${c.width ?? ''}`}
+                            aria-invalid={fieldErrors[`bands.${i}.${c.key}`] ? true : undefined}
                             value={typeof band[c.key] === 'number' ? (band[c.key] as number) : null}
                             onChange={(v) => {
                               setBand(i, c.key, v);
@@ -255,6 +274,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                           <input
                             aria-label={`${c.label}, ${rangeNoun} ${i + 1}`}
                             className={`${inputCls} ${c.width ?? ''}`}
+                            aria-invalid={fieldErrors[`bands.${i}.${c.key}`] ? true : undefined}
                             value={band[c.key] ?? ''}
                             onChange={(e) => {
                               setBand(i, c.key, e.target.value);
@@ -262,6 +282,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                             }}
                           />
                         )}
+                        <FieldError message={fieldErrors[`bands.${i}.${c.key}`]} />
                       </td>
                     ))}
                     <td className="px-2 py-1">
@@ -270,6 +291,7 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                         aria-label={`Remove ${rangeNoun} ${i + 1}`}
                         title={`Remove this ${rangeNoun}`}
                         onClick={() => {
+                          clearFields((k) => k === 'bands' || k.startsWith('bands.'));
                           setDraft({ ...draft, bands: draft.bands.filter((_, j) => j !== i) });
                           setSaved(false);
                         }}
@@ -279,15 +301,23 @@ export function SchemePage({ module, title, rangeNoun, hint, api, columns, empty
                       </button>
                     </td>
                   </tr>
+                  {fieldErrors[`bands.${i}`] && (
+                    <tr>
+                      <td colSpan={columns.length + 1} className="px-2 pb-1"><FieldError message={fieldErrors[`bands.${i}`]} /></td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
             {draft.bands.length === 0 && <p className="py-1 text-[13px] text-muted">{`No ${rangeNoun}s yet.`}</p>}
+            <FieldError message={fieldErrors.bands} />
             <button
               type="button"
               aria-label={`Add a ${rangeNoun}`}
               title={`Add a ${rangeNoun}`}
               onClick={() => {
+                clearFields((k) => k === 'bands');
                 setDraft({ ...draft, bands: [...draft.bands, emptyBand()] });
                 setSaved(false);
               }}

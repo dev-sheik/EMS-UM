@@ -6,13 +6,16 @@ import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
 import { askConfirm } from '../../lib/confirm';
-import { errorLines } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 
 type Selection = { type: 'hall'; id: number } | { type: 'new' };
 
 const blank: ExamHallInput = { name: '', rowCount: 5, columnCount: 6, numberingOrder: 'VERTICAL', direction: 'STRAIGHT', occupants: 30, damagedSeats: [] };
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const queryKey = ['exam-halls'];
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['name', 'rowCount', 'columnCount', 'occupants']);
 
 const hallsApi = {
   list: async () => (await api.get<ExamHallRecord[]>('/exam-halls')).data,
@@ -102,6 +105,14 @@ export default function ExamHallsPage() {
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const showError = (error: unknown) => {
+    const { fields, general } = splitErrors(error, FIELD_KEYS);
+    setFieldErrors(fields);
+    setErrors(general);
+  };
+  const clearField = (...keys: string[]) => setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !keys.includes(k))));
   const [saved, setSaved] = useState(false);
 
   const halls = useQuery({ queryKey, queryFn: hallsApi.list });
@@ -139,6 +150,7 @@ export default function ExamHallsPage() {
     void queryClient.invalidateQueries({ queryKey });
     setSelection(id === null ? null : { type: 'hall', id });
     setErrors([]);
+    setFieldErrors({});
   };
   const save = useMutation({
     mutationFn: () => (isNew ? hallsApi.create(form) : hallsApi.update((record as ExamHallRecord).id, form)),
@@ -147,12 +159,12 @@ export default function ExamHallsPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const remove = useMutation({
     mutationFn: () => hallsApi.remove((record as ExamHallRecord).id),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const busy = save.isPending || remove.isPending;
 
@@ -160,9 +172,11 @@ export default function ExamHallsPage() {
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: Partial<ExamHallInput>) => {
+    clearField(...Object.keys(next), ...(next.rowCount !== undefined || next.columnCount !== undefined ? ['occupants'] : []));
     setForm({ ...form, ...next });
     setSaved(false);
   };
@@ -242,7 +256,7 @@ export default function ExamHallsPage() {
                 Delete
               </button>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setTyped({}); }} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setTyped({}); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy || sizeInvalid} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -271,7 +285,8 @@ export default function ExamHallsPage() {
             <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
               <div>
                 <label htmlFor="h-name" className="mb-0.5 block text-xs text-muted">Hall name</label>
-                <input id="h-name" className={inputCls} maxLength={60} value={form.name} onChange={(e) => change({ name: e.target.value })} />
+                <input id="h-name" className={inputCls} maxLength={60} value={form.name} aria-invalid={fieldErrors.name ? true : undefined} onChange={(e) => change({ name: e.target.value })} />
+                <FieldError message={fieldErrors.name} />
               </div>
               <div>
                 <span className="mb-0.5 block text-xs text-muted">Dimension (rows × columns)</span>
@@ -282,10 +297,13 @@ export default function ExamHallsPage() {
                 </div>
                 {rowsProblem && <p id="h-rows-problem" data-testid="rows-problem" className="mt-1 text-xs text-bad">Rows: {rowsProblem}. The seating below still shows the last valid size.</p>}
                 {columnsProblem && <p id="h-columns-problem" data-testid="columns-problem" className="mt-1 text-xs text-bad">Columns: {columnsProblem}. The seating below still shows the last valid size.</p>}
+                <FieldError message={fieldErrors.rowCount} />
+                <FieldError message={fieldErrors.columnCount} />
               </div>
               <div>
                 <label htmlFor="h-occupants" className="mb-0.5 block text-xs text-muted">No. of occupants</label>
-                <input id="h-occupants" type="number" min={1} className={inputCls} value={form.occupants || ''} onChange={(e) => change({ occupants: toNumber(e.target.value) })} />
+                <input id="h-occupants" type="number" min={1} className={inputCls} value={form.occupants || ''} aria-invalid={fieldErrors.occupants ? true : undefined} onChange={(e) => change({ occupants: toNumber(e.target.value) })} />
+                <FieldError message={fieldErrors.occupants} />
               </div>
               <ChoiceBoxes legend="Numbering order" options={NUMBERING_ORDERS} value={form.numberingOrder} onChange={(numberingOrder) => change({ numberingOrder })} />
               <ChoiceBoxes legend="Direction" options={SEAT_DIRECTIONS} value={form.direction} onChange={(direction) => change({ direction })} />

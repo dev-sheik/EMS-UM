@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CHILD_KIND,
+  FEE_FIELDS,
   KIND_LABEL,
   type ProgrammeCreateInput,
   type ProgrammeKind,
@@ -9,12 +10,17 @@ import {
 } from '@ems/shared';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors } from '../../lib/errors';
 import { programmesApi } from './api';
 import { emptyForm, fromDetail, toPayload, type ProgrammeForm as FormState } from './formState';
 import { ProgrammeForm } from './ProgrammeForm';
 import { ProgrammeList } from './ProgrammeList';
 import { askConfirm } from '../../lib/confirm';
+
+/** Form fields whose validation message is shown beside them (the rest of the configuration has no visible input). */
+const FIELD_KEYS = new Set(['code', 'name', 'shortName', 'academicYear', 'regulationYear', 'config.years', 'config.semesters', ...FEE_FIELDS.map((f) => `config.fees.${f.key}`)]);
+
+const valueAt = (form: unknown, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | null | undefined)?.[k], form);
 
 type Selection = { type: 'node'; id: number } | { type: 'new'; parentId: number | null };
 
@@ -30,6 +36,8 @@ export default function ProgrammesPage() {
   // The year the list was on when a new regulation was started; the list stays there until that regulation is saved.
   const [draftFrom, setDraftFrom] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name ("code", "config.years", "config.fees.lateFee"). */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
   // One call for the first view: the whole hierarchy and the first level's details for the newest academic year.
@@ -127,6 +135,7 @@ export default function ProgrammesPage() {
     setSelection(id === null ? null : { type: 'node', id });
     setForceNew(false);
     setErrors([]);
+    setFieldErrors({});
   };
   /**
    * After a year's details were removed: reload the list, and when no record has details for that year any more, move
@@ -156,7 +165,11 @@ export default function ProgrammesPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const { fields, general } = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(fields);
+      setErrors(general);
+    },
   });
   const clone = useMutation({
     mutationFn: () => programmesApi.clone(activeId as number, year),
@@ -195,6 +208,7 @@ export default function ProgrammesPage() {
       queryClient.removeQueries({ queryKey: ['programmes', 'detail'] });
       void queryClient.invalidateQueries({ queryKey: ['programmes', 'screen'] });
       setErrors([]);
+      setFieldErrors({});
       setNotice(`${result.created} brought into ${year}${result.skipped ? `, ${result.skipped} already had ${year} details` : ''}.`);
     },
     onError: (error) => setErrors(errorLines(error)),
@@ -208,6 +222,7 @@ export default function ProgrammesPage() {
     setForceNew(false);
     setNotice('');
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const startNew = async (parentId: number | null) => {
@@ -215,6 +230,7 @@ export default function ProgrammesPage() {
     setSelection({ type: 'new', parentId });
     setForceNew(false);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const changeYear = async (next: number) => {
@@ -222,6 +238,7 @@ export default function ProgrammesPage() {
     setPickedYear(next);
     setForceNew(false);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   /** New regulation: the next academic year after the newest this record has details for, to be filled in and saved. */
@@ -233,9 +250,12 @@ export default function ProgrammesPage() {
     setPickedYear(latest + 1);
     setForceNew(true);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: FormState) => {
+    // Editing a field clears its message.
+    setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => valueAt(form, k) === valueAt(next, k))));
     setForm(next);
     setSaved(false);
   };
@@ -328,7 +348,7 @@ export default function ProgrammesPage() {
                 </button>
               </>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => { setForceNew(false); change(initial); }} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForceNew(false); change(initial); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -372,6 +392,7 @@ export default function ProgrammesPage() {
             context={context}
             parentLabel={parentLabel}
             form={form}
+            fieldErrors={fieldErrors}
             regulationEditable={forceNew}
             onRegulation={(v) => void changeRegulation(v)}
             onChange={change}

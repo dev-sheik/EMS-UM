@@ -12,7 +12,8 @@ import {
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 import { askConfirm } from '../../lib/confirm';
 
 type Selection = { type: 'test'; id: number } | { type: 'new' };
@@ -20,6 +21,16 @@ type MarkKey = Extract<keyof InternalTestFields, `${string}TestMax` | `${string}
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5 disabled:bg-surface-2 disabled:opacity-50';
 const queryKey = ['internal-tests'];
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set<string>([
+  'code',
+  'name',
+  ...TEST_PAPER_KINDS.flatMap((k) => [`${k.key}TestMax`, `${k.key}TqaMax`, `${k.key}HoursMark`]),
+  'attendanceClosureDate',
+  'attendancePrescribedHours',
+  'generalCode',
+  'generalName',
+]);
 
 const testsApi = {
   screen: async () => (await api.get<InternalTestsScreen>('/internal-tests/screen')).data,
@@ -49,6 +60,13 @@ export default function InternalTestsPage() {
   const [levelChoice, setLevelChoice] = useState<number | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const showError = (error: unknown) => {
+    const { fields, general } = splitErrors(error, FIELD_KEYS);
+    setFieldErrors(fields);
+    setErrors(general);
+  };
   const [saved, setSaved] = useState(false);
 
   const screen = useQuery({ queryKey, queryFn: testsApi.screen });
@@ -75,6 +93,7 @@ export default function InternalTestsPage() {
     void queryClient.invalidateQueries({ queryKey });
     setSelection(id === null ? null : { type: 'test', id });
     setErrors([]);
+    setFieldErrors({});
   };
   const save = useMutation({
     mutationFn: () =>
@@ -83,12 +102,12 @@ export default function InternalTestsPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const remove = useMutation({
     mutationFn: () => testsApi.remove((record as InternalTestRecord).id),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const busy = save.isPending || remove.isPending;
 
@@ -96,9 +115,11 @@ export default function InternalTestsPage() {
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: Partial<InternalTestFields>) => {
+    setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !(k in next))));
     setForm({ ...form, ...next });
     setSaved(false);
   };
@@ -113,15 +134,19 @@ export default function InternalTestsPage() {
   else if (tests.length === 0) emptyText = canEdit ? 'No internal tests here yet. Use "New test" to add the first one.' : 'No internal tests here yet.';
 
   const markInput = (key: MarkKey, label: string, enabled: boolean) => (
-    <input
-      aria-label={label}
-      type="number"
-      min={0}
-      className={inputCls}
-      disabled={!enabled}
-      value={form[key] ?? ''}
-      onChange={(e) => change({ [key]: toNumber(e.target.value) })}
-    />
+    <>
+      <input
+        aria-label={label}
+        type="number"
+        min={0}
+        className={inputCls}
+        disabled={!enabled}
+        value={form[key] ?? ''}
+        aria-invalid={fieldErrors[key] ? true : undefined}
+        onChange={(e) => change({ [key]: toNumber(e.target.value) })}
+      />
+      <FieldError message={fieldErrors[key]} />
+    </>
   );
 
   return (
@@ -201,7 +226,7 @@ export default function InternalTestsPage() {
                 Delete
               </button>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -229,11 +254,13 @@ export default function InternalTestsPage() {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
             <div>
               <label htmlFor="it-code" className="mb-0.5 block text-xs text-muted">Test code</label>
-              <input id="it-code" className={inputCls} maxLength={20} value={form.code} onChange={(e) => change({ code: e.target.value })} />
+              <input id="it-code" className={inputCls} maxLength={20} value={form.code} aria-invalid={fieldErrors.code ? true : undefined} onChange={(e) => change({ code: e.target.value })} />
+              <FieldError message={fieldErrors.code} />
             </div>
             <div>
               <label htmlFor="it-name" className="mb-0.5 block text-xs text-muted">Test name</label>
-              <input id="it-name" className={inputCls} maxLength={80} value={form.name} onChange={(e) => change({ name: e.target.value })} />
+              <input id="it-name" className={inputCls} maxLength={80} value={form.name} aria-invalid={fieldErrors.name ? true : undefined} onChange={(e) => change({ name: e.target.value })} />
+              <FieldError message={fieldErrors.name} />
             </div>
             <fieldset>
               <legend className="mb-0.5 text-xs text-muted">Components</legend>
@@ -283,11 +310,13 @@ export default function InternalTestsPage() {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
             <div>
               <label htmlFor="it-closure" className="mb-0.5 block text-xs text-muted">Default attendance closure date</label>
-              <input id="it-closure" type="date" className={inputCls} disabled={!form.hasAttendance} value={form.attendanceClosureDate} onChange={(e) => change({ attendanceClosureDate: e.target.value })} />
+              <input id="it-closure" type="date" className={inputCls} disabled={!form.hasAttendance} value={form.attendanceClosureDate} aria-invalid={fieldErrors.attendanceClosureDate ? true : undefined} onChange={(e) => change({ attendanceClosureDate: e.target.value })} />
+              <FieldError message={fieldErrors.attendanceClosureDate} />
             </div>
             <div>
               <label htmlFor="it-hours" className="mb-0.5 block text-xs text-muted">Attendance prescribed hours</label>
-              <input id="it-hours" type="number" min={0} className={inputCls} disabled={!form.hasAttendance} value={form.attendancePrescribedHours ?? ''} onChange={(e) => change({ attendancePrescribedHours: toNumber(e.target.value) })} />
+              <input id="it-hours" type="number" min={0} className={inputCls} disabled={!form.hasAttendance} value={form.attendancePrescribedHours ?? ''} aria-invalid={fieldErrors.attendancePrescribedHours ? true : undefined} onChange={(e) => change({ attendancePrescribedHours: toNumber(e.target.value) })} />
+              <FieldError message={fieldErrors.attendancePrescribedHours} />
             </div>
           </div>
 
@@ -295,11 +324,13 @@ export default function InternalTestsPage() {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
             <div>
               <label htmlFor="it-gcode" className="mb-0.5 block text-xs text-muted">General code</label>
-              <input id="it-gcode" className={inputCls} maxLength={20} value={form.generalCode} onChange={(e) => change({ generalCode: e.target.value })} />
+              <input id="it-gcode" className={inputCls} maxLength={20} value={form.generalCode} aria-invalid={fieldErrors.generalCode ? true : undefined} onChange={(e) => change({ generalCode: e.target.value })} />
+              <FieldError message={fieldErrors.generalCode} />
             </div>
             <div>
               <label htmlFor="it-gname" className="mb-0.5 block text-xs text-muted">General name</label>
-              <input id="it-gname" className={inputCls} maxLength={80} value={form.generalName} onChange={(e) => change({ generalName: e.target.value })} />
+              <input id="it-gname" className={inputCls} maxLength={80} value={form.generalName} aria-invalid={fieldErrors.generalName ? true : undefined} onChange={(e) => change({ generalName: e.target.value })} />
+              <FieldError message={fieldErrors.generalName} />
             </div>
           </div>
         </fieldset>

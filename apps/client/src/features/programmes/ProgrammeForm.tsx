@@ -8,6 +8,7 @@ import {
   type SchemeComponent,
   type TermKey,
 } from '@ems/shared';
+import { FieldError } from '../../components/FieldError';
 import { AmountInput } from '../../components/AmountInput';
 import { SectionBar } from '../../components/MasterDetail';
 import type { ProgrammeForm as FormState } from './formState';
@@ -19,6 +20,8 @@ interface Props {
   /** Where this node sits, for example "Under Graduate › Engineering"; empty for a top-level node. */
   parentLabel?: string;
   form: FormState;
+  /** Validation messages by field name ("code", "config.years", "config.fees.lateFee"). */
+  fieldErrors?: Record<string, string>;
   /** True while a batch is being added: the regulation it follows can then be chosen. */
   regulationEditable?: boolean;
   onRegulation?: (value: string) => void;
@@ -29,18 +32,19 @@ const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const cellInput = 'w-full rounded border border-line bg-surface px-2 py-1';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, error, children }: { label: string; htmlFor: string; error?: string; children: React.ReactNode }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
         {label}
       </label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, regulationEditable, onRegulation, onChange }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = {}, regulationEditable, onRegulation, onChange }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -63,11 +67,11 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
     <>
       <SectionBar aside={context}>Basic information</SectionBar>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-x-5 gap-y-3 px-3.5 py-3">
-        <Field label="Code" htmlFor="p-code">
-          <input id="p-code" className={inputCls} maxLength={20} value={form.code} onChange={(e) => set({ code: e.target.value })} />
+        <Field label="Code" htmlFor="p-code" error={fieldErrors.code}>
+          <input id="p-code" className={inputCls} aria-invalid={fieldErrors.code ? true : undefined} maxLength={20} value={form.code} onChange={(e) => set({ code: e.target.value })} />
         </Field>
-        <Field label="Full name" htmlFor="p-name">
-          <input id="p-name" className={inputCls} maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        <Field label="Full name" htmlFor="p-name" error={fieldErrors.name}>
+          <input id="p-name" className={inputCls} aria-invalid={fieldErrors.name ? true : undefined} maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
         <Field label="Programme (parent)" htmlFor="p-parent">
           <input id="p-parent" className={`${inputCls} bg-surface-2 text-muted`} readOnly tabIndex={-1} value={parentLabel || 'None (top level)'} />
@@ -76,9 +80,10 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
           <input id="p-branch" className={`${inputCls} bg-surface-2 text-muted`} readOnly tabIndex={-1}
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
-        <Field label="Batch" htmlFor="p-academic-year">
+        <Field label="Batch" htmlFor="p-academic-year" error={fieldErrors.academicYear}>
           <input
             id="p-academic-year"
+            aria-invalid={fieldErrors.academicYear ? true : undefined}
             className={inputCls}
             inputMode="numeric"
             maxLength={4}
@@ -89,9 +94,10 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
             onChange={(e) => set({ academicYear: e.target.value.replace(/D/g, '').slice(0, 4) })}
           />
         </Field>
-        <Field label="Regulation year" htmlFor="p-regulation-year">
+        <Field label="Regulation year" htmlFor="p-regulation-year" error={fieldErrors.regulationYear}>
           <input
             id="p-regulation-year"
+            aria-invalid={fieldErrors.regulationYear ? true : undefined}
             className={regulationEditable ? inputCls : `${inputCls} bg-surface-2 text-muted`}
             inputMode="numeric"
             maxLength={4}
@@ -104,8 +110,8 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
             title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it, or the batch year to start a new regulation.' : 'The regulation this batch follows'}
           />
         </Field>
-        <Field label="Short name" htmlFor="p-short">
-          <input id="p-short" className={inputCls} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />
+        <Field label="Short name" htmlFor="p-short" error={fieldErrors.shortName}>
+          <input id="p-short" className={inputCls} aria-invalid={fieldErrors.shortName ? true : undefined} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />
         </Field>
       </div>
 
@@ -113,12 +119,12 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
         <>
           <SectionBar>Academic details</SectionBar>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
-            <Field label="Number of years" htmlFor="p-years">
-              <input id="p-years" type="number" min={1} max={10} className={inputCls} value={config.years ?? ''}
+            <Field label="Number of years" htmlFor="p-years" error={fieldErrors["config.years"]}>
+              <input id="p-years" type="number" min={1} max={10} className={inputCls} aria-invalid={fieldErrors["config.years"] ? true : undefined} value={config.years ?? ''}
                 onChange={(e) => setConfig({ years: toNumber(e.target.value) })} />
             </Field>
-            <Field label="Semesters" htmlFor="p-sem">
-              <input id="p-sem" type="number" min={1} max={20} className={inputCls} value={config.semesters ?? ''}
+            <Field label="Semesters" htmlFor="p-sem" error={fieldErrors["config.semesters"]}>
+              <input id="p-sem" type="number" min={1} max={20} className={inputCls} aria-invalid={fieldErrors["config.semesters"] ? true : undefined} value={config.semesters ?? ''}
                 onChange={(e) => setConfig({ semesters: toNumber(e.target.value) })} />
             </Field>
             <fieldset>
@@ -139,14 +145,18 @@ export function ProgrammeForm({ kind, context, parentLabel, form, regulationEdit
           <SectionBar aside="Amounts are entered by the college">Default exam fee structure</SectionBar>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-x-8 gap-y-2 px-3.5 py-3">
             {FEE_FIELDS.map((f) => (
-              <div key={f.key} className="flex items-center justify-between gap-3">
-                <label htmlFor={`fee-${f.key}`} className="text-[13px]">
-                  {f.label}
-                </label>
-                <AmountInput id={`fee-${f.key}`}
-                  className="w-28 rounded border border-line bg-surface px-2 py-1 text-right"
-                  value={config.fees[f.key as FeeKey] ?? null}
-                  onChange={(v) => setConfig({ fees: { ...config.fees, [f.key]: v } })} />
+              <div key={f.key}>
+                <div className="flex items-center justify-between gap-3">
+                  <label htmlFor={`fee-${f.key}`} className="text-[13px]">
+                    {f.label}
+                  </label>
+                  <AmountInput id={`fee-${f.key}`}
+                    className="w-28 rounded border border-line bg-surface px-2 py-1 text-right"
+                    aria-invalid={fieldErrors[`config.fees.${f.key}`] ? true : undefined}
+                    value={config.fees[f.key as FeeKey] ?? null}
+                    onChange={(v) => setConfig({ fees: { ...config.fees, [f.key]: v } })} />
+                </div>
+                <div className="text-right"><FieldError message={fieldErrors[`config.fees.${f.key}`]} /></div>
               </div>
             ))}
           </div>
