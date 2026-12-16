@@ -1,11 +1,8 @@
 import { BadRequestException, Body, Controller, Delete, Get, Header, HttpCode, Param, ParseIntPipe, Post, Put, Query, StreamableFile, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
-  lookupCreateSchema,
   subjectCreateSchema,
   subjectMigrateSchema,
-  type LookupCreateInput,
-  type LookupOption,
   subjectUpdateSchema,
   type SubjectCreateInput,
   type SubjectImportResult,
@@ -20,7 +17,6 @@ import { RequireAccess } from '../access/require-access.decorator.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { ZodPipe } from '../common/zod.pipe.js';
-import { LookupsService } from '../lookups/lookups.service.js';
 import { SubjectExportService } from './subject-export.service.js';
 import { SubjectImportService } from './subject-import.service.js';
 import { SubjectsService } from './subjects.service.js';
@@ -35,7 +31,6 @@ const positiveInt = (value?: string) => {
 export class SubjectsController {
   constructor(
     private readonly subjects: SubjectsService,
-    private readonly lookups: LookupsService,
     private readonly importer: SubjectImportService,
     private readonly exporter: SubjectExportService,
   ) {}
@@ -85,17 +80,7 @@ export class SubjectsController {
     return this.importer.run(file.buffer, dryRun === 'true', actor.id, skipInvalid === 'true');
   }
 
-  @Post('boards')
-  @RequireAccess('subjects', 'FULL')
-  addBoard(@Body(new ZodPipe(lookupCreateSchema)) body: LookupCreateInput, @CurrentUser() actor: AuthUser): Promise<LookupOption> {
-    return this.lookups.addBoard(body.name, actor.id);
-  }
-
-  @Post('departments')
-  @RequireAccess('subjects', 'FULL')
-  addDepartment(@Body(new ZodPipe(lookupCreateSchema)) body: LookupCreateInput, @CurrentUser() actor: AuthUser): Promise<LookupOption> {
-    return this.lookups.addDepartment(body.name, actor.id);
-  }
+  // Boards and departments are added under Setup → Entity Setting (/masters).
 
   @Post()
   @RequireAccess('subjects', 'FULL')

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CHILD_KIND,
   FEE_FIELDS,
@@ -26,11 +27,14 @@ type Selection = { type: 'node'; id: number } | { type: 'new'; parentId: number 
 
 export default function ProgrammesPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { can } = useAccess();
   const canEdit = can('programmes-branches', 'FULL');
 
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  // ?batch=2028 (back from adding a batch under Setup → Entity Setting) opens the list on that batch.
+  const [params] = useSearchParams();
+  const [pickedYear, setPickedYear] = useState<number | null>(() => (/^\d{4}$/.test(params.get('batch') ?? '') ? Number(params.get('batch')) : null));
   // "New regulation": the chosen academic year gets its own details, starting without fees.
   const [forceNew, setForceNew] = useState(false);
   // The year the list was on when a new regulation was started; the list stays there until that regulation is saved.
@@ -51,7 +55,9 @@ export default function ProgrammesPage() {
   });
   const nodes = useMemo(() => screen.data?.nodes ?? [], [screen.data]);
   const year = pickedYear ?? screen.data?.year ?? new Date().getFullYear();
+  // The batches and regulations kept under Setup → Entity Setting.
   const years = useMemo(() => screen.data?.years ?? [], [screen.data]);
+  const regulations = useMemo(() => screen.data?.regulations ?? [], [screen.data]);
   const shownYear = forceNew && draftFrom !== null ? draftFrom : year;
   const listYears = useMemo(() => [...new Set([...years, shownYear])].sort((a, b) => b - a), [years, shownYear]);
 
@@ -107,16 +113,33 @@ export default function ProgrammesPage() {
     staleTime: 30_000,
   }).data;
 
+  /**
+   * The regulation a new level starts on for a batch: the one the levels already set up for that batch follow (the
+   * latest-added level wins), else the newest regulation not later than the batch.
+   */
+  const levelRegulation = (batch: number): string => {
+    const used = nodes
+      .filter((n) => n.kind === 'LEVEL')
+      .map((n) => n.regulationByYear?.[String(batch)])
+      .filter((r): r is number => r !== undefined);
+    const regulation = used.at(-1) ?? regulations.filter((r) => r <= batch).sort((a, b) => b - a)[0];
+    return regulation === undefined ? '' : String(regulation);
+  };
+
   const initial = useMemo<FormState | null>(() => {
     if (isNew) {
-      if (newParentId === null) return { ...emptyForm(), academicYear: String(year) };
-      return parentDetail ? { ...emptyForm(), academicYear: String(year), config: structuredClone(parentDetail.config) } : null;
+      if (newParentId === null) return { ...emptyForm(), academicYear: String(year), regulationYear: levelRegulation(year) };
+      // A new category or branch follows its parent's regulation.
+      return parentDetail
+        ? { ...emptyForm(), academicYear: String(year), regulationYear: parentDetail.regulationYear === null ? '' : String(parentDetail.regulationYear), config: structuredClone(parentDetail.config) }
+        : null;
     }
     if (!detail) return null;
     const form = fromDetail(detail);
     // A new batch starts on the regulation that applied so far (its details are kept); the regulation year can be changed.
     return form;
-  }, [isNew, newParentId, parentDetail, detail, year]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- levelRegulation only reads nodes and regulations
+  }, [isNew, newParentId, parentDetail, detail, year, nodes, regulations]);
   const initialKey = isNew
     ? `new:${active.parentId}:${year}`
     : detail ? `${detail.id}:${detail.year}:${detail.updatedAt}:${forceNew}` : 'none';
@@ -241,31 +264,30 @@ export default function ProgrammesPage() {
     setFieldErrors({});
     setSaved(false);
   };
-  /** New regulation: the next academic year after the newest this record has details for, to be filled in and saved. */
-  const startNewRegulation = async () => {
-    if (!detail || !(await confirmDiscard())) return;
-    const latest = Math.max(...detail.versionYears, year);
-    // The list keeps showing the year it was on until the new regulation is saved.
-    setDraftFrom(forceNew ? draftFrom : year);
-    setPickedYear(latest + 1);
-    setForceNew(true);
-    setErrors([]);
-    setFieldErrors({});
-    setSaved(false);
+  /** New Batch: batches are created under Setup → Entity Setting, opened on its Batches list ready for a new one. */
+  const openBatches = async () => {
+    if (!(await confirmDiscard())) return;
+    navigate('/setup/academic-masters?list=batches&new=1&from=programmes-branches');
   };
-  const change = (next: FormState) => {
+  const change = (input: FormState) => {
+    // A new level moved to another batch takes the regulation the levels of that batch follow.
+    const next =
+      isNew && newParentId === null && input.academicYear !== form.academicYear && /^\d{4}$/.test(input.academicYear)
+        ? { ...input, regulationYear: levelRegulation(Number(input.academicYear)) }
+        : input;
     // Editing a field clears its message.
     setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => valueAt(form, k) === valueAt(next, k))));
     setForm(next);
     setSaved(false);
   };
   /**
-   * The regulation of a new batch was edited. The batch's own year starts a regulation of its own, with empty fees; an
-   * earlier year the record has details for brings that regulation's details in.
+   * The regulation was edited. On a batch being added, the batch's own year starts a regulation of its own, with empty
+   * fees, and an earlier year the record has details for brings that regulation's details in. On a batch already saved
+   * only the regulation it follows changes; its own details are kept.
    */
   const changeRegulation = async (value: string) => {
     change({ ...form, regulationYear: value });
-    if (value.length !== 4 || activeId === null) return;
+    if (!(forceNew || isNew) || value.length !== 4 || activeId === null) return;
     if (value === form.academicYear) {
       change({ ...form, regulationYear: value, config: { ...structuredClone(form.config), fees: emptyForm().config.fees } });
     } else if (detail?.versionYears.includes(Number(value))) {
@@ -290,10 +312,10 @@ export default function ProgrammesPage() {
             </button>
             <button
               type="button"
-              disabled={busy || isNew || detail?.kind !== 'LEVEL'}
-              onClick={startNewRegulation}
+              disabled={busy || !can('academic-masters', 'FULL')}
+              onClick={() => void openBatches()}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2 disabled:opacity-50"
-              title={detail?.kind === 'LEVEL' ? 'Start the same level for the next academic year: basic and academic details are kept, fees start empty. Then bring its categories and branches down with the arrow icons.' : 'Select a level to start a new batch'}
+              title={can('academic-masters', 'FULL') ? 'Add a batch under Setup → Entity Setting' : 'You do not have access to Setup → Entity Setting'}
             >
               New Batch
             </button>
@@ -392,8 +414,10 @@ export default function ProgrammesPage() {
             context={context}
             parentLabel={parentLabel}
             form={form}
-            regulationEditable={forceNew || isNew}
+            regulationEditable
             onRegulation={(v) => void changeRegulation(v)}
+            batches={years}
+            regulations={regulations}
             onChange={change}
           />
         </fieldset>

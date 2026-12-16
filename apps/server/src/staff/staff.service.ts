@@ -144,7 +144,8 @@ export class StaffService {
       this.lookups.boards(),
       this.lookups.departments(),
       this.lookups.branches(),
-      this.prisma.subject.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
     const staff: StaffNode[] = rows.map((r) => ({
       id: r.id,
@@ -158,7 +159,7 @@ export class StaffService {
     }));
     const id = selectedId ?? staff[0]?.id;
     const selected = id === undefined ? null : await this.find(id, userId);
-    return { staff, boards, departments, subjectYears: yearRows.map((r) => r.academicYear), branches, selected };
+    return { staff, boards, departments, subjectYears: yearRows, branches, selected };
   }
 
   async detail(id: number, userId: number): Promise<StaffDetail> {

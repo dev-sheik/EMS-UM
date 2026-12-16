@@ -40,14 +40,17 @@ export class InternalMarksService {
     const [allCycles, branches, batchRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
     const { cycles, chosen } = semesterCycles(allCycles, filter.cycleId);
-    const batches = batchRows.map((b) => b.academicYear);
+    const batches = batchRows;
+    const batchYear = filter.batchYear ?? batches.find((b) => chosen === undefined || b <= chosen.year) ?? batches[0] ?? null;
     const data = await this.data({
       cycleId: chosen?.id ?? null,
-      batchYear: filter.batchYear ?? batches.find((b) => chosen === undefined || b <= chosen.year) ?? batches[0] ?? null,
-      branchId: filter.branchId ?? branches[0]?.id ?? null,
+      batchYear,
+      // Starts on the first branch of the batch (as Programmes & Branches lists it).
+      branchId: filter.branchId ?? (branches.find((b) => batchYear !== null && b.batches.includes(batchYear)) ?? branches[0])?.id ?? null,
       section: filter.section,
     });
     return { ...data, cycles: cycles.map(toCycleOption), branches, batches };

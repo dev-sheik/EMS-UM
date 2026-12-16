@@ -17,6 +17,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { SectionBar } from '../../components/MasterDetail';
 // import { HandlingStaff } from './HandlingStaff';
 import { LookupField } from '../../components/LookupField';
+import { RegulationSelect } from '../../components/RegulationSelect';
 import { Outcomes } from './Outcomes';
 
 interface Props {
@@ -29,9 +30,8 @@ interface Props {
   boards: LookupOption[];
   departments: LookupOption[];
   staff: StaffOption[];
-  /** Add a new value to the list; resolves to the saved option. */
-  onAddBoard: (name: string) => Promise<LookupOption>;
-  onAddDepartment: (name: string) => Promise<LookupOption>;
+  /** Regulation years to choose from (Setup → Entity Setting). */
+  regulations: number[];
   /** What this institution calls the marks columns (for example CIA / ESE); stored as internal / external. */
   markLabels: MarkLabels;
 }
@@ -53,7 +53,7 @@ function Field({ label, htmlFor, required = false, error, children }: { label: s
   );
 }
 
-export function SubjectForm({ form, fieldErrors, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment, markLabels }: Props) {
+export function SubjectForm({ form, fieldErrors, onChange, context, boards, departments, staff, regulations, markLabels }: Props) {
   const set = (change: Partial<SubjectFields>) => onChange({ ...form, ...change });
 
   const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number, required = false) => (
@@ -112,7 +112,9 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
           </div>
           <FieldError message={fieldErrors.subjectType} />
         </fieldset>
-        {text('regulation', 'Regulation', 40)}
+        <Field label="Regulation" htmlFor="s-regulation">
+          <RegulationSelect id="s-regulation" className={inputCls} value={form.regulation} regulations={regulations} onChange={(regulation) => set({ regulation })} />
+        </Field>
       </div>
 
       <SectionBar>Subject classification</SectionBar>
@@ -245,16 +247,16 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
         <FieldError message={fieldErrors.reattempt || fieldErrors.ignoreInSemester} />
       </fieldset>
 
-      <SectionBar>Board and department</SectionBar>
+      <SectionBar aside="Boards and departments are added under Setup → Entity Setting">Board and department</SectionBar>
       <div className={grid}>
         <div>
           <LookupField id="s-board" label="Board" options={boards} value={form.boardId}
-            onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+            onChange={(boardId) => set({ boardId })} />
           <FieldError message={fieldErrors.boardId} />
         </div>
         <div>
           <LookupField id="s-department" label="Department" options={departments} value={form.departmentId}
-            onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+            onChange={(departmentId) => set({ departmentId })} />
           <FieldError message={fieldErrors.departmentId} />
         </div>
       </div>

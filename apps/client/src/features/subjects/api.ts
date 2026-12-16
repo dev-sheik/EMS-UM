@@ -1,5 +1,4 @@
 import type {
-  LookupOption,
   SubjectCreateInput,
   SubjectImportResult,
   SubjectMigrateInput,
@@ -17,8 +16,6 @@ export const subjectsApi = {
   /** When the year or branch changes: one call for that filter's subjects. */
   list: async (year: number, branchId: number) =>
     (await api.get<SubjectsList>('/subjects', { params: { year, branchId } })).data,
-  addBoard: async (name: string) => (await api.post<LookupOption>('/subjects/boards', { name })).data,
-  addDepartment: async (name: string) => (await api.post<LookupOption>('/subjects/departments', { name })).data,
   create: async (body: SubjectCreateInput) => (await api.post<SubjectRecord>('/subjects', body)).data,
   update: async (id: number, body: SubjectUpdateInput) => (await api.put<SubjectRecord>(`/subjects/${id}`, body)).data,
   clone: async (id: number) => (await api.post<SubjectRecord>(`/subjects/${id}/clone`)).data,

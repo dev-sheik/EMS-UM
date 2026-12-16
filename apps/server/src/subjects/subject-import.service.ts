@@ -167,6 +167,9 @@ const NO = new Set(['', '0', 'n', 'no', 'false']);
 
 interface Lookups {
   branches: ImportBranch[];
+  /** Setup → Entity Setting: a row may only use a batch and regulation from these lists. */
+  batches: Set<number>;
+  regulations: Set<string>;
   boards: Map<string, number>;
   departments: Map<string, number>;
   staff: Map<string, number>;
@@ -288,6 +291,7 @@ export class SubjectImportService {
 
     const year = whole('year', 'Year');
     if (get('year') === '') fail('Year is empty.');
+    else if (year !== null && !lookups.batches.has(year)) fail(`Year: batch ${year} is not in the list of batches. Add it under Setup → Entity Setting first.`);
 
     // Branch: the Major column holds the branch code (or, failing that, its name).
     let branchId: number | null = null;
@@ -307,6 +311,9 @@ export class SubjectImportService {
     input.name = get('name').replace(/\s+/g, ' ');
     input.aliasName = get('aliasName');
     input.regulation = get('regulation');
+    if (input.regulation !== '' && !lookups.regulations.has(input.regulation)) {
+      fail(`Regulation: "${input.regulation}" is not in the list of regulations. Use a regulation year from Setup → Entity Setting, or leave it empty.`);
+    }
     input.prescribedHours = whole('prescribedHours', 'PrescribedHours');
     input.labExperiments = whole('labExperiments', 'Number of experiments');
     input.internalMax = whole('internalMax', 'Internal maximum');
@@ -502,11 +509,13 @@ export class SubjectImportService {
   /* ---------- lookups ---------- */
 
   private async loadLookups(): Promise<Lookups> {
-    const [programmes, boards, departments, staff] = await Promise.all([
+    const [programmes, boards, departments, staff, batches, regulations] = await Promise.all([
       this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true } }),
       this.prisma.board.findMany(),
       this.prisma.department.findMany(),
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, loginId: true, code: true } }),
+      this.prisma.batch.findMany({ select: { year: true } }),
+      this.prisma.regulation.findMany({ select: { year: true } }),
     ]);
     // Each branch once: its yearly copies (one per academic year) are the same branch.
     const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' › ') }));
@@ -517,6 +526,8 @@ export class SubjectImportService {
     }
     return {
       branches,
+      batches: new Set(batches.map((b) => b.year)),
+      regulations: new Set(regulations.map((r) => String(r.year))),
       boards: new Map(boards.map((b) => [b.name.toLowerCase(), b.id])),
       departments: new Map(departments.map((d) => [d.name.toLowerCase(), d.id])),
       staff: staffMap,

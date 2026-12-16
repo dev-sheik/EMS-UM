@@ -43,12 +43,13 @@ export class NominalRollService {
     const [cycles, branches, years] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
-      this.prisma.programmeVersion.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
     const chosenCycle = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
     const chosenBranch = branches.find((b) => b.id === branchId)?.id ?? branches[0]?.id ?? null;
     const data = await this.load({ cycleId: chosenCycle?.id ?? null, batchYear: batchYear ?? null, branchId: chosenBranch });
-    return { ...data, academicYears: years.map((y) => y.academicYear), cycles: cycles.map(toCycleOption), branches };
+    return { ...data, academicYears: years, cycles: cycles.map(toCycleOption), branches };
   }
 
   /** The saved roll for a cycle, batch and branch (or an empty one). The batch defaults to the newest one in the branch. */
@@ -341,10 +342,9 @@ export class NominalRollService {
     return (await this.prisma.examCycle.findUnique({ where: { id: cycleId }, select: { year: true } }))?.year ?? null;
   }
 
-  private async batchesOf(branchId: number | null): Promise<number[]> {
-    if (branchId === null) return [];
-    const rows = await this.prisma.student.findMany({ where: { branchId }, distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } });
-    return rows.map((r) => r.academicYear);
+  /** The batches (from Setup → Entity Setting) that have students in the branch. */
+  private batchesOf(branchId: number | null): Promise<number[]> {
+    return this.lookups.branchBatches(branchId);
   }
 
   /** The newest batch that has already started by the cycle's year, otherwise the newest batch there is. */

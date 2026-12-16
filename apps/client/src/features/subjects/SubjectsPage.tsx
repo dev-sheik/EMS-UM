@@ -3,8 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DEFAULT_MARK_LABELS,
   emptySubject,
-  type LookupOption,
-  type SubjectsScreen,
   type SubjectCreateInput,
   type SubjectFields,
   type SubjectRecord,
@@ -15,6 +13,7 @@ import { ActionMenu } from '../../components/ActionMenu';
 import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines, splitErrors } from '../../lib/errors';
 import { subjectsApi } from './api';
@@ -58,7 +57,12 @@ export default function SubjectsPage() {
   // One call for the first view: filter choices and the subjects for the starting filter.
   const screen = useQuery({ queryKey: ['subjects', 'screen'], queryFn: subjectsApi.screen });
   const year = filter.year ?? screen.data?.academicYear;
-  const branchId = filter.branchId ?? screen.data?.branchId ?? null;
+  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  // Only the branches Programmes & Branches lists for the year on screen (one removed from that batch is left out).
+  // A year outside the batch list shows every branch.
+  const yearBranches = useMemo(() => branchesOfBatch(branches, year, screen.data?.years), [branches, year, screen.data]);
+  // A branch not in the year chosen gives way to the first one that is.
+  const branchId = branchInBatch(yearBranches, filter.branchId ?? screen.data?.branchId);
 
   // Changing the year or branch is one more call; the starting filter is already loaded.
   const startsHere = screen.data !== undefined && year === screen.data.academicYear && branchId === screen.data.branchId;
@@ -74,22 +78,14 @@ export default function SubjectsPage() {
   const departments = useMemo(() => screen.data?.departments ?? [], [screen.data]);
   const staff = useMemo(() => screen.data?.staff ?? [], [screen.data]);
 
-  // A new pick-list value is saved at once and added to the cached lists, so no reload is needed.
-  const addToList = (field: 'boards' | 'departments', add: (name: string) => Promise<LookupOption>) => async (name: string) => {
-    const option = await add(name);
-    queryClient.setQueryData<SubjectsScreen>(['subjects', 'screen'], (old) =>
-      old ? { ...old, [field]: [...old[field], option].sort((a, b) => a.name.localeCompare(b.name)) } : old,
-    );
-    return option;
-  };
+  const regulations = useMemo(() => screen.data?.regulations ?? [], [screen.data]);
 
-  // The year filter lists only the academic years that subjects exist for (the year on screen is kept so it never shows blank).
+  // The year filter lists the batches from Setup → Entity Setting (the year on screen is kept so it never shows blank).
   const filterYears = useMemo(() => {
     const all = new Set(screen.data?.years ?? []);
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);
-  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
   const branch = branches.find((b) => b.id === branchId);
 
   const semesterChoices = useMemo(() => {
@@ -198,6 +194,7 @@ export default function SubjectsPage() {
   if (screen.isError) emptyText = 'Could not load this screen.';
   else if (screen.isLoading) emptyText = 'Loading…';
   else if (branches.length === 0) emptyText = 'There are no branches yet. Add one under Programmes & Branches first.';
+  else if (yearBranches.length === 0) emptyText = `No branch is set up for ${year} yet. Add the batch's branches under Programmes & Branches first.`;
   else if (subjects.length === 0) emptyText = canEdit ? 'No subjects here yet. Use "New subject" to add the first one.' : 'No subjects here yet.';
 
   return (
@@ -224,7 +221,7 @@ export default function SubjectsPage() {
           years={filterYears}
           year={year ?? new Date().getFullYear()}
           onYear={(y) => changeFilter({ year: y })}
-          branches={branches}
+          branches={yearBranches}
           branchId={branchId}
           onBranch={(id) => changeFilter({ branchId: id })}
           semester={filter.semester}
@@ -290,9 +287,7 @@ export default function SubjectsPage() {
               setForm(next);
               setSaved(false);
             }} context={context}
-            boards={boards} departments={departments} staff={staff}
-            onAddBoard={addToList('boards', subjectsApi.addBoard)}
-            onAddDepartment={addToList('departments', subjectsApi.addDepartment)}
+            boards={boards} departments={departments} staff={staff} regulations={regulations}
             markLabels={list?.markLabels ?? DEFAULT_MARK_LABELS} />
         </fieldset>
       )}

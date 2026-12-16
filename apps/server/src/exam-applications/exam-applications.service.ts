@@ -183,10 +183,9 @@ export class ExamApplicationsService {
 
   /* ---------- helpers ---------- */
 
-  private async batchesOf(branchId: number | null): Promise<number[]> {
-    if (branchId === null) return [];
-    const rows = await this.prisma.student.findMany({ where: { branchId }, distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } });
-    return rows.map((r) => r.academicYear);
+  /** The batches (from Setup → Entity Setting) that have students in the branch. */
+  private batchesOf(branchId: number | null): Promise<number[]> {
+    return this.lookups.branchBatches(branchId);
   }
 
 

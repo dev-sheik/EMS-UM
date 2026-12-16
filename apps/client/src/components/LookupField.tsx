@@ -8,13 +8,13 @@ interface Props {
   options: LookupOption[];
   value: number | null;
   onChange: (id: number | null) => void;
-  /** Saves a new value and resolves to it. */
-  onAdd: (name: string) => Promise<LookupOption>;
+  /** Saves a new value and resolves to it. Left out, the list is choose-only (no "+" button). */
+  onAdd?: (name: string) => Promise<LookupOption>;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 
-/** A drop-down with a "+" button next to it for adding a new value to the list. */
+/** A drop-down, with a "+" button next to it for adding a new value to the list when `onAdd` is given. */
 export function LookupField({ id, label, options, value, onChange, onAdd }: Props) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
@@ -28,6 +28,7 @@ export function LookupField({ id, label, options, value, onChange, onAdd }: Prop
   };
 
   const submit = async () => {
+    if (!onAdd) return;
     if (!name.trim()) {
       setProblem('Enter a name');
       return;
@@ -60,6 +61,7 @@ export function LookupField({ id, label, options, value, onChange, onAdd }: Prop
             </option>
           ))}
         </select>
+        {onAdd && (
         <button
           type="button"
           aria-label={`Add a new ${label.toLowerCase()}`}
@@ -69,8 +71,9 @@ export function LookupField({ id, label, options, value, onChange, onAdd }: Prop
         >
           +
         </button>
+        )}
       </div>
-      {adding && (
+      {onAdd && adding && (
         <div className="mt-1.5 flex flex-wrap items-start gap-1.5">
           <input
             autoFocus

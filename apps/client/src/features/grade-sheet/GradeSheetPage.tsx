@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { GradeSheet, GradeSheetIssued, GradeSheetScreen } from '@ems/shared';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 import { GradeSheetView } from './GradeSheetView';
@@ -46,6 +47,9 @@ export default function GradeSheetPage() {
     queryFn: async () => (await api.get<GradeSheetScreen>('/grade-sheets/screen', { params: choice })).data,
     placeholderData: (previous) => previous,
   });
+  // The branches Programmes & Branches lists for the batch on screen.
+  const allBranches = screen.data?.branches ?? [];
+  const batchBranches = branchesOfBatch(allBranches, screen.data?.batchYear, screen.data?.batches);
   const students = (screen.data?.students ?? []).filter((s) => `${s.name} ${s.registerNo}`.toLowerCase().includes(search.trim().toLowerCase()));
   const picked = students.find((s) => s.studentId === studentId) ?? students[0] ?? null;
 
@@ -100,13 +104,24 @@ export default function GradeSheetPage() {
       <div className="flex min-h-0 flex-col gap-3 print:hidden lg:h-full">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] items-end gap-3 rounded border border-line bg-surface px-3.5 py-3">
           <Field id="gs-batch" label="Batch">
-            <select id="gs-batch" className={inputCls} value={screen.data?.batchYear ?? ''} onChange={(e) => (setChoice({ ...choice, batchYear: Number(e.target.value) }), setStudentId(null))}>
+            <select
+              id="gs-batch"
+              className={inputCls}
+              value={screen.data?.batchYear ?? ''}
+              onChange={(e) => {
+                // A branch that is not in the new batch gives way to the batch's first.
+                const batchYear = Number(e.target.value);
+                const keep = branchInBatch(branchesOfBatch(allBranches, batchYear, screen.data?.batches), screen.data?.branchId);
+                setChoice({ ...choice, batchYear, ...(keep !== null ? { branchId: keep } : {}) });
+                setStudentId(null);
+              }}
+            >
               {(screen.data?.batches ?? []).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
           </Field>
           <Field id="gs-branch" label="Programme / branch">
             <select id="gs-branch" className={inputCls} value={screen.data?.branchId ?? ''} onChange={(e) => (setChoice({ ...choice, branchId: Number(e.target.value) }), setStudentId(null))}>
-              {(screen.data?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {batchBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           <Field id="gs-search" label="Find a student">

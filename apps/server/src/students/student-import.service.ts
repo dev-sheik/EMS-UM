@@ -124,6 +124,9 @@ function bloodGroup(raw: string): { value: string; note?: string } {
 interface Lookups {
   branches: ImportBranch[];
   partOnes: Map<string, number>;
+  /** Setup → Entity Setting: a row may only use a batch and regulation from these lists. */
+  batches: Set<number>;
+  regulations: Set<string>;
 }
 
 interface Parsed {
@@ -247,6 +250,7 @@ export class StudentImportService {
 
     const year = whole('year', 'Year');
     if (get('year') === '') fail('Year is empty.');
+    else if (year !== null && !lookups.batches.has(year)) fail(`Year: batch ${year} is not in the list of batches. Add it under Setup → Entity Setting first.`);
     let branchId: number | null = null;
     const major = resolveBranch(lookups.branches, get('major'));
     if ('error' in major) fail(major.error);
@@ -280,6 +284,9 @@ export class StudentImportService {
     input.pinCode = get('pinCode').replace(/^(\d{3})\s(\d{3})$/, '$1$2');
     input.phone = get('phone');
     input.regulation = get('regulation');
+    if (input.regulation !== '' && !lookups.regulations.has(input.regulation)) {
+      fail(`RegulationYear: "${input.regulation}" is not in the list of regulations. Use a regulation year from Setup → Entity Setting, or leave it empty.`);
+    }
     input.emisNo = get('emisNo');
     input.umisNo = get('umisNo');
     input.nadAbcId = get('nadAbcId');
@@ -389,13 +396,20 @@ export class StudentImportService {
   /* ---------- lookups ---------- */
 
   private async loadLookups(): Promise<Lookups> {
-    const [programmes, partOnes] = await Promise.all([
+    const [programmes, partOnes, batches, regulations] = await Promise.all([
       this.prisma.programme.findMany({ select: { id: true, parentId: true, kind: true, code: true, name: true } }),
       this.prisma.partOneOption.findMany(),
+      this.prisma.batch.findMany({ select: { year: true } }),
+      this.prisma.regulation.findMany({ select: { year: true } }),
     ]);
     // Each branch once: its yearly copies (one per academic year) are the same branch.
     const branches = canonicalBranches(programmes).map((b) => ({ id: b.id, code: b.code, name: b.name, path: [...b.ancestors, b.name].join(' › ') }));
-    return { branches, partOnes: new Map(partOnes.map((o) => [o.name.toLowerCase(), o.id])) };
+    return {
+      branches,
+      partOnes: new Map(partOnes.map((o) => [o.name.toLowerCase(), o.id])),
+      batches: new Set(batches.map((b) => b.year)),
+      regulations: new Set(regulations.map((r) => String(r.year))),
+    };
   }
 
   /* ---------- template ---------- */
