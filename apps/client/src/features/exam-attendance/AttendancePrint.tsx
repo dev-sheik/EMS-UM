@@ -67,29 +67,3 @@ export function AttendanceReport({
     </article>
   );
 }
-
-/** Barcode labels for the answer booklet covers of the students who appeared. */
-export function BarcodeLabels({ paper, students }: Readonly<{ paper: AttendancePaper; students: AttendanceStudent[] }>) {
-  const perSheet = 24;
-  const sheets: AttendanceStudent[][] = [];
-  for (let i = 0; i < students.length; i += perSheet) sheets.push(students.slice(i, i + perSheet));
-  return (
-    <>
-      {sheets.map((sheet) => (
-        <article key={sheet[0]?.studentId} className="application-sheet mx-auto box-border w-[190mm] bg-white p-[6mm] text-black">
-          <div className="grid grid-cols-3 gap-2">
-            {sheet.map((s) => (
-              <div key={s.studentId} className="flex flex-col items-center border border-black px-2 py-2 text-center text-[10px]">
-                <Barcode value={s.registerNo} />
-                <div className="mt-1 font-semibold">{s.name}</div>
-                <div>{paper.qpCode} · {paper.subjectCode}</div>
-                <div>{dmy(paper.examDate)} {paper.session ? sessionLabel(paper.session) : ''}</div>
-                {s.hallName && <div>{s.hallName} · seat {s.seatNo}</div>}
-              </div>
-            ))}
-          </div>
-        </article>
-      ))}
-    </>
-  );
-}

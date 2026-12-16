@@ -2,9 +2,13 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UserCreateInput, UserListItem, UserStatus, UserUpdateInput } from '@ems/shared';
 import { MasterDetail } from '../../components/MasterDetail';
-import { errorLines, usersApi } from './api';
+import { splitErrors } from '../../lib/errors';
+import { usersApi } from './api';
 import { emptyForm, fromDetail, toPayload, type FormState } from './formState';
 import { UserForm } from './UserForm';
+import { askConfirm } from '../../lib/confirm';
+
+const FIELD_KEYS = new Set(['loginId', 'name', 'commencesOn', 'expiresOn', 'password', 'restrictions', 'roleIds', 'overrides']);
 
 const STATUS: Record<UserStatus, { label: string; cls: string }> = {
   ACTIVE: { label: 'Active', cls: 'bg-ok-bg text-ok' },
@@ -20,6 +24,7 @@ export default function UsersPage() {
   const [newClicks, setNewClicks] = useState(0);
   const [search, setSearch] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
   // One call for the first view: list, roles and the first user's detail.
@@ -69,18 +74,27 @@ export default function UsersPage() {
       void queryClient.invalidateQueries({ queryKey: ['users', 'screen'] });
       setSelectedId(result.id);
       setErrors([]);
+      setFieldErrors({});
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const { fields, general } = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(fields);
+      setErrors(general);
+    },
   });
 
-  const choose = (id: number | 'new') => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (id: number | 'new') => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setSelectedId(id);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: FormState) => {
+    // Editing a field clears the message under it.
+    const changed = Object.keys(fieldErrors).filter((k) => JSON.stringify(form[k as keyof FormState]) !== JSON.stringify(next[k as keyof FormState]));
+    if (changed.length > 0) setFieldErrors(Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => !changed.includes(k))));
     setForm(next);
     setSaved(false);
   };
@@ -154,7 +168,12 @@ export default function UsersPage() {
           <button
             type="button"
             disabled={!dirty || save.isPending}
-            onClick={() => initial && change(initial)}
+            onClick={() => {
+              if (!initial) return;
+              change(initial);
+              setErrors([]);
+              setFieldErrors({});
+            }}
             className="rounded border border-line bg-surface px-3 py-1 text-xs font-medium text-fg disabled:opacity-50"
           >
             Cancel
@@ -183,7 +202,7 @@ export default function UsersPage() {
       {initial === null ? (
         <p className="p-4 text-muted">{screen.isError ? 'Could not load this screen.' : 'Loading…'}</p>
       ) : (
-        <UserForm key={initialKey} form={form} onChange={change} roles={roles} isNew={isNew} />
+        <UserForm key={initialKey} form={form} fieldErrors={fieldErrors} onChange={change} roles={roles} isNew={isNew} />
       )}
     </MasterDetail>
   );

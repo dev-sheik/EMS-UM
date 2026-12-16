@@ -29,6 +29,7 @@ import { errorLines } from '../../lib/errors';
 import { HallPicker } from './HallPicker';
 import { SeatingGalley } from './SeatingGalley';
 import { SeatingPrint, type SeatingReport } from './SeatingPrint';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -211,8 +212,8 @@ export default function SeatingPlansPage() {
     setMoved(new Set());
     setErrors([]);
   };
-  const chooseSession = (next: () => void) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const chooseSession = async (next: () => void) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     next();
     resetAll();
     setFilters({ branch: '', section: '', gender: '' });
@@ -245,10 +246,10 @@ export default function SeatingPlansPage() {
     onSuccess: () => store(null),
     onError: (error) => setErrors(errorLines(error)),
   });
-  const trySave = () => {
+  const trySave = async () => {
     const filtered = students.length !== (source?.students.length ?? 0);
-    if (result.unseated.length > 0 && !window.confirm(`${result.unseated.length} student(s) have no seat because the halls are too small. Save anyway?`)) return;
-    if (filtered && !window.confirm('A filter is on, so only the filtered students will be in this plan. Save anyway?')) return;
+    if (result.unseated.length > 0 && !(await askConfirm(`${result.unseated.length} student(s) have no seat because the halls are too small. Save anyway?`))) return;
+    if (filtered && !(await askConfirm('A filter is on, so only the filtered students will be in this plan. Save anyway?'))) return;
     save.mutate();
   };
 
@@ -409,7 +410,7 @@ export default function SeatingPlansPage() {
             <>
               <button type="button" className={`${btn} ${primary}`} disabled={locked || save.isPending || !source || settings.hallIds.length === 0 || result.allotments.length === 0} onClick={trySave}>{save.isPending ? 'Saving…' : 'Save'}</button>
               {plan && <button type="button" className={plain} disabled={lock.isPending || dirty} onClick={() => lock.mutate(!locked)} title={dirty ? 'Save first' : undefined}>{locked ? 'Unlock' : 'Lock'}</button>}
-              {plan && !locked && <button type="button" className={`${plain} text-bad`} disabled={remove.isPending} onClick={() => window.confirm('Delete the saved plan for this session?') && remove.mutate()}>Delete plan</button>}
+              {plan && !locked && <button type="button" className={`${plain} text-bad`} disabled={remove.isPending} onClick={() => void askConfirm('Delete the saved plan for this session?', { danger: true }).then((ok) => ok && remove.mutate())}>Delete plan</button>}
             </>
           )}
           <button type="button" className={plain} disabled={!plan || dirty} onClick={() => setPrinting('CHARTS')} title={!plan || dirty ? 'Save the plan first' : undefined}>Hall charts</button>

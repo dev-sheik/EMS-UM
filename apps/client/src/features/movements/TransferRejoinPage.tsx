@@ -4,8 +4,10 @@ import type { BranchOption, MovementInput, MovementStudent, StudentNode } from '
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { splitErrors } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
 import { StudentList } from '../students/StudentList';
+import { askConfirm } from '../../lib/confirm';
 
 interface List {
   academicYear: number;
@@ -26,6 +28,8 @@ const movementsApi = {
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 const displayDate = (iso: string) => iso.split('-').reverse().join('-');
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['movedOn', 'toAcademicYear', 'toBranchId', 'semesterNo', 'regulation', 'reference', 'remarks']);
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
 const blank = (year: number): Omit<MovementInput, 'type'> => ({
@@ -50,6 +54,8 @@ export default function TransferRejoinPage() {
   const [filter, setFilter] = useState<{ year?: number; branchId?: number }>({});
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState('');
 
   const screen = useQuery({ queryKey: ['movements', 'screen'], queryFn: movementsApi.screen });
@@ -97,27 +103,40 @@ export default function TransferRejoinPage() {
       void queryClient.invalidateQueries({ queryKey: ['movements'] });
       void queryClient.invalidateQueries({ queryKey: ['students'] });
       setErrors([]);
+      setFieldErrors({});
       setDone(`${result.name} is now in ${result.academicYear}, ${result.branch}.`);
       setSelectedId(null);
     },
     onError: (error) => {
       setDone('');
-      setErrors(errorLines(error));
+      const split = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
     },
   });
 
   const pick = (id: number) => {
     setSelectedId(id);
     setErrors([]);
+    setFieldErrors({});
     setDone('');
   };
   const changeFilter = (change: Partial<typeof filter>) => {
     setFilter({ ...filter, ...change });
     setSelectedId(null);
     setErrors([]);
+    setFieldErrors({});
     setDone('');
   };
-  const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
+  const set = (change: Partial<typeof form>) => {
+    // Editing a field clears its message.
+    setFieldErrors((old) => {
+      const rest = { ...old };
+      for (const key of Object.keys(change)) delete rest[key];
+      return rest;
+    });
+    setForm({ ...form, ...change });
+  };
 
   let emptyText = 'Choose a student on the left.';
   if (screen.isError) emptyText = 'Could not load this screen.';
@@ -179,6 +198,7 @@ export default function TransferRejoinPage() {
                 <div>
                   <label htmlFor="m-date" className="mb-0.5 block text-xs text-muted">Date</label>
                   <input id="m-date" type="date" className={inputCls} value={form.movedOn} onChange={(e) => set({ movedOn: e.target.value })} />
+                  <FieldError message={fieldErrors.movedOn} />
                 </div>
                 <div>
                   <label htmlFor="m-year" className="mb-0.5 block text-xs text-muted">{type === 'TRANSFER' ? 'Moves to academic year' : 'Rejoins academic year'}</label>
@@ -187,6 +207,7 @@ export default function TransferRejoinPage() {
                       <option key={y} value={y}>{y}</option>
                     ))}
                   </select>
+                  <FieldError message={fieldErrors.toAcademicYear} />
                 </div>
                 <div>
                   <label htmlFor="m-branch" className="mb-0.5 block text-xs text-muted">{type === 'TRANSFER' ? 'Moves to branch' : 'Rejoins branch'}</label>
@@ -195,29 +216,34 @@ export default function TransferRejoinPage() {
                       <option key={b.id} value={b.id}>{b.path ? `${b.name} (${b.path})` : b.name}</option>
                     ))}
                   </select>
+                  <FieldError message={fieldErrors.toBranchId} />
                 </div>
                 <div>
                   <label htmlFor="m-sem" className="mb-0.5 block text-xs text-muted">Semester joined</label>
                   <input id="m-sem" type="number" min={1} max={20} className={inputCls} value={form.semesterNo ?? ''} onChange={(e) => set({ semesterNo: toNumber(e.target.value) })} />
+                  <FieldError message={fieldErrors.semesterNo} />
                 </div>
                 <div>
                   <label htmlFor="m-reg" className="mb-0.5 block text-xs text-muted">Regulation (if it changes)</label>
                   <input id="m-reg" className={inputCls} maxLength={40} value={form.regulation} onChange={(e) => set({ regulation: e.target.value })} />
+                  <FieldError message={fieldErrors.regulation} />
                 </div>
                 <div>
                   <label htmlFor="m-ref" className="mb-0.5 block text-xs text-muted">Order / reference no.</label>
                   <input id="m-ref" className={inputCls} maxLength={80} value={form.reference} onChange={(e) => set({ reference: e.target.value })} />
+                  <FieldError message={fieldErrors.reference} />
                 </div>
                 <div className="col-span-full">
                   <label htmlFor="m-remarks" className="mb-0.5 block text-xs text-muted">Remarks</label>
                   <textarea id="m-remarks" rows={2} className={inputCls} maxLength={500} value={form.remarks} onChange={(e) => set({ remarks: e.target.value })} />
+                  <FieldError message={fieldErrors.remarks} />
                 </div>
               </div>
               <div className="px-3.5 pb-3">
                 <button
                   type="button"
                   disabled={record.isPending || form.toBranchId === 0}
-                  onClick={() => window.confirm(`${type === 'TRANSFER' ? 'Transfer' : 'Rejoin'} ${student.name}? This moves the student to the chosen year and branch.`) && record.mutate()}
+                  onClick={() => void askConfirm(`${type === 'TRANSFER' ? 'Transfer' : 'Rejoin'} ${student.name}? This moves the student to the chosen year and branch.`).then((ok) => ok && record.mutate())}
                   className="rounded border border-brand bg-brand px-3 py-1 text-xs font-medium text-brand-fg hover:bg-brand-2 disabled:opacity-50"
                 >
                   {record.isPending ? 'Saving…' : type === 'TRANSFER' ? 'Transfer student' : 'Rejoin student'}

@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { detectRestrictionType, normalizeRestriction, type RoleInfo } from '@ems/shared';
+import { FieldError } from '../../components/FieldError';
 import { SectionBar } from '../../components/MasterDetail';
 import { AccessMatrix } from './AccessMatrix';
 import type { FormState } from './formState';
 
 interface Props {
   form: FormState;
+  /** Validation messages from the last save, by field name. */
+  fieldErrors: Record<string, string>;
   onChange: (next: FormState) => void;
   roles: RoleInfo[];
   isNew: boolean;
@@ -13,20 +16,21 @@ interface Props {
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, error, children }: { label: string; htmlFor?: string; error?: string; children: React.ReactNode }) {
   return (
     <div>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">
         {label}
       </label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
 
 const grid = 'grid grid-cols-[repeat(auto-fit,minmax(230px,1fr))] gap-x-5 gap-y-3 px-3.5 py-3';
 
-export function UserForm({ form, onChange, roles, isNew }: Props) {
+export function UserForm({ form, fieldErrors, onChange, roles, isNew }: Props) {
   const [address, setAddress] = useState('');
   const [addressError, setAddressError] = useState('');
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
@@ -50,23 +54,23 @@ export function UserForm({ form, onChange, roles, isNew }: Props) {
     <>
       <SectionBar>Account</SectionBar>
       <div className={grid}>
-        <Field label="Login ID" htmlFor="u-login">
-          <input id="u-login" className={inputCls} value={form.loginId} autoComplete="off"
+        <Field label="Login ID" htmlFor="u-login" error={fieldErrors.loginId}>
+          <input id="u-login" aria-invalid={!!fieldErrors.loginId} className={inputCls} value={form.loginId} autoComplete="off"
             onChange={(e) => set({ loginId: e.target.value })} />
         </Field>
-        <Field label="Name" htmlFor="u-name">
-          <input id="u-name" className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        <Field label="Name" htmlFor="u-name" error={fieldErrors.name}>
+          <input id="u-name" aria-invalid={!!fieldErrors.name} className={inputCls} value={form.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
-        <Field label="Commences on" htmlFor="u-from">
-          <input id="u-from" type="date" className={inputCls} value={form.commencesOn}
+        <Field label="Commences on" htmlFor="u-from" error={fieldErrors.commencesOn}>
+          <input id="u-from" aria-invalid={!!fieldErrors.commencesOn} type="date" className={inputCls} value={form.commencesOn}
             onChange={(e) => set({ commencesOn: e.target.value })} />
         </Field>
-        <Field label="Expires on (optional)" htmlFor="u-to">
-          <input id="u-to" type="date" className={inputCls} value={form.expiresOn}
+        <Field label="Expires on (optional)" htmlFor="u-to" error={fieldErrors.expiresOn}>
+          <input id="u-to" aria-invalid={!!fieldErrors.expiresOn} type="date" className={inputCls} value={form.expiresOn}
             onChange={(e) => set({ expiresOn: e.target.value })} />
         </Field>
-        <Field label={isNew ? 'Password' : 'New password'} htmlFor="u-pw">
-          <input id="u-pw" type="password" autoComplete="new-password" className={inputCls} value={form.password}
+        <Field label={isNew ? 'Password' : 'New password'} htmlFor="u-pw" error={fieldErrors.password}>
+          <input id="u-pw" aria-invalid={!!fieldErrors.password} type="password" autoComplete="new-password" className={inputCls} value={form.password}
             placeholder={isNew ? 'At least 8 characters' : 'Leave blank to keep the current one'}
             onChange={(e) => set({ password: e.target.value })} />
         </Field>
@@ -124,6 +128,7 @@ export function UserForm({ form, onChange, roles, isNew }: Props) {
           </button>
         </div>
         {addressError && <p role="alert" className="mt-1.5 text-[12.5px] text-bad">{addressError}</p>}
+        <FieldError message={fieldErrors.restrictions} />
         <p className="mt-2.5 rounded bg-warn-bg px-3 py-2 text-[12.5px] text-warn">
           The address is checked when the user signs in. MAC addresses can be recorded but are not enforced, because
           the server cannot see them on a network. Be careful when restricting an administrator: a wrong address
@@ -144,6 +149,7 @@ export function UserForm({ form, onChange, roles, isNew }: Props) {
         <p className="mt-2 text-[12.5px] text-muted">
           A role is a reusable set of access levels. Where a user has several roles, the highest level applies.
         </p>
+        <FieldError message={fieldErrors.roleIds} />
       </div>
 
       <SectionBar aside="Picking a different level makes an override that replaces the role level">
@@ -152,6 +158,7 @@ export function UserForm({ form, onChange, roles, isNew }: Props) {
       <div className="py-2">
         <AccessMatrix roles={roles} roleIds={form.roleIds} overrides={form.overrides}
           onChange={(overrides) => set({ overrides })} />
+        <div className="px-3.5"><FieldError message={fieldErrors.overrides} /></div>
       </div>
     </>
   );

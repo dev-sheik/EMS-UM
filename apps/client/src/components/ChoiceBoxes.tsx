@@ -1,3 +1,5 @@
+import { FieldError } from './FieldError';
+
 interface Option<T extends string> {
   value: T;
   label: string;
@@ -10,10 +12,12 @@ interface Props<T extends string> {
   onChange: (value: T) => void;
   /** Spans the whole row of its grid. */
   wide?: boolean;
+  /** Validation message, shown under the boxes. */
+  error?: string;
 }
 
 /** A row of checkboxes where exactly one can be ticked (ticking another moves the tick). */
-export function ChoiceBoxes<T extends string>({ legend, options, value, onChange, wide }: Props<T>) {
+export function ChoiceBoxes<T extends string>({ legend, options, value, onChange, wide, error }: Props<T>) {
   return (
     <fieldset className={wide ? 'col-span-full' : undefined}>
       <legend className="mb-0.5 text-xs text-muted">{legend}</legend>
@@ -25,6 +29,7 @@ export function ChoiceBoxes<T extends string>({ legend, options, value, onChange
           </label>
         ))}
       </div>
+      <FieldError message={error} />
     </fieldset>
   );
 }

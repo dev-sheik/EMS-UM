@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom';
+import { ConfirmHost } from './lib/confirm';
 import { RequireAuth } from './features/auth/RequireAuth';
 import ModulePage, { NotFoundPage } from './features/modules/ModulePage';
 import { AppShell } from './features/shell/AppShell';
@@ -7,6 +8,8 @@ import LoginPage from './pages/LoginPage';
 
 export default function App() {
   return (
+    <>
+    <ConfirmHost />
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<RequireAuth />}>
@@ -17,5 +20,6 @@ export default function App() {
         </Route>
       </Route>
     </Routes>
+    </>
   );
 }

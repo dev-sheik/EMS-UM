@@ -16,7 +16,9 @@ import {
 import { StatusBadge } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
+import { errorLines, splitErrors } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
 import TimetableCheck from './TimetableCheck';
 import { useSchedule } from './useSchedule';
 
@@ -140,6 +142,9 @@ export default function ExamTimetablePage() {
   const [seats, setSeats] = useState('');
   const [notice, setNotice] = useState<string[]>([]);
   const [view, setView] = useState<'subjects' | 'check'>('subjects');
+  /** Validation messages shown beside the control they belong to: 'gapDays', 'seatsPerSession' and 'start:<branch id>'. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const clearField = (key: string) => setFieldErrors(({ [key]: _gone, ...rest }) => rest);
 
   const storedStarts = useMemo(() => Object.fromEntries((s.data?.starts ?? []).map((x) => [x.branchId, x.date])) as Record<number, string>, [s.data]);
   // The start dates shown follow what is stored, until the user edits one.
@@ -193,6 +198,7 @@ export default function ExamTimetablePage() {
   };
 
   const generate = useMutation({
+    onMutate: () => (clearField('gapDays'), clearField('seatsPerSession')),
     mutationFn: async () =>
       (
         await api.post<ScheduleGenerateResult>('/exam-timetable/generate', {
@@ -220,18 +226,27 @@ export default function ExamTimetablePage() {
     },
     onError: (error) => {
       setNotice([]);
-      s.setErrors(errorLines(error));
+      const split = splitErrors(error, ['gapDays', 'seatsPerSession']);
+      setFieldErrors((old) => ({ ...old, ...split.fields }));
+      s.setErrors(split.general);
     },
   });
 
   const saveStarts = useMutation({
+    onMutate: () => setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([key]) => !key.startsWith('start:')))),
     mutationFn: async () =>
       (await api.put('/exam-timetable/starts', { cycleId: s.cycleId, starts: s.branches.map((b) => ({ branchId: b.id, date: startDates[b.id] ?? '' })) })).data,
     onSuccess: async () => {
       s.setErrors([]);
       await queryClient.invalidateQueries({ queryKey: ['exam-timetable'] });
     },
-    onError: (error) => s.setErrors(errorLines(error)),
+    onError: (error) => {
+      // The server names a start date as "starts.<position>.date", in the order of the departments sent.
+      const split = splitErrors(error, s.branches.map((_, i) => `starts.${i}.date`));
+      const byBranch = Object.fromEntries(Object.entries(split.fields).map(([key, message]) => [`start:${s.branches[Number(key.split('.')[1])]?.id}`, message]));
+      setFieldErrors((old) => ({ ...old, ...byBranch }));
+      s.setErrors(split.general);
+    },
   });
 
   const download = useMutation({
@@ -250,14 +265,14 @@ export default function ExamTimetablePage() {
     onError: () => s.setErrors(['Could not export the timetable.']),
   });
 
-  const save = () => {
+  const save = async () => {
     // Dates changed in this edit that fall on a holiday (a Sunday included) need a second look.
     const stored = new Map((s.data?.rows ?? []).map((r) => [r.subjectId, r.examDate]));
     const onHoliday = s.rows.filter((r) => r.examDate !== '' && r.examDate !== stored.get(r.subjectId) && holidays.has(r.examDate));
     if (onHoliday.length > 0) {
       const first = onHoliday[0] as ScheduleRow;
       const h = holidays.get(first.examDate) as ScheduleHoliday;
-      if (!window.confirm(`${onHoliday.length} exam date${onHoliday.length === 1 ? '' : 's'} fall on a holiday, for example ${shortDate(first.examDate)} (${h.nature}). Save anyway?`)) return;
+      if (!(await askConfirm(`${onHoliday.length} exam date${onHoliday.length === 1 ? '' : 's'} fall on a holiday, for example ${shortDate(first.examDate)} (${h.nature}). Save anyway?`))) return;
     }
     s.save();
   };
@@ -292,7 +307,7 @@ export default function ExamTimetablePage() {
               <button type="button" disabled={!s.dirty || s.saving} onClick={s.reset} className={`${btn} border-line bg-surface text-fg`}>
                 Cancel
               </button>
-              <button type="button" disabled={!s.dirty || s.saving} onClick={save} className={`${btn} ${primary}`}>
+              <button type="button" disabled={!s.dirty || s.saving} onClick={() => void save()} className={`${btn} ${primary}`}>
                 {s.saving ? 'Saving…' : 'Save'}
               </button>
             </>
@@ -308,7 +323,10 @@ export default function ExamTimetablePage() {
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-x-5 gap-y-3 border-b border-line px-3.5 py-3 print:hidden">
           <div>
             <label htmlFor="tt-cycle" className="mb-0.5 block text-xs text-muted">Exam cycle</label>
-            <select id="tt-cycle" className={selectCls} value={s.cycleId ?? ''} onChange={(e) => (!s.dirty || window.confirm('Discard your unsaved changes?')) && (s.chooseCycle(Number(e.target.value)), setPicked(new Set()))}>
+            <select id="tt-cycle" className={selectCls} value={s.cycleId ?? ''} onChange={(e) => {
+                const id = Number(e.target.value);
+                void (async () => (!s.dirty || (await askConfirm('Discard your unsaved changes?'))) && (s.chooseCycle(id), setPicked(new Set())))();
+              }}>
               {s.cycles.length === 0 && <option value="">No exam cycles yet</option>}
               {s.cycles.map((c) => (
                 <option key={c.id} value={c.id}>{cycleLabel(c)}</option>
@@ -425,14 +443,20 @@ export default function ExamTimetablePage() {
                 <label className="flex items-center gap-1.5 text-xs text-muted">
                   <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> Schedule again (replace dates already set)
                 </label>
-                <label className="flex items-center gap-1.5 text-xs text-muted" title="Free days a student gets between two regular papers">
-                  Days between papers
-                  <input type="number" min={0} max={7} className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={gapDays} onChange={(e) => setGapDays(e.target.value)} />
-                </label>
-                <label className="flex items-center gap-1.5 text-xs text-muted" title="The most students the halls seat in one session; leave blank for no limit">
-                  Seats per session
-                  <input type="number" min={1} placeholder="No limit" className="w-24 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={seats} onChange={(e) => setSeats(e.target.value)} />
-                </label>
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs text-muted" title="Free days a student gets between two regular papers">
+                    Days between papers
+                    <input type="number" min={0} max={7} aria-invalid={fieldErrors.gapDays ? true : undefined} className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={gapDays} onChange={(e) => (setGapDays(e.target.value), clearField('gapDays'))} />
+                  </label>
+                  <FieldError message={fieldErrors.gapDays} />
+                </div>
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs text-muted" title="The most students the halls seat in one session; leave blank for no limit">
+                    Seats per session
+                    <input type="number" min={1} placeholder="No limit" aria-invalid={fieldErrors.seatsPerSession ? true : undefined} className="w-24 rounded border border-line bg-surface px-1.5 py-0.5 text-fg" value={seats} onChange={(e) => (setSeats(e.target.value), clearField('seatsPerSession'))} />
+                  </label>
+                  <FieldError message={fieldErrors.seatsPerSession} />
+                </div>
                 <button type="button" aria-expanded={showStarts} onClick={() => setShowStarts(!showStarts)} className={small}>
                   Start dates{startsDirty ? ' (unsaved)' : ''}
                 </button>
@@ -444,15 +468,18 @@ export default function ExamTimetablePage() {
                 <p className="mb-2 text-xs text-muted">The date each department's examinations start. Timetables are scheduled from it, skipping Sundays and holidays.</p>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-5 gap-y-2">
                   {s.branches.map((b) => (
-                    <label key={b.id} className="flex items-center gap-2 text-[13px]">
-                      <span className="min-w-0 flex-1 truncate" title={b.name}>{b.name}</span>
-                      <input aria-label={`Start date of ${b.name}`} type="date" className="rounded border border-line bg-surface px-2 py-1" value={startDates[b.id] ?? ''} onChange={(e) => setStartDates({ ...startDates, [b.id]: e.target.value })} />
-                    </label>
+                    <div key={b.id}>
+                      <label className="flex items-center gap-2 text-[13px]">
+                        <span className="min-w-0 flex-1 truncate" title={b.name}>{b.name}</span>
+                        <input aria-label={`Start date of ${b.name}`} type="date" aria-invalid={fieldErrors[`start:${b.id}`] ? true : undefined} className="rounded border border-line bg-surface px-2 py-1" value={startDates[b.id] ?? ''} onChange={(e) => (setStartDates({ ...startDates, [b.id]: e.target.value }), clearField(`start:${b.id}`))} />
+                      </label>
+                      <FieldError message={fieldErrors[`start:${b.id}`]} />
+                    </div>
                   ))}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <input aria-label="One start date for every department" type="date" className="rounded border border-line bg-surface px-2 py-1" value={allStart} onChange={(e) => setAllStart(e.target.value)} />
-                  <button type="button" disabled={allStart === ''} onClick={() => setStartDates(Object.fromEntries(s.branches.map((b) => [b.id, allStart])))} className={small}>Use for all departments</button>
+                  <button type="button" disabled={allStart === ''} onClick={() => (setStartDates(Object.fromEntries(s.branches.map((b) => [b.id, allStart]))), setFieldErrors(() => ({})))} className={small}>Use for all departments</button>
                   <span className="flex-1" />
                   <button type="button" disabled={!startsDirty || saveStarts.isPending} onClick={() => saveStarts.mutate()} className={`${btn} ${primary}`}>
                     {saveStarts.isPending ? 'Saving…' : 'Save start dates'}
@@ -499,8 +526,8 @@ export default function ExamTimetablePage() {
                     <button type="button" disabled={bulkSession === ''} onClick={() => changeBy(target, { session: bulkSession === '' ? null : bulkSession })} className={small}>Set session</button>
                   </div>
                 </div>
-                <button type="button" onClick={() => window.confirm(`Clear the question paper codes of ${targetNote}?`) && s.editMany(target, { qpCode: '' })} className={small}>Clear Q.P. codes</button>
-                <button type="button" onClick={() => window.confirm(`Clear the exam dates and sessions of ${targetNote}?`) && s.editMany(target, { examDate: '', session: null })} className={small}>Clear dates</button>
+                <button type="button" onClick={() => void askConfirm(`Clear the question paper codes of ${targetNote}?`, { danger: true }).then((ok) => ok && s.editMany(target, { qpCode: '' }))} className={small}>Clear Q.P. codes</button>
+                <button type="button" onClick={() => void askConfirm(`Clear the exam dates and sessions of ${targetNote}?`, { danger: true }).then((ok) => ok && s.editMany(target, { examDate: '', session: null }))} className={small}>Clear dates</button>
               </div>
             )}
           </fieldset>

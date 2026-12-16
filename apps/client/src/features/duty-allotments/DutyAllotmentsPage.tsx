@@ -19,7 +19,9 @@ import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
-import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
+import { errorLines, splitErrors, splitIssues, type SplitErrors } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
 import { ClaimSheet } from './ClaimSheet';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
@@ -44,11 +46,25 @@ const toInput = (a: DutyAllotment): DutyAllotmentInput => ({
   cycleId: a.cycleId, rateId: a.rateId, staffId: a.staffId, examDate: a.examDate, session: a.session, hallId: a.hallId, subjectId: a.subjectId, quantity: a.quantity,
 });
 
-function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
+/** Form fields whose validation message is shown beside them ('fromDate' and 'toDate' are the first and last day of a range). */
+const FIELD_KEYS = new Set(['staffId', 'rateId', 'examDate', 'session', 'hallId', 'subjectId', 'quantity', 'fromDate', 'toDate']);
+
+/** A range's first and last day are the date fields of the form. */
+const toFormFields = (split: SplitErrors): SplitErrors => {
+  const fields: Record<string, string> = {};
+  for (const [key, message] of Object.entries(split.fields)) {
+    const name = key === 'fromDate' ? 'examDate' : key === 'toDate' ? 'rangeTo' : key;
+    fields[name] ??= message;
+  }
+  return { fields, general: split.general };
+};
+
+function Field({ id, label, error, children }: Readonly<{ id: string; label: string; error?: string; children: React.ReactNode }>) {
   return (
     <div>
       <label htmlFor={id} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
@@ -74,6 +90,8 @@ export default function DutyAllotmentsPage() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [rangeTo, setRangeTo] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState(false);
   const [sheets, setSheets] = useState<{ setup: DutySetup; claims: ReturnType<typeof computeClaims>['claims'] } | null>(null);
@@ -123,8 +141,13 @@ export default function DutyAllotmentsPage() {
     setForm(null);
     setEditingId(null);
     setErrors([]);
+    setFieldErrors({});
     setNote(message);
     setSaved(true);
+  };
+  const showSplit = (split: SplitErrors) => {
+    setFieldErrors(split.fields);
+    setErrors(split.general);
   };
   const save = useMutation({
     mutationFn: async (input: DutyAllotmentInput) => {
@@ -136,7 +159,7 @@ export default function DutyAllotmentsPage() {
       return (await api.post<DutyData>('/duty-allotments', input)).data;
     },
     onSuccess: (result) => done(result, (result as { message?: string }).message ?? ''),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => showSplit(toFormFields(splitErrors(error, FIELD_KEYS))),
   });
   const remove = useMutation({
     mutationFn: async (id: number) => (await api.delete<DutyData>(`/duty-allotments/${id}`)).data,
@@ -181,9 +204,18 @@ export default function DutyAllotmentsPage() {
 
   const set = <K extends keyof DutyAllotmentInput>(key: K, value: DutyAllotmentInput[K]) => {
     setSaved(false);
+    // Editing a field (or the first day, which the last day depends on) clears its message.
+    setFieldErrors((old) => {
+      const rest = { ...old };
+      delete rest[key];
+      if (key === 'examDate') delete rest.rangeTo;
+      if (key === 'rateId') delete rest.quantity;
+      return rest;
+    });
     setForm((f) => (f ? { ...f, [key]: value } : f));
   };
   const cancel = () => {
+    setFieldErrors({});
     setForm(null);
     setEditingId(null);
     setRangeTo('');
@@ -204,6 +236,7 @@ export default function DutyAllotmentsPage() {
     setSaved(false);
     setNote('');
     setErrors([]);
+    setFieldErrors({});
     setForm(toInput(a));
   };
   const submit = () => {
@@ -211,13 +244,15 @@ export default function DutyAllotmentsPage() {
     const range = editingId === null && rangeTo !== '' && rangeTo !== form.examDate;
     const parsed = range ? dutyBulkSchema.safeParse({ ...form, fromDate: form.examDate, toDate: rangeTo }) : dutyAllotmentSchema.safeParse(form);
     if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => i.message));
+      showSplit(toFormFields(splitIssues(parsed.error.issues, FIELD_KEYS)));
       return;
     }
     if (rate && rate.unit !== 'DAY' && form.quantity === null) {
-      setErrors([`${rate.label} is paid per unit, so enter the quantity.`]);
+      setFieldErrors({ quantity: `${rate.label} is paid per unit, so enter the quantity.` });
+      setErrors([]);
       return;
     }
+    setFieldErrors({});
     save.mutate(form);
   };
 
@@ -323,7 +358,7 @@ export default function DutyAllotmentsPage() {
                 {form && (
                   <fieldset disabled={save.isPending || !canEdit} className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-4 gap-y-3">
                     <div className="col-span-full">
-                      <Field id="du-f-staff" label="Staff member">
+                      <Field id="du-f-staff" error={fieldErrors.staffId} label="Staff member">
                         <select id="du-f-staff" className={inputCls} value={form.staffId || ''} onChange={(e) => set('staffId', Number(e.target.value))}>
                           <option value="">Choose…</option>
                           {staff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}{s.institution ? ` (${s.institution})` : ''}</option>)}
@@ -331,25 +366,25 @@ export default function DutyAllotmentsPage() {
                       </Field>
                     </div>
                     <div className="col-span-full">
-                      <Field id="du-f-duty" label="Duty">
+                      <Field id="du-f-duty" error={fieldErrors.rateId} label="Duty">
                         <select id="du-f-duty" className={inputCls} value={form.rateId || ''} onChange={(e) => set('rateId', Number(e.target.value))}>
                           <option value="">Choose…</option>
                           {rates.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
                         </select>
                       </Field>
                     </div>
-                    <Field id="du-f-date" label={editingId === null ? 'Date (first day)' : 'Date'}><input id="du-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
+                    <Field id="du-f-date" error={fieldErrors.examDate} label={editingId === null ? 'Date (first day)' : 'Date'}><input id="du-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
                     {editingId === null && (
-                      <Field id="du-f-last" label="Last day (optional)">
-                        <input id="du-f-last" type="date" className={inputCls} value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} />
+                      <Field id="du-f-last" error={fieldErrors.rangeTo} label="Last day (optional)">
+                        <input id="du-f-last" type="date" className={inputCls} value={rangeTo} onChange={(e) => (setRangeTo(e.target.value), setFieldErrors((old) => { const rest = { ...old }; delete rest.rangeTo; return rest; }))} />
                       </Field>
                     )}
-                    <Field id="du-f-session" label="Session">
+                    <Field id="du-f-session" error={fieldErrors.session} label="Session">
                       <select id="du-f-session" className={inputCls} value={form.session} onChange={(e) => set('session', e.target.value as DutyAllotmentInput['session'])}>
                         {EXAM_SESSIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                       </select>
                     </Field>
-                    <Field id="du-f-hall" label="Hall">
+                    <Field id="du-f-hall" error={fieldErrors.hallId} label="Hall">
                       <select id="du-f-hall" className={inputCls} value={form.hallId ?? ''} onChange={(e) => set('hallId', e.target.value === '' ? null : Number(e.target.value))}>
                         <option value="">None</option>
                         {hints.length > 0 && (
@@ -367,18 +402,18 @@ export default function DutyAllotmentsPage() {
                         Seating plan halls with no duty yet on this date and session: {uncovered.map((h) => h.name).join(', ')}.
                       </p>
                     )}
-                    <Field id="du-f-subject" label="Subject">
+                    <Field id="du-f-subject" error={fieldErrors.subjectId} label="Subject">
                       <select id="du-f-subject" className={inputCls} value={form.subjectId ?? ''} onChange={(e) => set('subjectId', e.target.value === '' ? null : Number(e.target.value))}>
                         <option value="">None</option>
                         {(screen.data?.subjects ?? []).map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}
                       </select>
                     </Field>
-                    <Field id="du-f-qty" label={rate && rate.unit !== 'DAY' ? 'Quantity (required)' : 'Quantity'}>
+                    <Field id="du-f-qty" error={fieldErrors.quantity} label={rate && rate.unit !== 'DAY' ? 'Quantity (required)' : 'Quantity'}>
                       <AmountInput id="du-f-qty" decimals={0} className={inputCls} value={form.quantity} onChange={(v) => set('quantity', v)} />
                     </Field>
                     <div className="col-span-full flex flex-wrap justify-end gap-2">
                       {editingId !== null && canEdit && (
-                        <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Delete this duty?') && remove.mutate(editingId)}>Delete</button>
+                        <button type="button" className={`${plain} text-bad`} onClick={() => void askConfirm('Delete this duty?', { danger: true }).then((ok) => ok && remove.mutate(editingId))}>Delete</button>
                       )}
                       <button type="button" className={plain} onClick={cancel}>Cancel</button>
                       {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}

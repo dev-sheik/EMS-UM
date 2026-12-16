@@ -14,6 +14,7 @@ import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
 import { CoverLabels, TestAttendanceReport } from './TestAttendancePrint';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 /** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
@@ -87,8 +88,8 @@ export default function TestAttendancePage() {
   const hasSeats = halls.length > 0;
   const dirty = absent !== null;
 
-  const choose = (next: typeof choice) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (next: typeof choice) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setChoice({ ...choice, ...next });
     setSubjectId(null);
     setHallFilter(null);
@@ -96,8 +97,8 @@ export default function TestAttendancePage() {
     setErrors([]);
     setSaved(false);
   };
-  const choosePaper = (id: number) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choosePaper = async (id: number) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setSubjectId(id);
     setHallFilter(null);
     setAbsent(null);

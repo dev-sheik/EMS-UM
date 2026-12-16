@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   paperKey,
   qpCodeLines,
@@ -8,6 +8,7 @@ import {
   type ScheduleRegistrationFilter,
 } from '@ems/shared';
 import { StatusBadge } from '../../components/MasterDetail';
+import { askConfirm } from '../../lib/confirm';
 import { useAccess } from '../../lib/access';
 import { useSchedule } from './useSchedule';
 
@@ -37,7 +38,16 @@ export default function QpCodesPage() {
   const [onlyBlank, setOnlyBlank] = useState(false);
 
   const all = useMemo(() => qpCodeLines(s.rows, { branchId, kind, registration }), [s.rows, branchId, kind, registration]);
-  const lines = onlyBlank ? all.filter((l) => l.row.qpCode.trim() === '') : all;
+  // With "only those without a code" on, a line stays listed after you type its code (so it doesn't vanish mid-typing)
+  // until the box is unticked or the cycle changes.
+  const [seenBlank, setSeenBlank] = useState<Set<string>>(new Set());
+  useEffect(() => setSeenBlank(new Set()), [onlyBlank, s.cycleId]);
+  useEffect(() => {
+    if (!onlyBlank) return;
+    const fresh = all.filter((l) => l.row.qpCode.trim() === '' && !seenBlank.has(l.key)).map((l) => l.key);
+    if (fresh.length > 0) setSeenBlank((old) => new Set([...old, ...fresh]));
+  }, [all, onlyBlank, seenBlank]);
+  const lines = onlyBlank ? all.filter((l) => l.row.qpCode.trim() === '' || seenBlank.has(l.key)) : all;
   const blankCodes = [...new Set(all.filter((l) => l.row.qpCode.trim() === '').map((l) => l.row.code))];
   const subjectCodes = new Set(all.map((l) => l.row.code)).size;
   // A code typed against two subject codes, among everything in the cycle (not only the lines shown).
@@ -78,17 +88,8 @@ export default function QpCodesPage() {
           <span className="flex gap-2 normal-case tracking-normal">
             <button
               type="button"
-              disabled={blankCodes.length === 0 || s.saving}
-              onClick={() => blankCodes.forEach((code) => setCode(code, code))}
-              className={`${btn} border-line bg-surface text-fg`}
-              title="Give every subject without a code its own subject code as the question paper code"
-            >
-              Use subject code
-            </button>
-            <button
-              type="button"
               disabled={lines.every((l) => l.row.qpCode === '') || s.saving}
-              onClick={() => window.confirm(`Clear the question paper codes of the ${lines.length} lines shown? They are also forgotten for later exams.`) && [...new Set(lines.map((l) => l.row.code))].forEach((code) => setCode(code, ''))}
+              onClick={() => void askConfirm(`Clear the question paper codes of the ${lines.length} lines shown? They are also forgotten for later exams.`, { danger: true }).then((ok) => ok && [...new Set(lines.map((l) => l.row.code))].forEach((code) => setCode(code, '')))}
               className={`${btn} border-line bg-surface text-fg`}
             >
               Clear codes
@@ -111,7 +112,10 @@ export default function QpCodesPage() {
               id="qp-cycle"
               className={selectCls}
               value={s.cycleId ?? ''}
-              onChange={(e) => (!s.dirty || window.confirm('Discard your unsaved changes?')) && s.chooseCycle(Number(e.target.value))}
+              onChange={(e) => {
+                const id = Number(e.target.value);
+                void (async () => (!s.dirty || (await askConfirm('Discard your unsaved changes?'))) && s.chooseCycle(id))();
+              }}
             >
               {s.cycles.length === 0 && <option value="">No exam cycles yet</option>}
               {s.cycles.map((c) => (

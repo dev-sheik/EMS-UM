@@ -6,12 +6,16 @@ import type { RailAction } from '../../components/ActionRail';
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
-import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
+import { FieldError } from '../../components/FieldError';
+import { splitErrors } from '../../lib/errors';
 import { printHolidays } from './printHolidays';
 
 type Selection = { type: 'holiday'; id: number } | { type: 'new' };
 
 const blank: HolidayInput = { date: '', nature: '', isFullDay: true, periods: [] };
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['date', 'nature', 'periods']);
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
 
 const holidaysApi = {
@@ -35,6 +39,13 @@ export default function HolidaysPage() {
   const [year, setYear] = useState(new Date().getFullYear());
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const showError = (error: unknown) => {
+    const { fields, general } = splitErrors(error, FIELD_KEYS);
+    setFieldErrors(fields);
+    setErrors(general);
+  };
   const [saved, setSaved] = useState(false);
 
   const holidays = useQuery({ queryKey: ['holidays', year], queryFn: () => holidaysApi.list(year) });
@@ -62,6 +73,7 @@ export default function HolidaysPage() {
     void queryClient.invalidateQueries({ queryKey: ['holidays'] });
     setSelection(id === null ? null : { type: 'holiday', id });
     setErrors([]);
+    setFieldErrors({});
   };
   const save = useMutation({
     mutationFn: () => (isNew ? holidaysApi.create(form) : holidaysApi.update((record as HolidayRecord).id, form)),
@@ -72,27 +84,29 @@ export default function HolidaysPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const remove = useMutation({
     mutationFn: () => holidaysApi.remove((record as HolidayRecord).id),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const sundays = useMutation({
     mutationFn: () => holidaysApi.addSundays(year),
     onSuccess: () => afterChange(null),
-    onError: (error) => setErrors(errorLines(error)),
+    onError: showError,
   });
   const busy = save.isPending || remove.isPending || sundays.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
   const change = (next: Partial<HolidayInput>) => {
+    setFieldErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !(k in next) && !(k === 'periods' && 'isFullDay' in next))));
     setForm({ ...form, ...next });
     setSaved(false);
   };
@@ -124,7 +138,7 @@ export default function HolidaysPage() {
             key: 'sundays',
             label: 'Add all Sundays',
             disabled: busy,
-            onClick: () => window.confirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`) && sundays.mutate(),
+            onClick: () => void askConfirm(`Add every Sunday of ${year} as a full-day holiday? Dates that already have a holiday are left alone.`).then((ok) => ok && sundays.mutate()),
             icon: (
               <svg {...iconProps}>
                 <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -149,7 +163,7 @@ export default function HolidaysPage() {
       listActions={
         <>
           {canEdit && (
-            <button type="button" onClick={() => confirmDiscard() && reset({ type: 'new' })} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
+            <button type="button" onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))} className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2">
               New holiday
             </button>
           )}
@@ -160,7 +174,10 @@ export default function HolidaysPage() {
         <>
           <div className="border-b border-line p-2">
             <label htmlFor="h-year" className="mb-0.5 block text-xs text-muted">Year</label>
-            <select id="h-year" className="w-full rounded border border-line bg-surface px-2 py-1.5" value={year} onChange={(e) => confirmDiscard() && (setYear(Number(e.target.value)), reset(null))}>
+            <select id="h-year" className="w-full rounded border border-line bg-surface px-2 py-1.5" value={year} onChange={(e) => {
+                const next = Number(e.target.value);
+                void confirmDiscard().then((ok) => ok && (setYear(next), reset(null)));
+              }}>
               {years.map((y) => (
                 <option key={y} value={y}>{y}</option>
               ))}
@@ -182,7 +199,7 @@ export default function HolidaysPage() {
                   <tr
                     key={h.id}
                     aria-current={record?.id === h.id}
-                    onClick={() => confirmDiscard() && reset({ type: 'holiday', id: h.id })}
+                    onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'holiday', id: h.id }))}
                     className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                   >
                     <td className="px-2 py-1.5">{i + 1}</td>
@@ -207,11 +224,11 @@ export default function HolidaysPage() {
         canEdit && initial ? (
           <>
             {!isNew && (
-              <button type="button" disabled={busy} onClick={() => window.confirm(`Delete the holiday on ${displayDate(record?.date ?? '')}? This cannot be undone.`) && remove.mutate()} className={`${btn} border-line bg-surface text-bad`}>
+              <button type="button" disabled={busy} onClick={() => void askConfirm(`Delete the holiday on ${displayDate(record?.date ?? '')}? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())} className={`${btn} border-line bg-surface text-bad`}>
                 Delete
               </button>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setFieldErrors({}); setErrors([]); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -239,11 +256,13 @@ export default function HolidaysPage() {
           <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3">
             <div>
               <label htmlFor="hd-date" className="mb-0.5 block text-xs text-muted">Date</label>
-              <input id="hd-date" type="date" className={inputCls} value={form.date} onChange={(e) => change({ date: e.target.value })} />
+              <input id="hd-date" type="date" className={inputCls} value={form.date} aria-invalid={fieldErrors.date ? true : undefined} onChange={(e) => change({ date: e.target.value })} />
+              <FieldError message={fieldErrors.date} />
             </div>
             <div className="sm:col-span-2">
               <label htmlFor="hd-nature" className="mb-0.5 block text-xs text-muted">Nature</label>
-              <input id="hd-nature" className={inputCls} maxLength={120} value={form.nature} onChange={(e) => change({ nature: e.target.value })} />
+              <input id="hd-nature" className={inputCls} maxLength={120} value={form.nature} aria-invalid={fieldErrors.nature ? true : undefined} onChange={(e) => change({ nature: e.target.value })} />
+              <FieldError message={fieldErrors.nature} />
             </div>
             <fieldset className="col-span-full">
               <legend className="mb-0.5 text-xs text-muted">Applies to</legend>
@@ -259,6 +278,7 @@ export default function HolidaysPage() {
                   </label>
                 ))}
               </div>
+              <FieldError message={fieldErrors.periods} />
             </fieldset>
           </div>
         </fieldset>
