@@ -92,7 +92,7 @@ export interface RollSubject {
   semesterNo: number;
   academicYear: number;
   subjectType: 'COMMON' | 'OPTIONAL';
-  /** What the fee of the paper is worked out from (see `paperFee`): its own fees, else the programme's for its category. */
+  /** What the fee of the paper is worked out from (see `paperFee`): the subject's own exam and arrear fees only. */
   category?: SubjectCategory;
   examFee?: number | null;
   arrearFee?: number | null;

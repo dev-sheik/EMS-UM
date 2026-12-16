@@ -24,6 +24,9 @@ export interface ScheduleRegistrations {
 export const WRITTEN_CATEGORIES = ['THEORY', 'THEORY_CUM_PRACTICAL'] as const;
 export const isWrittenCategory = (category: string): boolean => (WRITTEN_CATEGORIES as readonly string[]).includes(category);
 
+/** Subjects of this category are never fetched for timetable creation (end semester or internal test): internships have no timetabled paper. */
+export const TIMETABLE_EXCLUDED_CATEGORY = 'INTERNSHIP' as const;
+
 /** One paper as the check sees it: the subjects sharing a question paper code, with where it is in the timetable. */
 export interface CheckPaper {
   key: string;

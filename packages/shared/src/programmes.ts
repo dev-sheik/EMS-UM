@@ -77,7 +77,8 @@ export interface TermCaptions {
 export interface LevelConfig {
   years: number | null;
   semesters: number | null;
-  needPartNumber: boolean;
+  /** Not asked for in the form; kept for values supplied by an upload. Null when not given. */
+  needPartNumber: boolean | null;
   fees: Fees;
   valuation: ValuationScheme;
   termCaptions: TermCaptions;
@@ -96,7 +97,7 @@ export function emptyLevelConfig(): LevelConfig {
   return {
     years: null,
     semesters: null,
-    needPartNumber: false,
+    needPartNumber: null,
     fees: Object.fromEntries(FEE_FIELDS.map((f) => [f.key, null])) as Fees,
     valuation: { internal: component(), external: component(), total: component() },
     termCaptions: {
@@ -141,7 +142,7 @@ export const levelConfigSchema = z
   .object({
     years: z.number({ error: 'Enter the number of years' }).int().min(1, { error: 'Years must be at least 1' }).max(10, { error: 'Years cannot be more than 10' }).nullable(),
     semesters: z.number({ error: 'Enter the number of semesters' }).int().min(1, { error: 'Semesters must be at least 1' }).max(20, { error: 'Semesters cannot be more than 20' }).nullable(),
-    needPartNumber: z.boolean(),
+    needPartNumber: z.boolean().nullable().default(null),
     fees: z.object(Object.fromEntries(FEE_FIELDS.map((f) => [f.key, amount])) as Record<FeeKey, typeof amount>),
     valuation: z.object({ internal: componentSchema, external: componentSchema, total: componentSchema }),
     termCaptions: z.object({
@@ -170,6 +171,8 @@ const baseSchema = z.object({
   academicYear: z.number({ error: 'Enter the academic year' }).int({ error: 'Enter a year such as 2025' }).min(2000, { error: 'Enter a year such as 2025' }).max(2100, { error: 'Enter a year such as 2025' }),
   /** Every level, category and branch has its own configuration (fees differ by category and branch). */
   config: levelConfigSchema.nullable(),
+  /** The regulation (an earlier year's details) a batch follows. Blank, or the batch's own year, starts a regulation of its own. */
+  regulationYear: z.number().int().min(2000).max(2100).optional(),
 });
 
 export const programmeCreateSchema = baseSchema.extend({ parentId: z.number().int().positive().nullable() });
@@ -178,8 +181,6 @@ export type ProgrammeCreateInput = z.infer<typeof programmeCreateSchema>;
 /** `academicYear` is the year the details are saved under; `fromYear` is the year they were opened under, so that a different value moves them. */
 export const programmeUpdateSchema = baseSchema.extend({
   fromYear: z.number().int().min(2000).max(2100).optional(),
-  /** A new batch only: the regulation (an earlier year's details) it follows. Blank, or the batch's own year, starts a regulation of its own. */
-  regulationYear: z.number().int().min(2000).max(2100).optional(),
 });
 export type ProgrammeUpdateInput = z.infer<typeof programmeUpdateSchema>;
 

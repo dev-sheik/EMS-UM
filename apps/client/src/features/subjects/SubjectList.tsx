@@ -29,7 +29,11 @@ function Filter({ label, htmlFor, children }: { label: string; htmlFor: string; 
   );
 }
 
-/** Filters on top, then the subjects of the chosen year and branch as a table. */
+/**
+ * Filters on top, then the subjects of the chosen year and branch as a table. With "All" semesters the serial
+ * numbers run on across semesters (subjects come ordered by semester, then serial number); with one semester
+ * chosen they are the serial numbers entered for the subjects.
+ */
 export function SubjectList(props: Props) {
   const { subjects, semester } = props;
   const shown = semester === null ? subjects : subjects.filter((s) => s.semesterNo === semester);
@@ -87,23 +91,23 @@ export function SubjectList(props: Props) {
           <table className="w-full border-collapse text-[13px]">
             <thead className="sticky top-0 bg-surface-2 text-left text-xs text-fg">
               <tr>
+                <th className="px-2 py-1.5 text-right font-bold" title={semester === null ? 'Numbered on across all semesters' : 'Serial number entered for the subject'}>S.No</th>
                 <th className="px-2 py-1.5 font-bold">Sem</th>
-                <th className="px-2 py-1.5 font-bold">Part</th>
                 <th className="px-2 py-1.5 font-bold">Code</th>
                 <th className="px-2 py-1.5 font-bold">Title</th>
                 <th className="px-2 py-1.5 text-right font-bold">Credit</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map((s) => (
+              {shown.map((s, index) => (
                 <tr
                   key={s.id}
                   aria-current={s.id === props.selectedId}
                   onClick={() => props.onSelect(s.id)}
                   className="cursor-pointer border-b border-l-[3px] border-b-line border-l-transparent hover:bg-surface-2 aria-[current=true]:border-l-accent aria-[current=true]:bg-sel"
                 >
+                  <td className="px-2 py-1.5 text-right tabular-nums">{semester === null ? index + 1 : (s.serialNo ?? '')}</td>
                   <td className="px-2 py-1.5">{s.semesterNo}</td>
-                  <td className="px-2 py-1.5">{s.partNo ?? ''}</td>
                   <td className="px-2 py-1.5 font-mono text-xs">
                     <button type="button" onClick={() => props.onSelect(s.id)} className="text-left">
                       {s.code}

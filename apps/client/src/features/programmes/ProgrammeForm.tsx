@@ -91,7 +91,7 @@ export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = 
             autoComplete="off"
             value={form.academicYear}
             onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => set({ academicYear: e.target.value.replace(/D/g, '').slice(0, 4) })}
+            onChange={(e) => set({ academicYear: e.target.value.replace(/\D/g, '').slice(0, 4) })}
           />
         </Field>
         <Field label="Regulation year" htmlFor="p-regulation-year" error={fieldErrors.regulationYear}>
@@ -104,10 +104,11 @@ export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = 
             autoComplete="off"
             readOnly={!regulationEditable}
             tabIndex={regulationEditable ? undefined : -1}
+            placeholder={form.academicYear}
             value={form.regulationYear}
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => onRegulation?.(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it, or the batch year to start a new regulation.' : 'The regulation this batch follows'}
+            title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it; leave blank (or enter the batch year) to start a new regulation.' : 'The regulation this batch follows'}
           />
         </Field>
         <Field label="Short name" htmlFor="p-short" error={fieldErrors.shortName}>
@@ -127,19 +128,6 @@ export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = 
               <input id="p-sem" type="number" min={1} max={20} className={inputCls} aria-invalid={fieldErrors["config.semesters"] ? true : undefined} value={config.semesters ?? ''}
                 onChange={(e) => setConfig({ semesters: toNumber(e.target.value) })} />
             </Field>
-            <fieldset>
-              <legend className="mb-0.5 text-xs text-muted">Need part number in subjects?</legend>
-              <div className="flex gap-5 py-1.5">
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="part" checked={config.needPartNumber} onChange={() => setConfig({ needPartNumber: true })} />
-                  Yes
-                </label>
-                <label className="inline-flex items-center gap-2">
-                  <input type="radio" name="part" checked={!config.needPartNumber} onChange={() => setConfig({ needPartNumber: false })} />
-                  No
-                </label>
-              </div>
-            </fieldset>
           </div>
 
           <SectionBar aside="Amounts are entered by the college">Default exam fee structure</SectionBar>

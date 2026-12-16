@@ -392,8 +392,7 @@ export default function ProgrammesPage() {
             context={context}
             parentLabel={parentLabel}
             form={form}
-            fieldErrors={fieldErrors}
-            regulationEditable={forceNew}
+            regulationEditable={forceNew || isNew}
             onRegulation={(v) => void changeRegulation(v)}
             onChange={change}
           />

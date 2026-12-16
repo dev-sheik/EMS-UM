@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   isWrittenCategory,
+  TIMETABLE_EXCLUDED_CATEGORY,
   paperKey,
   paperMismatches,
   type ScheduleRegistrations,
@@ -80,7 +81,8 @@ export class ExamScheduleService {
 
     const [subjects, entries, holidays, students] = await Promise.all([
       this.prisma.subject.findMany({
-        where: { OR: [{ id: { in: registeredIds } }, { academicYear: cycle.year }] },
+        // Internship subjects are never fetched for the timetable, even when students registered for them.
+        where: { OR: [{ id: { in: registeredIds } }, { academicYear: cycle.year }], category: { not: TIMETABLE_EXCLUDED_CATEGORY } },
         include: { branch: { select: { name: true, code: true } } },
         orderBy: [{ branchId: 'asc' }, { semesterNo: 'asc' }, { serialNo: 'asc' }, { code: 'asc' }],
       }),
@@ -175,8 +177,10 @@ export class ExamScheduleService {
     const cycle = await this.prisma.examCycle.findUnique({ where: { id: input.cycleId } });
     if (!cycle) throw new NotFoundException('Exam cycle not found');
     const inputIds = input.entries.map((e) => e.subjectId);
-    const subjects = await this.prisma.subject.findMany({ where: { id: { in: inputIds } }, select: { id: true, code: true } });
+    const subjects = await this.prisma.subject.findMany({ where: { id: { in: inputIds } }, select: { id: true, code: true, category: true } });
     if (subjects.length !== new Set(inputIds).size) throw new BadRequestException('A subject no longer exists. Reload the screen.');
+    const internships = subjects.filter((s) => s.category === TIMETABLE_EXCLUDED_CATEGORY).map((s) => s.code);
+    if (internships.length > 0) throw new BadRequestException(`Internship subjects are not part of the timetable: ${internships.join(', ')}. Reload the screen.`);
     const codes = new Map(subjects.map((s) => [s.id, s.code]));
 
     // What each subject will hold after this save: the new values, or the stored ones for what was not changed here.
@@ -358,7 +362,7 @@ export class ExamScheduleService {
       WHERE r."cycleId" = ${cycleId}`);
     const ids = [...new Set(regs.map((r) => r.subjectId))];
     const [subjects, entries] = await Promise.all([
-      this.prisma.subject.findMany({ where: { id: { in: ids } }, select: { id: true, code: true, branchId: true, semesterNo: true, serialNo: true, category: true } }),
+      this.prisma.subject.findMany({ where: { id: { in: ids }, category: { not: TIMETABLE_EXCLUDED_CATEGORY } }, select: { id: true, code: true, branchId: true, semesterNo: true, serialNo: true, category: true } }),
       this.prisma.examTimetableEntry.findMany({ where: { cycleId } }),
     ]);
     const entryOf = new Map(entries.map((e) => [e.subjectId, e]));
@@ -526,7 +530,7 @@ export class ExamScheduleService {
       JOIN nominal_rolls r ON r.id = rs."rollId"
       JOIN exam_timetable_entries e ON e."subjectId" = ns."subjectId" AND e."cycleId" = r."cycleId"
       JOIN subjects s ON s.id = ns."subjectId"
-      WHERE r."cycleId" = ${cycleId} AND e."examDate" IS NOT NULL AND e.session IS NOT NULL
+      WHERE r."cycleId" = ${cycleId} AND e."examDate" IS NOT NULL AND e.session IS NOT NULL AND s.category::text <> ${TIMETABLE_EXCLUDED_CATEGORY}
       GROUP BY rs."studentId", e."examDate", e.session
       HAVING COUNT(DISTINCT CASE WHEN e."qpCode" <> '' THEN lower(e."qpCode") ELSE s.id::text END) > 1
       ORDER BY e."examDate", rs."studentId"`);

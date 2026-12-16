@@ -165,8 +165,40 @@ export function emptyStudent(): StudentFields {
 
 const text = (label: string, max: number) =>
   z.string().trim().max(max, { error: `${label} can be up to ${max} characters` });
+/** The earliest date of birth accepted, everywhere a date of birth is entered. The latest is today. */
+export const DOB_MIN = '1940-01-01';
+
+/** True for a yyyy-mm-dd string that is a real calendar date (31 February is not). */
+export function isRealDate(iso: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const check = new Date(0);
+  check.setUTCFullYear(y, mo - 1, d); // not Date.UTC, which reads years 0-99 as 1900-1999
+  return check.getUTCFullYear() === y && check.getUTCMonth() === mo - 1 && check.getUTCDate() === d;
+}
+
+/** Today as yyyy-mm-dd, in the runtime's local time. */
+export function todayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** Why a yyyy-mm-dd date of birth is not acceptable, or null when it is. */
+export function dateOfBirthError(iso: string): string | null {
+  if (!isRealDate(iso)) return 'Enter a valid date of birth (that date does not exist)';
+  if (iso < DOB_MIN || iso > todayIso()) return `The date of birth must be between ${DOB_MIN.split('-').reverse().join('-')} and today`;
+  return null;
+}
+
 const date = (label: string) =>
-  z.union([z.literal(''), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: `Enter ${label} as a date` })]);
+  z.union([
+    z.literal(''),
+    z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, { error: `Enter ${label} as a date` })
+      .refine(isRealDate, { error: `Enter ${label} as a date that exists` }),
+  ]);
 const semester = (label: string) =>
   z
     .number({ error: `Enter ${label} as a number` })
@@ -177,7 +209,7 @@ const semester = (label: string) =>
 
 export const studentFieldsSchema = z
   .object({
-    admissionNo: z.string().trim().min(1, { error: 'Enter the admission number' }).max(30, { error: 'The admission number can be up to 30 characters' }),
+    admissionNo: z.string().trim().toUpperCase().min(1, { error: 'Enter the admission number' }).max(30, { error: 'The admission number can be up to 30 characters' }),
     admissionDate: date('the admission date'),
     rollNo: text('The roll number', 30),
     section: text('The section', 10),
@@ -222,6 +254,10 @@ export const studentFieldsSchema = z
     specialization: text('Specialization', 120),
   })
   .superRefine((s, ctx) => {
+    if (s.dateOfBirth !== '' && isRealDate(s.dateOfBirth)) {
+      const problem = dateOfBirthError(s.dateOfBirth);
+      if (problem) ctx.addIssue({ code: 'custom', path: ['dateOfBirth'], message: problem });
+    }
     if (s.email !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) {
       ctx.addIssue({ code: 'custom', path: ['email'], message: 'Enter a valid email address' });
     }
