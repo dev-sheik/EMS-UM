@@ -44,11 +44,13 @@ export class GradeSheetService {
   async screen(batchYear?: number, branchId?: number): Promise<GradeSheetScreen> {
     const [branches, batchRows] = await Promise.all([
       this.lookups.branches(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
-    const batches = batchRows.map((b) => b.academicYear);
+    const batches = batchRows;
     const batch = batchYear ?? batches[0] ?? null;
-    const branch = branchId ?? branches[0]?.id ?? null;
+    // Starts on the first branch of the batch (as Programmes & Branches lists it).
+    const branch = branchId ?? (branches.find((b) => batch !== null && b.batches.includes(batch)) ?? branches[0])?.id ?? null;
     if (batch === null || branch === null) return { batches, branches, batchYear: batch, branchId: branch, students: [] };
 
     const students = await this.prisma.student.findMany({ where: { academicYear: batch, branchId: branch }, select: { id: true, name: true, registerNo: true, admissionNo: true } });

@@ -312,6 +312,8 @@ export interface StudentsList {
 export interface StudentsScreen extends StudentsList {
   branches: BranchOption[];
   years: number[];
+  /** Regulations to choose from (Setup → Entity Setting). */
+  regulations: number[];
   /** Choices for "Part I selected". */
   partOneOptions: { id: number; name: string }[];
 }

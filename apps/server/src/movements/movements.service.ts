@@ -14,6 +14,8 @@ export interface MovementsList {
 export interface MovementsScreen extends MovementsList {
   branches: Awaited<ReturnType<LookupsService['branches']>>;
   years: number[];
+  /** Regulations to choose from (Setup → Entity Setting). */
+  regulations: number[];
 }
 
 @Injectable()
@@ -25,14 +27,16 @@ export class MovementsService {
 
   /** First view: filter choices and the students for the starting filter, in one response. */
   async screen(year?: number, branchId?: number): Promise<MovementsScreen> {
-    const [branches, yearRows] = await Promise.all([
+    const [branches, yearRows, regulations] = await Promise.all([
       this.lookups.branches(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches and regulations kept under Setup → Entity Setting.
+      this.lookups.batches(),
+      this.lookups.regulations(),
     ]);
-    const years = yearRows.map((r) => r.academicYear);
+    const years = [...yearRows];
     const startYear = year ?? years[0] ?? new Date().getFullYear();
     if (!years.includes(startYear)) years.unshift(startYear);
-    return { branches, years, ...(await this.list(startYear, branchId ?? branches[0]?.id)) };
+    return { branches, years, regulations, ...(await this.list(startYear, branchId ?? branches[0]?.id)) };
   }
 
   async list(year?: number, branchId?: number): Promise<MovementsList> {
@@ -112,6 +116,8 @@ export class MovementsService {
     if (!student) throw new NotFoundException('Student not found');
     const target = await this.prisma.programme.findUnique({ where: { id: input.toBranchId } });
     if (target?.kind !== 'BRANCH') throw new BadRequestException('Choose a branch');
+    await this.lookups.assertBatch(input.toAcademicYear);
+    await this.lookups.assertRegulation(input.regulation);
 
     if (input.type === 'TRANSFER') {
       if (student.status !== 'ALIVE') throw new BadRequestException('Only an active student can be transferred. Use Rejoin for a student on a break or discontinued.');

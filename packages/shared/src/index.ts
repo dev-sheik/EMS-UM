@@ -5,6 +5,7 @@ export * from './users.js';
 export * from './settings.js';
 export * from './programmes.js';
 export * from './subjects.js';
+export * from './masters.js';
 export * from './staff.js';
 export * from './grades.js';
 export * from './students.js';

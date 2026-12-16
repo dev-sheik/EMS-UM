@@ -67,7 +67,8 @@ export class PracticalSchedulesService {
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, select: { id: true, name: true, designation: true, category: true, departmentId: true }, orderBy: { name: 'asc' } }),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
       this.prisma.student.findMany({ distinct: ['section'], where: { NOT: { section: '' } }, select: { section: true }, orderBy: { section: 'asc' } }),
     ]);
     const chosen = cycles.find((c) => c.id === cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
@@ -77,7 +78,7 @@ export class PracticalSchedulesService {
       cycles: cycles.map(toCycleOption),
       branches,
       staff,
-      batches: batchRows.map((b) => b.academicYear),
+      batches: batchRows,
       sections: sectionRows.map((s) => s.section),
     };
   }

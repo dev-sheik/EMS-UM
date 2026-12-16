@@ -4,8 +4,10 @@ import type { BranchOption, MovementInput, MovementStudent, StudentNode } from '
 import { MasterDetail, SectionBar } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { splitErrors } from '../../lib/errors';
 import { FieldError } from '../../components/FieldError';
+import { RegulationSelect } from '../../components/RegulationSelect';
 import { StudentList } from '../students/StudentList';
 import { askConfirm } from '../../lib/confirm';
 
@@ -16,7 +18,9 @@ interface List {
 }
 interface Screen extends List {
   branches: BranchOption[];
+  /** The batches from Setup → Entity Setting. */
   years: number[];
+  regulations: number[];
 }
 
 const movementsApi = {
@@ -60,7 +64,10 @@ export default function TransferRejoinPage() {
 
   const screen = useQuery({ queryKey: ['movements', 'screen'], queryFn: movementsApi.screen });
   const year = filter.year ?? screen.data?.academicYear;
-  const branchId = filter.branchId ?? screen.data?.branchId ?? null;
+  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  // Only the branches Programmes & Branches lists for the batch on screen; a branch not in it gives way to the first that is.
+  const yearBranches = useMemo(() => branchesOfBatch(branches, year, screen.data?.years), [branches, year, screen.data]);
+  const branchId = branchInBatch(yearBranches, filter.branchId ?? screen.data?.branchId);
   const startsHere = screen.data !== undefined && year === screen.data.academicYear && branchId === screen.data.branchId;
   const listQuery = useQuery({
     queryKey: ['movements', 'list', year, branchId],
@@ -69,10 +76,10 @@ export default function TransferRejoinPage() {
   });
   const list = startsHere ? screen.data : listQuery.data;
   const students = useMemo(() => list?.students ?? [], [list]);
-  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  const regulations = useMemo(() => screen.data?.regulations ?? [], [screen.data]);
+  // The batches from Setup → Entity Setting (the year on screen is kept so it never shows blank).
   const years = useMemo(() => {
-    const thisYear = new Date().getFullYear();
-    const all = new Set([...(screen.data?.years ?? []), thisYear, thisYear + 1]);
+    const all = new Set(screen.data?.years ?? []);
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);
@@ -93,6 +100,13 @@ export default function TransferRejoinPage() {
     setLoadedFor(loadKey);
     if (student) setForm({ ...blank(student.academicYear), toBranchId: student.branchId });
   }
+
+  // The branches of the year the student moves to (the one already chosen is kept so the field never shows wrong).
+  const targetBranches = (() => {
+    const inYear = branchesOfBatch(branches, form.toAcademicYear, screen.data?.years);
+    const current = branches.find((b) => b.id === form.toBranchId);
+    return current && !inYear.includes(current) ? [...inYear, current] : inYear;
+  })();
 
   const startForm = student ? { ...blank(student.academicYear), toBranchId: student.branchId, movedOn: form.movedOn } : null;
   const dirty = startForm !== null && JSON.stringify(form) !== JSON.stringify(startForm);
@@ -154,7 +168,7 @@ export default function TransferRejoinPage() {
           years={years}
           year={year ?? new Date().getFullYear()}
           onYear={(y) => changeFilter({ year: y })}
-          branches={branches}
+          branches={yearBranches}
           branchId={branchId}
           onBranch={(id) => changeFilter({ branchId: id })}
           students={students}
@@ -202,7 +216,17 @@ export default function TransferRejoinPage() {
                 </div>
                 <div>
                   <label htmlFor="m-year" className="mb-0.5 block text-xs text-muted">{type === 'TRANSFER' ? 'Moves to academic year' : 'Rejoins academic year'}</label>
-                  <select id="m-year" className={inputCls} value={form.toAcademicYear} onChange={(e) => set({ toAcademicYear: Number(e.target.value) })}>
+                  <select
+                    id="m-year"
+                    className={inputCls}
+                    value={form.toAcademicYear}
+                    onChange={(e) => {
+                      // A branch that is not in the new year gives way to the year's first.
+                      const toAcademicYear = Number(e.target.value);
+                      const keep = branchInBatch(branchesOfBatch(branches, toAcademicYear, screen.data?.years), form.toBranchId);
+                      set({ toAcademicYear, ...(keep !== null && keep !== form.toBranchId ? { toBranchId: keep } : {}) });
+                    }}
+                  >
                     {years.map((y) => (
                       <option key={y} value={y}>{y}</option>
                     ))}
@@ -212,7 +236,7 @@ export default function TransferRejoinPage() {
                 <div>
                   <label htmlFor="m-branch" className="mb-0.5 block text-xs text-muted">{type === 'TRANSFER' ? 'Moves to branch' : 'Rejoins branch'}</label>
                   <select id="m-branch" className={inputCls} value={form.toBranchId} onChange={(e) => set({ toBranchId: Number(e.target.value) })}>
-                    {branches.map((b) => (
+                    {targetBranches.map((b) => (
                       <option key={b.id} value={b.id}>{b.path ? `${b.name} (${b.path})` : b.name}</option>
                     ))}
                   </select>
@@ -225,7 +249,7 @@ export default function TransferRejoinPage() {
                 </div>
                 <div>
                   <label htmlFor="m-reg" className="mb-0.5 block text-xs text-muted">Regulation (if it changes)</label>
-                  <input id="m-reg" className={inputCls} maxLength={40} value={form.regulation} onChange={(e) => set({ regulation: e.target.value })} />
+                  <RegulationSelect id="m-reg" className={inputCls} value={form.regulation} regulations={regulations} blankLabel="No change" onChange={(regulation) => set({ regulation })} />
                   <FieldError message={fieldErrors.regulation} />
                 </div>
                 <div>

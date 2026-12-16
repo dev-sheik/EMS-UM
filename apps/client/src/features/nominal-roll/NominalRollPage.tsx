@@ -15,6 +15,7 @@ import {
 } from '@ems/shared';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { errorLines } from '../../lib/errors';
 import { nominalRollApi } from './api';
 import { OptionsDialog } from './OptionsDialog';
@@ -120,6 +121,14 @@ export default function NominalRollPage() {
   }
   const students = useMemo(() => edits ?? base?.students ?? [], [edits, base]);
   const batchOptions = withCurrent(programmeYears, filter.batchYear ?? base?.filter.batchYear);
+  // The majors Programmes & Branches lists for the batch on screen. One already on screen that is not in it stays, marked.
+  const shownBatch = filter.batchYear ?? base?.filter.batchYear ?? null;
+  const majorOptions = useMemo(() => {
+    const inBatch = branchesOfBatch(branches, shownBatch, programmeYears);
+    const current = branches.find((b) => b.id === filter.branchId);
+    return current && !inBatch.includes(current) ? [...inBatch, current] : inBatch;
+  }, [branches, shownBatch, programmeYears, filter.branchId]);
+  const outOfBatch = (id: number) => !branchesOfBatch(branches, shownBatch, programmeYears).some((b) => b.id === id);
 
   const subjectById = useMemo(() => new Map([...(base?.subjects ?? []), ...added].map((s) => [s.id, s])), [base, added]);
   const cycle = pickedCycle;
@@ -366,7 +375,12 @@ export default function NominalRollPage() {
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <div className="flex items-center gap-2">
                 <label htmlFor="nr-batch" className="text-xs font-semibold uppercase text-muted">Batch</label>
-                <select id="nr-batch" className="rounded border border-line bg-surface px-2 py-1" value={filter.batchYear ?? base?.filter.batchYear ?? ''} onChange={(e) => change({ batchYear: Number(e.target.value) })}>
+                <select id="nr-batch" className="rounded border border-line bg-surface px-2 py-1" value={filter.batchYear ?? base?.filter.batchYear ?? ''} onChange={(e) => {
+                  // A major that is not in the new batch gives way to the batch's first.
+                  const batchYear = Number(e.target.value);
+                  const keep = branchInBatch(branchesOfBatch(branches, batchYear, programmeYears), filter.branchId);
+                  void change({ batchYear, ...(keep !== null && keep !== filter.branchId ? { branchId: keep } : {}) });
+                }}>
                   {batchOptions.length === 0 && <option value="">No academic years yet</option>}
                   {batchOptions.map((b) => (
                     <option key={b} value={b}>{b}</option>
@@ -376,9 +390,12 @@ export default function NominalRollPage() {
               <div className="flex min-w-0 flex-1 items-center gap-2">
                 <label htmlFor="nr-branch" className="text-xs font-semibold uppercase text-muted">Major</label>
                 <select id="nr-branch" className="min-w-0 max-w-md flex-1 rounded border border-line bg-surface px-2 py-1" value={filter.branchId ?? ''} onChange={(e) => change({ branchId: Number(e.target.value) })}>
-                  {branches.length === 0 && <option value="">No branches yet</option>}
-                  {branches.map((b) => (
-                    <option key={b.id} value={b.id}>{b.path ? `${b.name} (${b.path})` : b.name}</option>
+                  {majorOptions.length === 0 && <option value="">No branches yet</option>}
+                  {majorOptions.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.path ? `${b.name} (${b.path})` : b.name}
+                      {outOfBatch(b.id) ? ' (not in this batch)' : ''}
+                    </option>
                   ))}
                 </select>
               </div>

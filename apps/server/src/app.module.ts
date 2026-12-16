@@ -21,6 +21,7 @@ import { QpSettingModule } from './qp-setting/qp-setting.module.js';
 import { ExamApplicationsModule } from './exam-applications/exam-applications.module.js';
 import { ExamHallsModule } from './exam-halls/exam-halls.module.js';
 import { HolidaysModule } from './holidays/holidays.module.js';
+import { LookupsModule } from './lookups/lookups.module.js';
 import { InternalTestsModule } from './internal-tests/internal-tests.module.js';
 import { NominalRollModule } from './nominal-roll/nominal-roll.module.js';
 import { MovementsModule } from './movements/movements.module.js';
@@ -35,7 +36,7 @@ import { SettingsModule } from './settings/settings.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule, ExamScheduleModule, ExamApplicationsModule, QpSettingModule, ExaminerAppointmentsModule, InternalTestTimetableModule, PracticalSchedulesModule, DutyAllotmentsModule, DummyNumberingModule, ExamAttendanceModule, TestAttendanceModule, InternalMarksModule, StudentResultsModule, MarkEntryModule, ModerationModule, GradeSheetModule, StrengthReportModule, SeatingPlansModule],
+  imports: [PrismaModule, AccessModule, AuthModule, UsersModule, SettingsModule, ProgrammesModule, SubjectsModule, StaffModule, GradesModule, StudentsModule, ExamHallsModule, HolidaysModule, LookupsModule, InternalTestsModule, MovementsModule, ResultsModule, NominalRollModule, ExamScheduleModule, ExamApplicationsModule, QpSettingModule, ExaminerAppointmentsModule, InternalTestTimetableModule, PracticalSchedulesModule, DutyAllotmentsModule, DummyNumberingModule, ExamAttendanceModule, TestAttendanceModule, InternalMarksModule, StudentResultsModule, MarkEntryModule, ModerationModule, GradeSheetModule, StrengthReportModule, SeatingPlansModule],
   controllers: [HealthController],
 })
 export class AppModule {}

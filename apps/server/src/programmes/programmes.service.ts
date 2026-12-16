@@ -12,6 +12,7 @@ import {
   type ProgrammeUpdateInput,
 } from '@ems/shared';
 import { Prisma } from '../generated/prisma/client.js';
+import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const detailInclude = {
@@ -49,7 +50,7 @@ function toNode(row: {
   code: string;
   name: string;
   shortName: string;
-  versions: { academicYear: number }[];
+  versions: { academicYear: number; regulationYear: number | null }[];
 }): ProgrammeNode {
   return {
     id: row.id,
@@ -59,6 +60,7 @@ function toNode(row: {
     name: row.name,
     shortName: row.shortName,
     versionYears: row.versions.map((v) => v.academicYear).sort((a, b) => a - b),
+    regulationByYear: Object.fromEntries(row.versions.map((v) => [String(v.academicYear), v.regulationYear ?? v.academicYear])),
   };
 }
 
@@ -96,22 +98,26 @@ function versionData(config: LevelConfig | null) {
 
 @Injectable()
 export class ProgrammesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly lookups: LookupsService,
+  ) {}
 
   /** First view: the whole (small) hierarchy plus one node's detail for one academic year, in a single response. */
   async screen(selectedId?: number, requestedYear?: number): Promise<ProgrammesScreen> {
     const rows = await this.prisma.programme.findMany({
       orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-      include: { versions: { select: { academicYear: true } } },
+      include: { versions: { select: { academicYear: true, regulationYear: true } } },
     });
     const nodes = rows.map(toNode);
-    const years = [...new Set(nodes.flatMap((n) => n.versionYears))].sort((a, b) => b - a);
+    // The batches and regulations kept under Setup → Entity Setting.
+    const [years, regulations] = await Promise.all([this.lookups.batches(), this.lookups.regulations()]);
     const year = requestedYear ?? years[0] ?? new Date().getFullYear();
     // Opens on the first level that already exists in that academic year.
     const level = nodes.find((n) => n.kind === 'LEVEL' && n.versionYears.includes(year)) ?? nodes.find((n) => n.kind === 'LEVEL');
     const id = selectedId ?? level?.id;
     const selected = id === undefined ? null : await this.find(id, year);
-    return { nodes, years, year, selected };
+    return { nodes, years, regulations, year, selected };
   }
 
   async detail(id: number, year?: number): Promise<ProgrammeDetail> {
@@ -130,12 +136,14 @@ export class ProgrammesService {
       kind = child;
     }
     await this.assertCodeFree(input.parentId, input.code);
+    await this.lookups.assertBatch(input.academicYear);
     // A new record may follow an earlier regulation than its own batch year (the year it starts from is only a label).
     const followed = input.regulationYear;
     if (followed !== undefined && followed > input.academicYear) {
       throw new BadRequestException(`A batch cannot be under a regulation that starts later (${followed}).`);
     }
     const regulationLabel = followed === undefined || followed === input.academicYear ? {} : { regulationYear: followed };
+    if (followed !== undefined && followed !== input.academicYear) await this.lookups.assertRegulation(followed);
 
     const last = await this.prisma.programme.findFirst({
       where: { parentId: input.parentId },
@@ -181,6 +189,10 @@ export class ProgrammesService {
     const sent = input.regulationYear;
     if (sent !== undefined && sent > target) throw new BadRequestException(`A batch cannot be under a regulation that starts later (${sent}).`);
     const regulationYear = sent === undefined ? undefined : sent === target ? null : sent;
+    if (target !== source || !had) await this.lookups.assertBatch(target);
+    // A regulation saved before the list existed is kept as it is; a changed one must come from the list.
+    const stored = existing.versions.find((v) => v.academicYear === source)?.regulationYear ?? null;
+    if (regulationYear !== undefined && regulationYear !== null && regulationYear !== stored) await this.lookups.assertRegulation(regulationYear);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.programme.update({ where: { id }, data: { code: input.code, name: input.name, shortName: input.shortName } });

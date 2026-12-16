@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { type ProgrammeNode } from '@ems/shared';
+import { programmeInBatch, type ProgrammeNode } from '@ems/shared';
 import { askConfirm } from '../../lib/confirm';
 
 interface Props {
@@ -45,23 +45,8 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onC
 
   // A record is in the list from the first academic year it has details for.
   const started = (n: ProgrammeNode) => n.versionYears.length === 0 || (n.versionYears[0] as number) <= year;
-  /** The year whose details apply in the year on screen: the newest of this record's own details not later than it. */
-  const detailsYear = (n: ProgrammeNode): number | null => n.versionYears.reduce<number | null>((best, y) => (y <= year && (best === null || y > best) ? y : best), null);
-  /**
-   * Listed in this year only when its details are of the same regulation as what is above it. A category or branch whose
-   * newest details are older than its parent's (a new regulation was started above it) stays out until it is brought down.
-   */
-  const yearOk = (n: ProgrammeNode): boolean => {
-    if (n.versionYears.length === 0) return true;
-    const mine = detailsYear(n);
-    if (mine === null) return false;
-    const parent = n.parentId === null ? undefined : nodes.find((x) => x.id === n.parentId);
-    // A level belongs to the batches it has its own details for: one made (or cloned) for 2026 does not show in 2027 or 2028.
-    // What is under it then follows it, since its details may not be older than the level's.
-    if (!parent) return n.versionYears.includes(year);
-    const theirs = detailsYear(parent);
-    return yearOk(parent) && (theirs === null || mine >= theirs);
-  };
+  // Listed in this batch by the same rule the other screens' branch lists use.
+  const yearOk = (n: ProgrammeNode): boolean => programmeInBatch(nodes, n, year);
   const kids = (parentId: number | null) => nodes.filter((n) => n.parentId === parentId);
   /** The record has its own details for this year, and something under it that is offered but has none for this year yet. */
   const canCopyDown = (n: ProgrammeNode) =>

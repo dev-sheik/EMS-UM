@@ -232,10 +232,9 @@ export class StudentSubjectsService {
     return (await this.prisma.programme.findUnique({ where: { id }, select: { name: true } }))?.name ?? '';
   }
 
-  private async batchesOf(branchId: number | null): Promise<number[]> {
-    if (branchId === null) return [];
-    const rows = await this.prisma.student.findMany({ where: { branchId }, distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } });
-    return rows.map((r) => r.academicYear);
+  /** The batches (from Setup → Entity Setting) that have students in the branch. */
+  private batchesOf(branchId: number | null): Promise<number[]> {
+    return this.lookups.branchBatches(branchId);
   }
 
   private async assertSubjectsExist(ids: number[]): Promise<void> {

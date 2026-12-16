@@ -7,6 +7,7 @@ import {
   type ProgrammeKind,
   type SchemeComponent,
   type TermKey,
+  yearChoices,
 } from '@ems/shared';
 import { FieldError } from '../../components/FieldError';
 import { AmountInput } from '../../components/AmountInput';
@@ -22,9 +23,13 @@ interface Props {
   form: FormState;
   /** Validation messages by field name ("code", "config.years", "config.fees.lateFee"). */
   fieldErrors?: Record<string, string>;
-  /** True while a batch is being added: the regulation it follows can then be chosen. */
+  /** Shows the regulation as a drop-down that can be changed (otherwise it is read-only). */
   regulationEditable?: boolean;
   onRegulation?: (value: string) => void;
+  /** The batches (Setup → Entity Setting), newest first. */
+  batches: number[];
+  /** The regulations to choose from, newest first. */
+  regulations: number[];
   onChange: (next: FormState) => void;
 }
 
@@ -44,7 +49,7 @@ function Field({ label, htmlFor, error, children }: { label: string; htmlFor: st
   );
 }
 
-export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = {}, regulationEditable, onRegulation, onChange }: Props) {
+export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = {}, regulationEditable, onRegulation, batches, regulations, onChange }: Props) {
   const set = (change: Partial<FormState>) => onChange({ ...form, ...change });
   const setConfig = (change: Partial<LevelConfig>) => set({ config: { ...form.config, ...change } });
   const { config } = form;
@@ -81,35 +86,49 @@ export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = 
             value={kind === 'BRANCH' ? form.name : 'Not applicable'} />
         </Field>
         <Field label="Batch" htmlFor="p-academic-year" error={fieldErrors.academicYear}>
-          <input
-            id="p-academic-year"
-            aria-invalid={fieldErrors.academicYear ? true : undefined}
-            className={inputCls}
-            inputMode="numeric"
-            maxLength={4}
-            placeholder="e.g. 2026"
-            autoComplete="off"
-            value={form.academicYear}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => set({ academicYear: e.target.value.replace(/\D/g, '').slice(0, 4) })}
-          />
+          {/* The batches kept under Setup → Entity Setting. */}
+          <select id="p-academic-year" aria-invalid={fieldErrors.academicYear ? true : undefined} className={inputCls} value={form.academicYear} onChange={(e) => set({ academicYear: e.target.value })}>
+            {form.academicYear === '' && <option value="">Select…</option>}
+            {yearChoices(batches, form.academicYear).map((y) => (
+              <option key={y} value={String(y)}>
+                {y}
+                {batches.includes(y) ? '' : ' (not in the list)'}
+              </option>
+            ))}
+          </select>
         </Field>
         <Field label="Regulation year" htmlFor="p-regulation-year" error={fieldErrors.regulationYear}>
-          <input
-            id="p-regulation-year"
-            aria-invalid={fieldErrors.regulationYear ? true : undefined}
-            className={regulationEditable ? inputCls : `${inputCls} bg-surface-2 text-muted`}
-            inputMode="numeric"
-            maxLength={4}
-            autoComplete="off"
-            readOnly={!regulationEditable}
-            tabIndex={regulationEditable ? undefined : -1}
-            placeholder={form.academicYear}
-            value={form.regulationYear}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => onRegulation?.(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            title={regulationEditable ? 'The regulation this batch follows. Enter an earlier year to follow it; leave blank (or enter the batch year) to start a new regulation.' : 'The regulation this batch follows'}
-          />
+          {regulationEditable ? (
+            // Regulations from Setup → Entity Setting; one later than the batch cannot be chosen.
+            <select
+              id="p-regulation-year"
+              aria-invalid={fieldErrors.regulationYear ? true : undefined}
+              className={inputCls}
+              value={form.regulationYear}
+              onChange={(e) => onRegulation?.(e.target.value)}
+              title="The regulation this batch follows (from Setup → Entity Setting)"
+            >
+              {form.regulationYear === '' && <option value="">Select…</option>}
+              {yearChoices(regulations, form.regulationYear || null)
+                .filter((y) => form.academicYear === '' || y <= Number(form.academicYear) || String(y) === form.regulationYear)
+                .map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}
+                    {regulations.includes(y) ? '' : ' (not in the list)'}
+                  </option>
+                ))}
+            </select>
+          ) : (
+            <input
+              id="p-regulation-year"
+              className={`${inputCls} bg-surface-2 text-muted`}
+              readOnly
+              tabIndex={-1}
+              placeholder={form.academicYear}
+              value={form.regulationYear}
+              title="The regulation this batch follows"
+            />
+          )}
         </Field>
         <Field label="Short name" htmlFor="p-short" error={fieldErrors.shortName}>
           <input id="p-short" className={inputCls} aria-invalid={fieldErrors.shortName ? true : undefined} maxLength={40} value={form.shortName} onChange={(e) => set({ shortName: e.target.value })} />
