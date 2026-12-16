@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { markText, parseMarkText, type CycleOption, type MarksData, type MarksFilter, type MarksImportResult, type MarksScreen } from '@ems/shared';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { api } from '../../lib/api';
 import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
@@ -54,10 +55,13 @@ export default function InternalMarksPage() {
 
   const screen = useQuery({ queryKey: ['marks', 'screen'], queryFn: async () => (await api.get<MarksScreen>('/internal-marks/screen')).data });
   const start = screen.data;
+  const batchYear = choice.batchYear ?? start?.filter.batchYear ?? null;
+  // The branches Programmes & Branches lists for the batch on screen; a branch not in it gives way to the batch's first.
+  const batchBranches = branchesOfBatch(start?.branches ?? [], batchYear, start?.batches);
   const filter: MarksFilter = {
     cycleId: choice.cycleId ?? start?.filter.cycleId ?? null,
-    batchYear: choice.batchYear ?? start?.filter.batchYear ?? null,
-    branchId: choice.branchId ?? start?.filter.branchId ?? null,
+    batchYear,
+    branchId: branchInBatch(batchBranches, choice.branchId ?? start?.filter.branchId),
     section: choice.section ?? start?.filter.section ?? '',
   };
   const isStart = start !== undefined && JSON.stringify(filter) === JSON.stringify(start.filter);
@@ -194,7 +198,7 @@ export default function InternalMarksPage() {
           </Field>
           <Field id="im-branch" label="Programme / branch">
             <select id="im-branch" className={inputCls} value={filter.branchId ?? ''} onChange={(e) => void choose({ branchId: Number(e.target.value) })}>
-              {(start?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {batchBranches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           <Field id="im-section" label="Section">

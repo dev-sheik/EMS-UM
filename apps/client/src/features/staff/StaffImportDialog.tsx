@@ -8,7 +8,7 @@ export function StaffImportDialog({ open, onClose }: { open: boolean; onClose: (
       open={open}
       onClose={onClose}
       title="Import staff from Excel"
-      intro="Each row of the sheet is one staff member; only Name is required. The first row holds the column names. The file is checked first; nothing is saved until you choose Import."
+      intro="Add many staff at once from an Excel file. Nothing is saved until you click Import."
       noun="staff"
       invalidateKey="staff"
       upload={staffApi.importFile}

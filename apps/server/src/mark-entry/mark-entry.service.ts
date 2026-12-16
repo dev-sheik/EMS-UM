@@ -136,9 +136,10 @@ export class MarkEntryService {
     const [cycles, branches, batches] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.lookups.branches(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
-    return { cycles: cycles.map(toCycleOption), branches, batches: batches.map((b) => b.academicYear) };
+    return { cycles: cycles.map(toCycleOption), branches, batches };
   }
 
   async data(filter: MarkEntryFilter): Promise<MarkEntryData> {

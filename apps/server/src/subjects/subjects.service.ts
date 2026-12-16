@@ -131,18 +131,20 @@ export class SubjectsService {
 
   /** First view: filter choices plus the subjects for the starting filter, in one response. */
   async screen(year?: number, branchId?: number): Promise<SubjectsScreen> {
-    const [branches, boards, departments, staff, yearRows] = await Promise.all([
+    const [branches, boards, departments, staff, yearRows, regulations] = await Promise.all([
       this.lookups.branches(),
       this.lookups.boards(),
       this.lookups.departments(),
       this.prisma.staff.findMany({ where: { status: 'ACTIVE' }, orderBy: { name: 'asc' }, select: { id: true, loginId: true, name: true } }),
-      this.prisma.subject.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
+      this.lookups.regulations(),
     ]);
-    const years = yearRows.map((r) => r.academicYear);
+    const years = [...yearRows];
     const startYear = year ?? years[0] ?? new Date().getFullYear();
     if (!years.includes(startYear)) years.unshift(startYear);
     const startBranch = branchId ?? branches[0]?.id;
-    return { branches, years, boards, departments, staff: staff.map((m) => ({ ...m, loginId: m.loginId ?? '' })), ...(await this.list(startYear, startBranch)) };
+    return { branches, years, regulations, boards, departments, staff: staff.map((m) => ({ ...m, loginId: m.loginId ?? '' })), ...(await this.list(startYear, startBranch)) };
   }
 
   async list(year?: number, branchId?: number): Promise<SubjectsList> {
@@ -162,6 +164,8 @@ export class SubjectsService {
   async create(input: SubjectCreateInput, actorId: number): Promise<SubjectRecord> {
     const branch = await this.prisma.programme.findUnique({ where: { id: input.branchId } });
     if (branch?.kind !== 'BRANCH') throw new BadRequestException('Choose a branch');
+    await this.lookups.assertBatch(input.academicYear);
+    await this.lookups.assertRegulation(input.regulation);
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const created = await tx.subject.create({
@@ -192,6 +196,8 @@ export class SubjectsService {
   async update(id: number, input: SubjectUpdateInput, actorId: number): Promise<SubjectRecord> {
     const existing = await this.prisma.subject.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Subject not found');
+    // A regulation saved before the list existed is kept as it is; a changed one must come from the list.
+    if (input.regulation.trim() !== existing.regulation.trim()) await this.lookups.assertRegulation(input.regulation);
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const updated = await tx.subject.update({
@@ -222,6 +228,7 @@ export class SubjectsService {
   async migrate(input: SubjectMigrateInput, actorId: number): Promise<SubjectMigrateResult> {
     const target = await this.prisma.programme.findUnique({ where: { id: input.toBranchId }, select: { kind: true } });
     if (target?.kind !== 'BRANCH') throw new BadRequestException('Choose the course to migrate to.');
+    await this.lookups.assertBatch(input.toYear);
 
     const sources = await this.prisma.subject.findMany({ where: { id: { in: input.items.map((i) => i.subjectId) } }, include: withStaff });
     const byId = new Map(sources.map((s) => [s.id, s]));

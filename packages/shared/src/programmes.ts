@@ -195,6 +195,8 @@ export interface ProgrammeNode {
   shortName: string;
   /** The academic years this record has its own details for, oldest first. Empty never happens: a record always has one. */
   versionYears: number[];
+  /** The regulation each of those years follows, by year ("2026": 2024); the year itself when its details are its own. */
+  regulationByYear: Record<string, number>;
 }
 
 export interface ProgrammeDetail extends ProgrammeNode {
@@ -217,11 +219,40 @@ export interface ProgrammeDetail extends ProgrammeNode {
 /** Everything the screen needs for its first view, in one response. */
 export interface ProgrammesScreen {
   nodes: ProgrammeNode[];
-  /** Every academic year some record has details for, newest first. */
+  /** The batches (Setup → Entity Setting), newest first. */
   years: number[];
+  /** The regulations to choose from, newest first. */
+  regulations: number[];
   /** The academic year the screen opens on (the newest one). */
   year: number;
   selected: ProgrammeDetail | null;
+}
+
+/** Enough of a programme record to tell which batches it belongs to. */
+export interface ProgrammeYears {
+  id: number;
+  parentId: number | null;
+  /** The academic years the record has its own details for. */
+  versionYears: readonly number[];
+}
+
+/**
+ * Whether a level, category or branch belongs to a batch, as Programmes & Branches lists it. A level belongs to the batches
+ * it has its own details for. A category or branch belongs when its parent does and its details for that batch are not
+ * older than its parent's: one removed from a batch (or not yet brought down into a new regulation) is left out.
+ */
+export function programmeInBatch(nodes: readonly ProgrammeYears[], node: ProgrammeYears, year: number): boolean {
+  const detailsYear = (n: ProgrammeYears): number | null => n.versionYears.reduce<number | null>((best, y) => (y <= year && (best === null || y > best) ? y : best), null);
+  const check = (n: ProgrammeYears, depth: number): boolean => {
+    if (n.versionYears.length === 0) return true;
+    const mine = detailsYear(n);
+    if (mine === null) return false;
+    const parent = n.parentId === null ? undefined : nodes.find((x) => x.id === n.parentId);
+    if (!parent || depth > 10) return n.versionYears.includes(year);
+    const theirs = detailsYear(parent);
+    return check(parent, depth + 1) && (theirs === null || mine >= theirs);
+  };
+  return check(node, 0);
 }
 
 /** The version that applies to a year: the newest one not later than it. */

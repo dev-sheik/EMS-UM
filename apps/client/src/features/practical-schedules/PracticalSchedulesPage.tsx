@@ -14,6 +14,7 @@ import {
 import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { branchesOfBatch } from '../../lib/branches';
 import { api } from '../../lib/api';
 import { errorLines, splitErrors, splitIssues } from '../../lib/errors';
 import { FieldError } from '../../components/FieldError';
@@ -81,6 +82,7 @@ export default function PracticalSchedulesPage() {
   const [covers, setCovers] = useState<{ setup: PracticalCoverSetup; schedules: PracticalSchedule[] } | null>(null);
 
   const screen = useQuery({ queryKey: ['practical', 'screen'], queryFn: async () => (await api.get<PracticalScreen>('/practical-schedules/screen')).data });
+  const allBranches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
   const startCycle = screen.data?.cycleId ?? null;
   const cycleId = cycleChoice ?? startCycle;
   const loaded = useQuery({
@@ -306,7 +308,17 @@ export default function PracticalSchedulesPage() {
             </select>
           </Field>
           <Field id="pr-batch" label="Batch">
-            <select id="pr-batch" className={inputCls} value={batchFilter ?? ''} onChange={(e) => setBatchFilter(e.target.value === '' ? null : Number(e.target.value))}>
+            <select
+              id="pr-batch"
+              className={inputCls}
+              value={batchFilter ?? ''}
+              onChange={(e) => {
+                const next = e.target.value === '' ? null : Number(e.target.value);
+                setBatchFilter(next);
+                // A branch that is not in the batch chosen goes back to All.
+                if (branchFilter !== null && !branchesOfBatch(allBranches, next, screen.data?.batches).some((b) => b.id === branchFilter)) setBranchFilter(null);
+              }}
+            >
               <option value="">All</option>
               {(screen.data?.batches ?? []).map((b) => <option key={b} value={b}>{b}</option>)}
             </select>
@@ -314,7 +326,7 @@ export default function PracticalSchedulesPage() {
           <Field id="pr-branch" label="Programme / branch">
             <select id="pr-branch" className={inputCls} value={branchFilter ?? ''} onChange={(e) => setBranchFilter(e.target.value === '' ? null : Number(e.target.value))}>
               <option value="">All</option>
-              {(screen.data?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              {branchesOfBatch(allBranches, batchFilter, screen.data?.batches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
           <Field id="pr-course" label="Course">
@@ -408,7 +420,7 @@ export default function PracticalSchedulesPage() {
                     }}
                   >
                     <option value="">All departments</option>
-                    {(screen.data?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    {branchesOfBatch(allBranches, form.batchYear, screen.data?.batches).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </Field>
                 <Field id="pr-f-batch" error={fieldErrors.batchYear} label="Batch">
@@ -419,6 +431,8 @@ export default function PracticalSchedulesPage() {
                     onChange={(e) => {
                       const next = Number(e.target.value);
                       set('batchYear', next);
+                      // A department that is not in the batch chosen goes back to All departments.
+                      if (dialogBranch !== null && !branchesOfBatch(allBranches, next, screen.data?.batches).some((b) => b.id === dialogBranch)) setDialogBranch(null);
                       if (subjects.find((x) => x.subjectId === form.subjectId)?.batchYear !== next) set('subjectId', 0);
                     }}
                   >

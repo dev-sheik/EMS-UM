@@ -402,7 +402,27 @@ model Subject {
   @@map("subjects")
 }
 
-/// Examination / academic boards that a subject can belong to. Values are added from the Subjects screen.
+/// The batches (admission years, for example 2025) the college has. Every batch dropdown lists these; they are added
+/// under Setup → Entity Setting.
+model Batch {
+  id        Int      @id @default(autoincrement())
+  year      Int      @unique
+  createdAt DateTime @default(now())
+
+  @@map("batches")
+}
+
+/// The regulations (the year a syllabus scheme starts, for example 2024; it changes about once in four years). Every
+/// regulation dropdown lists these. Subjects and students keep the year as text in their own regulation column.
+model Regulation {
+  id        Int      @id @default(autoincrement())
+  year      Int      @unique
+  createdAt DateTime @default(now())
+
+  @@map("regulations")
+}
+
+/// Examination / academic boards that a subject can belong to. Values are added under Setup → Entity Setting.
 model Board {
   id       Int       @id @default(autoincrement())
   name     String    @unique

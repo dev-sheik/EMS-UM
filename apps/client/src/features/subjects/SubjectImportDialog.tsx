@@ -8,7 +8,7 @@ export function SubjectImportDialog({ open, onClose }: { open: boolean; onClose:
       open={open}
       onClose={onClose}
       title="Import subjects from Excel"
-      intro="Each row of the sheet is one subject. The first row holds the column names. Marks columns can use your own names (CIAMaximum, CAMax, ESEMinimum ...). The file is checked first; nothing is saved until you choose Import."
+      intro="Add many subjects at once from an Excel file. Nothing is saved until you click Import."
       noun="subjects"
       invalidateKey="subjects"
       upload={subjectsApi.importFile}

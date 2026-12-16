@@ -127,7 +127,7 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
       ref={dialog}
       onClose={close}
       onCancel={(e) => busy && e.preventDefault()}
-      className="m-auto w-[min(900px,94vw)] rounded border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
+      className={`m-auto rounded border border-line bg-surface p-0 text-fg backdrop:bg-black/40 ${result ? 'w-[min(900px,94vw)]' : 'w-[min(520px,94vw)]'}`}
     >
       <div className="flex items-center gap-2 border-b border-line bg-tint px-4 py-2 text-xs font-semibold uppercase tracking-wider text-tint-fg">
         <span className="flex-1">{title}</span>
@@ -137,18 +137,23 @@ export function ImportDialog({ open, onClose, title, intro, noun, invalidateKey,
       </div>
 
       <div className="max-h-[75vh] overflow-y-auto px-4 py-3 text-[13px]">
-        <p className="text-muted">{intro}</p>
+        {intro && <p className="text-muted">{intro}</p>}
 
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <input
-            type="file"
-            accept=".xlsx"
-            disabled={busy || done}
-            onChange={(e) => choose(e.target.files?.[0] ?? null)}
-            aria-label="Excel file"
-            className="max-w-full text-xs"
-          />
-          <button type="button" onClick={() => void downloadTemplate()} className={`${btn} border-line bg-surface text-fg`}>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <label className={`${btn} border-line bg-surface text-fg ${busy || done ? 'opacity-50' : 'cursor-pointer hover:bg-tint'}`}>
+            Select Excel file
+            <input
+              type="file"
+              accept=".xlsx"
+              disabled={busy || done}
+              onChange={(e) => choose(e.target.files?.[0] ?? null)}
+              aria-label="Excel file"
+              className="sr-only"
+            />
+          </label>
+          <span className="min-w-0 max-w-[16rem] truncate text-xs text-muted">{file ? file.name : 'No file selected'}</span>
+          <span className="flex-1" />
+          <button type="button" onClick={() => void downloadTemplate()} className="text-xs underline hover:text-fg">
             {templateLabel}
           </button>
         </div>

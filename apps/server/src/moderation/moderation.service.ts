@@ -18,6 +18,7 @@ import {
 } from '@ems/shared';
 import { Prisma } from '../generated/prisma/client.js';
 import { toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
+import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 
@@ -39,16 +40,18 @@ export class ModerationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly lookups: LookupsService,
   ) {}
 
   async screen(filter: ModerationFilter): Promise<ModerationScreen> {
     const [cycles, levels, batchRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.prisma.programme.findMany({ where: { kind: 'LEVEL' }, orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }], select: { id: true, name: true } }),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
     const chosen = cycles.find((c) => c.id === filter.cycleId) ?? cycles.find((c) => c.isCurrent) ?? cycles[0];
-    const batches = batchRows.map((b) => b.academicYear);
+    const batches = batchRows;
     const batchYear = filter.batchYear ?? batches.find((b) => chosen === undefined || b <= chosen.year) ?? batches[0] ?? null;
     const resolved: ModerationFilter = {
       ...filter,

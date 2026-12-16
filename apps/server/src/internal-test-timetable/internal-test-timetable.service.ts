@@ -11,6 +11,7 @@ import {
 } from '@ems/shared';
 import { InternalTestsService } from '../internal-tests/internal-tests.service.js';
 import { semesterCycles, toCycleOption } from '../nominal-roll/nominal-roll.helpers.js';
+import { LookupsService } from '../lookups/lookups.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 const isoDate = (d: Date | null) => (d === null ? '' : d.toISOString().slice(0, 10));
@@ -24,6 +25,7 @@ export class InternalTestTimetableService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tests: InternalTestsService,
+    private readonly lookups: LookupsService,
   ) {}
 
   /** First view: the cycles, categories, tests and batches plus the timetable for the starting choice, in one response. */
@@ -31,10 +33,11 @@ export class InternalTestTimetableService {
     const [allCycles, setup, batchRows] = await Promise.all([
       this.prisma.examCycle.findMany({ orderBy: [{ year: 'desc' }, { semester: 'asc' }, { term: 'asc' }] }),
       this.tests.screen(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches kept under Setup → Entity Setting.
+      this.lookups.batches(),
     ]);
     const { cycles, chosen } = semesterCycles(allCycles, cycleId);
-    const batches = batchRows.map((b) => b.academicYear);
+    const batches = batchRows;
     const test = setup.tests.find((t) => t.id === testId) ?? setup.tests[0];
     const batch = batchYear ?? batches.find((b) => chosen === undefined || b <= chosen.year) ?? batches[0];
     const data = await this.data(chosen?.id ?? null, test?.id ?? null, batch ?? null);

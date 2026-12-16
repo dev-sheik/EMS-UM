@@ -5,6 +5,7 @@ import { ActionMenu } from '../../components/ActionMenu';
 import { ExportAllIcon, ExportIcon, ImportIcon, NumberIcon, type RailAction } from '../../components/ActionRail';
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
+import { branchInBatch, branchesOfBatch } from '../../lib/branches';
 import { downloadBlob, fileSlug } from '../../lib/download';
 import { errorLines, splitErrors } from '../../lib/errors';
 import { studentsApi } from './api';
@@ -55,7 +56,10 @@ export default function StudentsPage() {
     },
   });
   const year = filter.year ?? screen.data?.academicYear;
-  const branchId = filter.branchId ?? screen.data?.branchId ?? null;
+  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
+  // Only the branches Programmes & Branches lists for the batch on screen; a branch not in it gives way to the first that is.
+  const yearBranches = useMemo(() => branchesOfBatch(branches, year), [branches, year]);
+  const branchId = branchInBatch(yearBranches, filter.branchId ?? screen.data?.branchId);
 
   // Changing the year or branch is one more call; the starting filter is already loaded.
   const startsHere = screen.data !== undefined && year === screen.data.academicYear && branchId === screen.data.branchId;
@@ -77,9 +81,9 @@ export default function StudentsPage() {
     if (year !== undefined) all.add(year);
     return [...all].sort((a, b) => b - a);
   }, [screen.data, year]);
-  const branches = useMemo(() => screen.data?.branches ?? [], [screen.data]);
   const branch = branches.find((b) => b.id === branchId);
   const partOneOptions = useMemo(() => screen.data?.partOneOptions ?? [], [screen.data]);
+  const regulations = useMemo(() => screen.data?.regulations ?? [], [screen.data]);
 
   // A new Part I choice is saved at once and added to the cached list, so no reload is needed.
   const addPartOne = async (name: string): Promise<LookupOption> => {
@@ -233,7 +237,7 @@ export default function StudentsPage() {
           years={years}
           year={year ?? new Date().getFullYear()}
           onYear={(y) => changeFilter({ year: y })}
-          branches={branches}
+          branches={yearBranches}
           branchId={branchId}
           onBranch={(id) => changeFilter({ branchId: id })}
           students={students}
@@ -298,6 +302,7 @@ export default function StudentsPage() {
             sensitiveHidden={detail?.sensitiveHidden ?? false}
             partOneOptions={partOneOptions}
             onAddPartOne={addPartOne}
+            regulations={regulations}
             photo={
               <StudentPhoto
                 studentId={isNew ? null : activeId}

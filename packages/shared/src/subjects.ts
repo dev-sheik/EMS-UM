@@ -301,6 +301,8 @@ export interface BranchOption {
   id: number;
   name: string;
   path: string;
+  /** The batches (Setup → Entity Setting) the branch belongs to, as Programmes & Branches lists them. */
+  batches: number[];
 }
 
 /** Marks taken from the branch's level, offered when a new subject is started. */
@@ -333,6 +335,8 @@ export interface SubjectsList {
 export interface SubjectsScreen extends SubjectsList {
   branches: BranchOption[];
   years: number[];
+  /** Regulations to choose from (Setup → Entity Setting). */
+  regulations: number[];
   boards: LookupOption[];
   departments: LookupOption[];
   staff: StaffOption[];

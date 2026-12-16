@@ -17,6 +17,7 @@ import { AmountInput } from '../../components/AmountInput';
 import { SectionBar } from '../../components/MasterDetail';
 // import { HandlingStaff } from './HandlingStaff';
 import { LookupField } from '../../components/LookupField';
+import { RegulationSelect } from '../../components/RegulationSelect';
 import { Outcomes } from './Outcomes';
 
 interface Props {
@@ -29,15 +30,14 @@ interface Props {
   boards: LookupOption[];
   departments: LookupOption[];
   staff: StaffOption[];
-  /** Add a new value to the list; resolves to the saved option. */
-  onAddBoard: (name: string) => Promise<LookupOption>;
-  onAddDepartment: (name: string) => Promise<LookupOption>;
+  /** Regulation years to choose from (Setup → Entity Setting). */
+  regulations: number[];
   /** What this institution calls the marks columns (for example CIA / ESE); stored as internal / external. */
   markLabels: MarkLabels;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
-const grid = 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-end gap-x-5 gap-y-3 px-3.5 py-3';
+const grid = 'grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] items-start gap-x-5 gap-y-3 px-3.5 py-3';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
 function Field({ label, htmlFor, required = false, error, children }: { label: string; htmlFor: string; required?: boolean; error?: string; children: React.ReactNode }) {
@@ -53,11 +53,11 @@ function Field({ label, htmlFor, required = false, error, children }: { label: s
   );
 }
 
-export function SubjectForm({ form, fieldErrors, onChange, context, boards, departments, staff, onAddBoard, onAddDepartment, markLabels }: Props) {
+export function SubjectForm({ form, fieldErrors, onChange, context, boards, departments, staff, regulations, markLabels }: Props) {
   const set = (change: Partial<SubjectFields>) => onChange({ ...form, ...change });
 
-  const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number) => (
-    <Field label={label} htmlFor={`s-${key}`} error={fieldErrors[key]}>
+  const text = (key: 'paperNo' | 'code' | 'aliasName' | 'name' | 'regulation', label: string, max: number, required = false) => (
+    <Field label={label} htmlFor={`s-${key}`} required={required} error={fieldErrors[key]}>
       <input id={`s-${key}`} aria-invalid={!!fieldErrors[key]} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
     </Field>
   );
@@ -66,8 +66,8 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
     | 'semesterNo' | 'partNo' | 'serialNo' | 'prescribedHours' | 'labExperiments'
     | 'internalMax' | 'internalMin' | 'externalMax' | 'externalMin' | 'totalMax' | 'totalMin'
     | 'lectureHours' | 'tutorialHours' | 'practicalHours' | 'credits';
-  const number = (key: NumberKey, label: string, step: string = '1') => (
-    <Field label={label} htmlFor={`s-${key}`} error={fieldErrors[key]}>
+  const number = (key: NumberKey, label: string, step: string = '1', required = false) => (
+    <Field label={label} htmlFor={`s-${key}`} required={required} error={fieldErrors[key]}>
       {step === 'any' ? (
         <AmountInput id={`s-${key}`} aria-invalid={!!fieldErrors[key]} className={inputCls} value={form[key]} onChange={(v) => set({ [key]: v })} />
       ) : (
@@ -93,13 +93,13 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
     <>
       <SectionBar aside={context}>Basic subject information</SectionBar>
       <div className={grid}>
-        {number('semesterNo', 'Semester no.')}
+        {number('semesterNo', 'Semester no.', '1', true)}
         {number('partNo', 'Part no.')}
         {number('serialNo', 'Serial no.')}
         {text('paperNo', 'Paper no.', 20)}
-        {text('code', 'Subject code', 30)}
+        {text('code', 'Subject code', 30, true)}
         {text('aliasName', 'Alias name', 60)}
-        <div className="col-span-full">{text('name', 'Subject name', 250)}</div>
+        <div className="col-span-full">{text('name', 'Subject name', 250, true)}</div>
         <fieldset>
           <legend className="mb-0.5 text-xs text-muted">Subject type</legend>
           <div className="flex flex-wrap gap-x-5 gap-y-1 py-1.5">
@@ -112,7 +112,9 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
           </div>
           <FieldError message={fieldErrors.subjectType} />
         </fieldset>
-        {text('regulation', 'Regulation', 40)}
+        <Field label="Regulation" htmlFor="s-regulation">
+          <RegulationSelect id="s-regulation" className={inputCls} value={form.regulation} regulations={regulations} onChange={(regulation) => set({ regulation })} />
+        </Field>
       </div>
 
       <SectionBar>Subject classification</SectionBar>
@@ -245,16 +247,16 @@ export function SubjectForm({ form, fieldErrors, onChange, context, boards, depa
         <FieldError message={fieldErrors.reattempt || fieldErrors.ignoreInSemester} />
       </fieldset>
 
-      <SectionBar>Board and department</SectionBar>
+      <SectionBar aside="Boards and departments are added under Setup → Entity Setting">Board and department</SectionBar>
       <div className={grid}>
         <div>
           <LookupField id="s-board" label="Board" options={boards} value={form.boardId}
-            onChange={(boardId) => set({ boardId })} onAdd={onAddBoard} />
+            onChange={(boardId) => set({ boardId })} />
           <FieldError message={fieldErrors.boardId} />
         </div>
         <div>
           <LookupField id="s-department" label="Department" options={departments} value={form.departmentId}
-            onChange={(departmentId) => set({ departmentId })} onAdd={onAddDepartment} />
+            onChange={(departmentId) => set({ departmentId })} />
           <FieldError message={fieldErrors.departmentId} />
         </div>
       </div>

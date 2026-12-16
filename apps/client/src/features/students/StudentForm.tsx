@@ -15,6 +15,7 @@ import {
 import { FieldError } from '../../components/FieldError';
 import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { LookupField } from '../../components/LookupField';
+import { RegulationSelect } from '../../components/RegulationSelect';
 import { SectionBar } from '../../components/MasterDetail';
 
 interface Props {
@@ -28,6 +29,8 @@ interface Props {
   sensitiveHidden: boolean;
   partOneOptions: LookupOption[];
   onAddPartOne: (name: string) => Promise<LookupOption>;
+  /** Regulation years to choose from (Setup → Entity Setting). */
+  regulations: number[];
   /** The student photo box, shown beside the personal information. */
   photo?: React.ReactNode;
 }
@@ -52,9 +55,9 @@ type TextKey =
   | 'admissionNo' | 'admissionDate' | 'rollNo' | 'section' | 'registerNo' | 'name' | 'initial' | 'nameInTamil' | 'nameInUnicode'
   | 'dateOfBirth' | 'nationality' | 'religion' | 'community' | 'caste' | 'guardianName' | 'guardianRelation'
   | 'doorNoStreet' | 'townTaluk' | 'cityDistrict' | 'state' | 'country' | 'pinCode' | 'phone' | 'email'
-  | 'aadhaarNo' | 'nameInAadhaar' | 'emisNo' | 'umisNo' | 'nadAbcId' | 'regulation' | 'remarks' | 'specialization';
+  | 'aadhaarNo' | 'nameInAadhaar' | 'emisNo' | 'umisNo' | 'nadAbcId' | 'remarks' | 'specialization';
 
-export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, photo }: Readonly<Props>) {
+export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, regulations, photo }: Readonly<Props>) {
   const set = (change: Partial<StudentFields>) => onChange({ ...form, ...change });
 
   const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean; upper?: boolean; min?: string; max?: string } = {}) => (
@@ -132,7 +135,7 @@ export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHid
         {text('caste', 'Caste', 60)}
       </div>
 
-      <SectionBar aside="Visible to users with Full access">Parent and contact information</SectionBar>
+      <SectionBar >Parent and contact information</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {text('guardianName', 'Parent / guardian name', 120)}
@@ -149,7 +152,7 @@ export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHid
         {text('email', 'Email address', 120, { type: 'email' })}
       </div>
 
-      <SectionBar aside="Visible to users with Full access">Government and education identification</SectionBar>
+      <SectionBar >Government and education identification</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {text('aadhaarNo', 'Aadhaar number', 20)}
@@ -165,7 +168,9 @@ export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHid
         <ChoiceBoxes wide legend="Admission quota" options={ADMISSION_QUOTAS} value={form.admissionQuota} error={fieldErrors.admissionQuota} onChange={(admissionQuota) => set({ admissionQuota })} />
         <ChoiceBoxes wide legend="Mode of admission" options={ADMISSION_MODES} value={form.admissionMode} error={fieldErrors.admissionMode} onChange={(admissionMode) => set({ admissionMode })} />
         {semester('semesterAdmitted', 'Semester number admitted')}
-        {text('regulation', 'Regulation', 40)}
+        <Field label="Regulation" htmlFor="st-regulation" error={fieldErrors.regulation}>
+          <RegulationSelect id="st-regulation" className={inputCls} value={form.regulation} regulations={regulations} onChange={(regulation) => set({ regulation })} />
+        </Field>
         <ChoiceBoxes wide legend="Status" options={STUDENT_STATUSES} value={form.status} error={fieldErrors.status} onChange={(status) => set({ status })} />
         {semester('statusSemester', 'Semester (for the status)')}
         <ChoiceBoxes wide legend="NCRF eligibility" options={NCRF_ELIGIBILITIES} value={form.ncrfEligibility} error={fieldErrors.ncrfEligibility} onChange={(ncrfEligibility) => set({ ncrfEligibility })} />

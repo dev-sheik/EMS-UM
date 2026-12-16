@@ -48,7 +48,8 @@ export interface RollFixture {
 export async function seedNominalRollData(year: number): Promise<RollFixture> {
   const api = await adminApi();
   try {
-    const node = { shortName: '' };
+    // Every programme record is saved under a batch from Setup → Entity Setting.
+    const node = { shortName: '', academicYear: year };
     const level = await api.post<{ id: number }>('/programmes', { ...node, parentId: null, code: 'RL', name: 'Roll Level', config: {
         ...emptyLevelConfig(),
         years: 4,

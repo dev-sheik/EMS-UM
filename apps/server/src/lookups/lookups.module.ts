@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { LookupsService } from './lookups.service.js';
+import { MastersController } from './masters.controller.js';
 
-@Module({ providers: [LookupsService], exports: [LookupsService] })
+@Module({ controllers: [MastersController], providers: [LookupsService], exports: [LookupsService] })
 export class LookupsModule {}

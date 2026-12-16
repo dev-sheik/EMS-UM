@@ -156,16 +156,18 @@ export class StudentsService {
 
   /** First view: filter choices plus the students (and the first one's detail) for the starting filter. */
   async screen(userId: number, year?: number, branchId?: number): Promise<StudentsScreen> {
-    const [branches, partOneOptions, yearRows] = await Promise.all([
+    const [branches, partOneOptions, yearRows, regulations] = await Promise.all([
       this.lookups.branches(),
       this.lookups.partOneOptions(),
-      this.prisma.student.findMany({ distinct: ['academicYear'], select: { academicYear: true }, orderBy: { academicYear: 'desc' } }),
+      // The batches and regulations kept under Setup → Entity Setting.
+      this.lookups.batches(),
+      this.lookups.regulations(),
     ]);
-    const years = yearRows.map((r) => r.academicYear);
+    const years = [...yearRows];
     const startYear = year ?? years[0] ?? new Date().getFullYear();
     if (!years.includes(startYear)) years.unshift(startYear);
     const startBranch = branchId ?? branches[0]?.id;
-    return { branches, years, partOneOptions, ...(await this.list(userId, startYear, startBranch)) };
+    return { branches, years, regulations, partOneOptions, ...(await this.list(userId, startYear, startBranch)) };
   }
 
   async list(userId: number, year?: number, branchId?: number): Promise<StudentsList> {
@@ -190,6 +192,8 @@ export class StudentsService {
     const branch = await this.prisma.programme.findUnique({ where: { id: input.branchId } });
     if (branch?.kind !== 'BRANCH') throw new BadRequestException('Choose a branch');
     await this.assertUnique(input);
+    await this.lookups.assertBatch(input.academicYear);
+    await this.lookups.assertRegulation(input.regulation);
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const created = await tx.student.create({ data: { academicYear: input.academicYear, branchId: input.branchId, ...fieldsData(input) } });
@@ -212,6 +216,8 @@ export class StudentsService {
     const existing = await this.prisma.student.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Student not found');
     await this.assertUnique(input, id);
+    // A regulation saved before the list existed is kept as it is; a changed one must come from the list.
+    if (input.regulation.trim() !== existing.regulation.trim()) await this.lookups.assertRegulation(input.regulation);
     const row = await this.write(() =>
       this.prisma.$transaction(async (tx) => {
         const updated = await tx.student.update({ where: { id }, data: fieldsData(input) });

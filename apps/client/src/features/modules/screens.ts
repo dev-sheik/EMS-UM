@@ -7,6 +7,7 @@ import type { ModuleKey } from '@ems/shared';
  */
 const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = {
   'programmes-branches': lazy(() => import('../programmes/ProgrammesPage')),
+  'academic-masters': lazy(() => import('../masters/MastersPage')),
   'non-letter-grades': lazy(() => import('../grades/NonLetterGradesPage')),
   'semester-grades': lazy(() => import('../grades/SemesterGradesPage')),
   'final-classification': lazy(() => import('../grades/FinalClassificationPage')),
