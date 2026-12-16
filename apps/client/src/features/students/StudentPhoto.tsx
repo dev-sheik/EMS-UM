@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toPassportJpeg } from '../../lib/image';
 import { errorLines } from '../../lib/errors';
 import { studentsApi } from './api';
+import { askConfirm } from '../../lib/confirm';
 
 interface Props {
   /** The saved student, or null for a student that has not been saved yet. */
@@ -104,7 +105,7 @@ export function StudentPhoto({ studentId, photoUpdatedAt, pending, onPending, di
             <button
               type="button"
               disabled={busy}
-              onClick={() => (pending !== null ? onPending(null) : window.confirm('Remove this photo?') && remove.mutate())}
+              onClick={() => (pending !== null ? onPending(null) : void askConfirm('Remove this photo?', { danger: true }).then((ok) => ok && remove.mutate()))}
               className={`${btn} text-bad`}
             >
               Remove

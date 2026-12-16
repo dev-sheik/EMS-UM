@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { type ProgrammeNode } from '@ems/shared';
+import { askConfirm } from '../../lib/confirm';
 
 interface Props {
   nodes: ProgrammeNode[];
@@ -131,7 +132,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onC
                 {canEdit && canCopyDown(level) && (
                   <button
                     type="button"
-                    onClick={() => window.confirm(`Give every category under "${level.name}" its own details for ${year}, with this level's fees?`) && onCopyDown(level.id)}
+                    onClick={() => void askConfirm(`Give every category under "${level.name}" its own details for ${year}, with this level's fees?`).then((ok) => ok && onCopyDown(level.id))}
                     className={copyBtn}
                     aria-label={`Bring the categories of ${level.name} into ${year}`}
                     title={`Give every category its own details for ${year}, with this level's fees`}
@@ -165,7 +166,7 @@ export function ProgrammeList({ nodes, selectedId, canEdit, onSelect, onNew, onC
                         {canEdit && canCopyDown(category) && (
                           <button
                             type="button"
-                            onClick={() => window.confirm(`Give every branch under "${category.name}" its own details for ${year}, with this category's fees?`) && onCopyDown(category.id)}
+                            onClick={() => void askConfirm(`Give every branch under "${category.name}" its own details for ${year}, with this category's fees?`).then((ok) => ok && onCopyDown(category.id))}
                             className={copyBtn}
                             aria-label={`Bring the branches of ${category.name} into ${year}`}
                             title={`Give every branch its own details for ${year}, with this category's fees`}

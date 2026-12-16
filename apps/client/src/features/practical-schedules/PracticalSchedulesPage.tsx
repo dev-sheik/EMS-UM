@@ -15,8 +15,10 @@ import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors, splitIssues } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
 import { PracticalCoverSheet } from './PracticalCoverSheet';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -39,11 +41,15 @@ const toInput = (s: PracticalSchedule): PracticalScheduleInput => ({
   internalExaminerId: s.internalExaminerId, externalExaminerId: s.externalExaminerId, strength: s.strength,
 });
 
-function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
+/** Form fields whose validation message is shown beside them. */
+const FIELD_KEYS = new Set(['subjectId', 'batchYear', 'section', 'examDate', 'session', 'fromTime', 'toTime', 'venue', 'regFrom', 'regTo', 'internalExaminerId', 'externalExaminerId', 'strength']);
+
+function Field({ id, label, error, children }: Readonly<{ id: string; label: string; error?: string; children: React.ReactNode }>) {
   return (
     <div>
       <label htmlFor={id} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
@@ -69,6 +75,8 @@ export default function PracticalSchedulesPage() {
   const [form, setForm] = useState<PracticalScheduleInput | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the field they belong to, by field name. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [covers, setCovers] = useState<{ setup: PracticalCoverSetup; schedules: PracticalSchedule[] } | null>(null);
 
@@ -119,9 +127,14 @@ export default function PracticalSchedulesPage() {
       setForm(null);
       setEditingId(null);
       setErrors([]);
+      setFieldErrors({});
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const split = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
+    },
   });
   const remove = useMutation({
     mutationFn: async (id: number) => (await api.delete<PracticalData>(`/practical-schedules/${id}`)).data,
@@ -169,9 +182,19 @@ export default function PracticalSchedulesPage() {
 
   const set = <K extends keyof PracticalScheduleInput>(key: K, value: PracticalScheduleInput[K]) => {
     setSaved(false);
+    // Editing a field (or one the checks of another depend on) clears its message.
+    setFieldErrors((old) => {
+      const rest = { ...old };
+      delete rest[key];
+      if (key === 'regFrom') delete rest.regTo;
+      if (key === 'fromTime') delete rest.toTime;
+      if (key === 'internalExaminerId') delete rest.externalExaminerId;
+      return rest;
+    });
     setForm((f) => (f ? { ...f, [key]: value } : f));
   };
   const cancel = () => {
+    setFieldErrors({});
     setForm(null);
     setEditingId(null);
     setErrors([]);
@@ -189,6 +212,7 @@ export default function PracticalSchedulesPage() {
     setEditingId(s.id);
     setSaved(false);
     setErrors([]);
+    setFieldErrors({});
     setDialogBranch(s.branchId);
     setForm(toInput(s));
   };
@@ -196,9 +220,12 @@ export default function PracticalSchedulesPage() {
     if (!form) return;
     const parsed = practicalScheduleSchema.safeParse(form);
     if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => i.message));
+      const split = splitIssues(parsed.error.issues, FIELD_KEYS);
+      setFieldErrors(split.fields);
+      setErrors(split.general);
       return;
     }
+    setFieldErrors({});
     save.mutate(parsed.data);
   };
 
@@ -384,7 +411,7 @@ export default function PracticalSchedulesPage() {
                     {(screen.data?.branches ?? []).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </Field>
-                <Field id="pr-f-batch" label="Batch">
+                <Field id="pr-f-batch" error={fieldErrors.batchYear} label="Batch">
                   <select
                     id="pr-f-batch"
                     className={inputCls}
@@ -400,7 +427,7 @@ export default function PracticalSchedulesPage() {
                 </Field>
               </div>
               <div className="col-span-full">
-                <Field id="pr-f-course" label="Course">
+                <Field id="pr-f-course" error={fieldErrors.subjectId} label="Course">
                   <select id="pr-f-course" className={`${inputCls} truncate`} value={form.subjectId || ''} onChange={(e) => set('subjectId', Number(e.target.value))}>
                     <option value="">Choose…</option>
                     {subjects
@@ -409,38 +436,38 @@ export default function PracticalSchedulesPage() {
                   </select>
                 </Field>
               </div>
-              <Field id="pr-f-section" label="Section (blank = all)">
+              <Field id="pr-f-section" error={fieldErrors.section} label="Section (blank = all)">
                 <input id="pr-f-section" list="pr-sections" className={inputCls} maxLength={20} value={form.section} onChange={(e) => set('section', e.target.value)} />
                 <datalist id="pr-sections">{(screen.data?.sections ?? []).map((s) => <option key={s} value={s} />)}</datalist>
               </Field>
-              <Field id="pr-f-date" label="Date"><input id="pr-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
-              <Field id="pr-f-session" label="Session">
+              <Field id="pr-f-date" error={fieldErrors.examDate} label="Date"><input id="pr-f-date" type="date" className={inputCls} value={form.examDate} onChange={(e) => set('examDate', e.target.value)} /></Field>
+              <Field id="pr-f-session" error={fieldErrors.session} label="Session">
                 <select id="pr-f-session" className={inputCls} value={form.session} onChange={(e) => set('session', e.target.value as PracticalScheduleInput['session'])}>
                   {EXAM_SESSIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
                 </select>
               </Field>
               <div className="col-span-full grid grid-cols-2 gap-x-4">
-                <Field id="pr-f-from" label="From"><input id="pr-f-from" type="time" className={inputCls} value={form.fromTime} onChange={(e) => set('fromTime', e.target.value)} /></Field>
-                <Field id="pr-f-to" label="To"><input id="pr-f-to" type="time" className={inputCls} value={form.toTime} onChange={(e) => set('toTime', e.target.value)} /></Field>
+                <Field id="pr-f-from" error={fieldErrors.fromTime} label="From"><input id="pr-f-from" type="time" className={inputCls} value={form.fromTime} onChange={(e) => set('fromTime', e.target.value)} /></Field>
+                <Field id="pr-f-to" error={fieldErrors.toTime} label="To"><input id="pr-f-to" type="time" className={inputCls} value={form.toTime} onChange={(e) => set('toTime', e.target.value)} /></Field>
               </div>
               <div className="col-span-full">
-                <Field id="pr-f-venue" label="Venue"><input id="pr-f-venue" className={inputCls} maxLength={100} value={form.venue} onChange={(e) => set('venue', e.target.value)} /></Field>
+                <Field id="pr-f-venue" error={fieldErrors.venue} label="Venue"><input id="pr-f-venue" className={inputCls} maxLength={100} value={form.venue} onChange={(e) => set('venue', e.target.value)} /></Field>
               </div>
-              <Field id="pr-f-regfrom" label="Reg. no. from"><input id="pr-f-regfrom" className={inputCls} maxLength={30} value={form.regFrom} onChange={(e) => set('regFrom', e.target.value)} /></Field>
-              <Field id="pr-f-regto" label="Reg. no. to"><input id="pr-f-regto" className={inputCls} maxLength={30} value={form.regTo} onChange={(e) => set('regTo', e.target.value)} /></Field>
-              <Field id="pr-f-internal" label="Internal examiner">
+              <Field id="pr-f-regfrom" error={fieldErrors.regFrom} label="Reg. no. from"><input id="pr-f-regfrom" className={inputCls} maxLength={30} value={form.regFrom} onChange={(e) => set('regFrom', e.target.value)} /></Field>
+              <Field id="pr-f-regto" error={fieldErrors.regTo} label="Reg. no. to"><input id="pr-f-regto" className={inputCls} maxLength={30} value={form.regTo} onChange={(e) => set('regTo', e.target.value)} /></Field>
+              <Field id="pr-f-internal" error={fieldErrors.internalExaminerId} label="Internal examiner">
                 <select id="pr-f-internal" className={inputCls} value={form.internalExaminerId ?? ''} onChange={(e) => set('internalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
                   <option value="">None</option>
                   {internalStaff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
                 </select>
               </Field>
-              <Field id="pr-f-external" label="External examiner">
+              <Field id="pr-f-external" error={fieldErrors.externalExaminerId} label="External examiner">
                 <select id="pr-f-external" className={inputCls} value={form.externalExaminerId ?? ''} onChange={(e) => set('externalExaminerId', e.target.value === '' ? null : Number(e.target.value))}>
                   <option value="">None</option>
                   {externalStaff.map((s) => <option key={s.id} value={s.id}>{s.name}{s.designation ? `, ${s.designation}` : ''}</option>)}
                 </select>
               </Field>
-              <Field id="pr-f-strength" label="Strength (blank = count)">
+              <Field id="pr-f-strength" error={fieldErrors.strength} label="Strength (blank = count)">
                 <AmountInput id="pr-f-strength" decimals={0} className={inputCls} value={form.strength} onChange={(v) => set('strength', v)} />
               </Field>
             </fieldset>
@@ -448,7 +475,7 @@ export default function PracticalSchedulesPage() {
         </div>
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line bg-surface px-4 py-3">
           {editingId !== null && canEdit && (
-            <button type="button" className={`${plain} text-bad`} onClick={() => window.confirm('Remove this sitting?') && remove.mutate(editingId)}>Remove</button>
+            <button type="button" className={`${plain} text-bad`} onClick={() => void askConfirm('Remove this sitting?', { danger: true }).then((ok) => ok && remove.mutate(editingId))}>Remove</button>
           )}
           <button type="button" className={plain} onClick={cancel}>Cancel</button>
           {canEdit && <button type="button" className={`${btn} ${primary}`} onClick={submit} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>}

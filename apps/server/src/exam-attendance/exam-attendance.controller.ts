@@ -43,10 +43,10 @@ export class ExamAttendanceController {
   @RequireAccess('end-semester-attendance', 'READ')
   @Header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   @Header('Content-Disposition', 'attachment; filename="exam-attendance.xlsx"')
-  async export(@Query('cycleId') cycleId?: string, @Query('qpCode') qpCode?: string, @Query('kind') kind?: string, @Query('hallId') hallId?: string): Promise<StreamableFile> {
+  async export(@Query('cycleId') cycleId?: string, @Query('qpCode') qpCode?: string, @Query('hallId') hallId?: string): Promise<StreamableFile> {
     const id = positiveInt(cycleId);
     if (id === undefined || !qpCode) throw new BadRequestException('Choose the exam cycle and question paper first.');
-    return new StreamableFile(await this.attendance.export(id, qpCode, kind === 'labels' ? 'labels' : 'absentees', positiveInt(hallId) ?? null));
+    return new StreamableFile(await this.attendance.export(id, qpCode, positiveInt(hallId) ?? null));
   }
 
   @Get()

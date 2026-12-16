@@ -47,62 +47,40 @@ export interface PaperFeeInput {
   category: SubjectCategory;
   /** The student's admission quota (students.admissionQuota). The 7.5 quota pays no regular, improvement, application or other fee: only the additional arrear fee per arrear paper. */
   quota?: string | null;
-  /** The subject's own exam fee (Setup → Subjects); blank or zero means it has none. */
+  /** The subject's exam fee (Setup → Subjects → Credit and fee configuration). Required on the subject; zero is a real fee of nothing. */
   examFee?: number | null;
-  /** The subject's own arrear fee; blank or zero means it has none. */
+  /** The subject's arrear fee. Required on the subject; zero is a real fee of nothing. */
   arrearFee?: number | null;
 }
 
+export interface PaperFee {
+  amount: number;
+  /** Programme fees that were needed but are not set up (they count as zero). */
+  missing: (keyof ApplicationFees)[];
+  /** True when the subject's own fee for this paper is not set (a subject saved before the fees were required): it counts as zero. */
+  noSubjectFee: boolean;
+}
+
 /**
- * What one paper costs, and which programme fees were needed but are not set up (those count as zero). The subject's
- * own fee comes first; when it has none, the fee structure of the batch's programme (Setup → Programmes & Branches).
- * Regular: the subject's exam fee, else the programme fee of its category. Arrear: the subject's arrear fee, else what
- * the paper costs as a regular paper (no additional amount: the college charges an arrear like a first appearance).
- * Improvement / additional course: the subject's exam fee, else the programme's improvement fee.
+ * What one paper costs. The exam fee and the arrear fee come from the subject only (Setup → Subjects → Credit and fee
+ * configuration); there is no fallback to the programme's category fees.
+ * Regular and improvement / additional course: the subject's exam fee. Arrear: the subject's arrear fee.
+ * A subject without the fee needed counts as zero and is reported in `noSubjectFee`.
  *
- * Two exemptions come first (COE): a SWAYAM paper costs nothing of any kind (the subject's own fees are ignored), and a
+ * Two exemptions come first (COE): an NPTEL/SWAYAM paper costs nothing of any kind (the subject's own fees are ignored), and a
  * student of the 7.5 quota pays only the programme's additional fee to arrears per arrear paper (nothing for regular
- * and improvement papers; the subject's own fees and the category fee are ignored).
+ * and improvement papers; the subject's own fees are ignored).
  */
-export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): { amount: number; missing: (keyof ApplicationFees)[] } {
-  const missing = new Set<keyof ApplicationFees>();
-  const need = (key: keyof ApplicationFees): number => {
-    const value = fees[key];
-    if (value === null) missing.add(key);
-    return value ?? 0;
-  };
-  if (paper.category === 'SWAYAM') return { amount: 0, missing: [] };
+export function paperFee(paper: PaperFeeInput, fees: ApplicationFees): PaperFee {
+  if (paper.category === 'SWAYAM') return { amount: 0, missing: [], noSubjectFee: false };
   if (isArrearOnlyQuota(paper.quota)) {
-    const amount = paper.kind === 'ARREAR' ? need('arrearPerPaperFee') : 0;
-    return { amount: Math.round(amount * 100) / 100, missing: [...missing] };
+    if (paper.kind !== 'ARREAR') return { amount: 0, missing: [], noSubjectFee: false };
+    const value = fees.arrearPerPaperFee;
+    return { amount: Math.round((value ?? 0) * 100) / 100, missing: value === null ? ['arrearPerPaperFee'] : [], noSubjectFee: false };
   }
-  const category = (): number => {
-    switch (paper.category) {
-      case 'THEORY':
-        return need('theoryFee');
-      case 'PRACTICAL':
-        return need('practicalRegularFee');
-      case 'THEORY_CUM_PRACTICAL':
-        // Its own programme fee; a structure set up before that fee existed adds the theory and practical fees.
-        return fees.theoryCumPracticalFee ?? need('theoryFee') + need('practicalRegularFee');
-      case 'PROJECT_VIVA':
-        return need('projectVivaFee');
-      case 'INTERNSHIP':
-        return need('internshipFee');
-      default:
-        // Extension activities carry no programme examination fee; a fee set on the subject itself still applies.
-        // (SWAYAM courses never reach here: they cost nothing, see above.)
-        return 0;
-    }
-  };
-  // A subject's fee left blank or at zero (the course list leaves it at 0) means it has none of its own.
-  const examFee = paper.examFee || null;
-  const arrearFee = paper.arrearFee || null;
-  let amount: number;
-  if (paper.kind === 'IMPROVEMENT') amount = examFee ?? need('improvementFee');
-  else if (paper.kind === 'ARREAR') amount = arrearFee ?? examFee ?? category();
-  else amount = examFee ?? category();
-  return { amount: Math.round(amount * 100) / 100, missing: [...missing] };
+  const own = paper.kind === 'ARREAR' ? paper.arrearFee : paper.examFee;
+  const noSubjectFee = own === null || own === undefined;
+  return { amount: Math.round((own ?? 0) * 100) / 100, missing: [], noSubjectFee };
 }
 
 /**

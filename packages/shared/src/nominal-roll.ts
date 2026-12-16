@@ -92,7 +92,7 @@ export interface RollSubject {
   semesterNo: number;
   academicYear: number;
   subjectType: 'COMMON' | 'OPTIONAL';
-  /** What the fee of the paper is worked out from (see `paperFee`): its own fees, else the programme's for its category. */
+  /** What the fee of the paper is worked out from (see `paperFee`): the subject's own exam and arrear fees only. */
   category?: SubjectCategory;
   examFee?: number | null;
   arrearFee?: number | null;
@@ -173,20 +173,6 @@ export interface AddableSubjects {
   semesterNo: number;
   subjects: RollSubject[];
 }
-
-/** An active subject change (the student takes one subject in place of another) on the Nominal Roll edit screen. */
-export interface RollSubjectChange {
-  id: number;
-  semesterNo: number;
-  actual: RollSubject;
-  changed: RollSubject;
-  remarks: string;
-}
-
-export const cancelChangesSchema = z.object({
-  ids: z.array(z.number().int().positive()).min(1, { error: 'Tick the changes to delete' }).max(100),
-});
-export type CancelChangesInput = z.infer<typeof cancelChangesSchema>;
 
 export interface NominalRollScreen extends NominalRollData {
   /** The academic years created under Programmes & Branches, newest first: the choices for "exam held" and "batch". */

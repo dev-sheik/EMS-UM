@@ -12,7 +12,9 @@ import {
 import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors } from '../../lib/errors';
+import { FieldError } from '../../components/FieldError';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 /** Internal tests run within a semester: the year and semester, not the end-semester or supplementary exam. */
@@ -42,6 +44,8 @@ export default function InternalTestTimetablePage() {
   const [edits, setEdits] = useState<Record<number, Edit>>({});
   const [startDate, setStartDate] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown in the cell of the paper they belong to, by subject id. */
+  const [paperErrors, setPaperErrors] = useState<Record<number, string>>({});
   const [saved, setSaved] = useState(false);
 
   const screen = useQuery({ queryKey: ['test-timetable', 'screen'], queryFn: async () => (await api.get<TestTimetableScreen>('/internal-test-timetable/screen')).data });
@@ -71,15 +75,17 @@ export default function InternalTestTimetablePage() {
   const test = start?.tests.find((t) => t.id === query.testId);
   const cycle = start?.cycles.find((c) => c.id === query.cycleId);
 
-  const choose = (next: typeof choice) => {
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+  const choose = async (next: typeof choice) => {
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setChoice({ ...choice, ...next });
     setEdits({});
     setErrors([]);
+    setPaperErrors({});
     setSaved(false);
   };
   const edit = (subjectId: number, patch: Edit) => {
     setSaved(false);
+    setPaperErrors(({ [subjectId]: _gone, ...rest }) => rest);
     setEdits((e) => ({ ...e, [subjectId]: { ...e[subjectId], ...patch } }));
   };
 
@@ -88,6 +94,7 @@ export default function InternalTestTimetablePage() {
     else queryClient.setQueryData(key, result);
     setEdits({});
     setErrors([]);
+    setPaperErrors({});
   };
   const save = useMutation({
     mutationFn: async () =>
@@ -106,7 +113,16 @@ export default function InternalTestTimetablePage() {
       store(result);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      // The server names a paper as "entries.<position>", in the order the papers were sent.
+      const sent = rows.flatMap((r) => r.papers).filter((p) => edits[p.subjectId] !== undefined);
+      const split = splitErrors(error, sent.map((_, i) => `entries.${i}`));
+      setPaperErrors(Object.fromEntries(Object.entries(split.fields).flatMap(([key, message]) => {
+        const paper = sent[Number(key.split('.')[1])];
+        return paper ? [[paper.subjectId, message]] : [];
+      })));
+      setErrors(split.general);
+    },
   });
   const clear = useMutation({
     mutationFn: async () => (await api.delete<TestTimetableData>('/internal-test-timetable', { params: query })).data,
@@ -130,9 +146,9 @@ export default function InternalTestTimetablePage() {
   });
 
   /** Gives paper number n the n-th working day from the start date (the same for every branch), forenoon unless already set. */
-  const fill = () => {
+  const fill = async () => {
     if (startDate === '') return;
-    if (hasDates && !window.confirm('Replace the dates already set for these papers?')) return;
+    if (hasDates && !(await askConfirm('Replace the dates already set for these papers?'))) return;
     const days = workingDays(startDate, columns, new Set((data?.holidays ?? []).filter((h) => h.isFullDay).map((h) => h.date)));
     setSaved(false);
     setEdits((current) => {
@@ -171,11 +187,11 @@ export default function InternalTestTimetablePage() {
                 type="button"
                 className={plain}
                 disabled={dirty || clear.isPending || !hasDates}
-                onClick={() => window.confirm('Clear every date and session shown?') && clear.mutate()}
+                onClick={() => void askConfirm('Clear every date and session shown?', { danger: true }).then((ok) => ok && clear.mutate())}
               >
                 Clear Ex.Date
               </button>
-              <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setEdits({}), setErrors([]))}>Cancel</button>
+              <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setEdits({}), setErrors([]), setPaperErrors({}))}>Cancel</button>
               <button type="button" className={`${btn} ${primary}`} disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
             </>
           )}
@@ -268,6 +284,7 @@ export default function InternalTestTimetablePage() {
                                 {p.examDate.split('-').reverse().join('-')} {EXAM_SESSIONS.find((s) => s.value === p.session)?.label}
                               </div>
                               {holiday && <div className="text-xs text-warn print:hidden">Holiday: {holiday}</div>}
+                              <FieldError message={paperErrors[p.subjectId]} />
                             </td>
                           );
                         })}

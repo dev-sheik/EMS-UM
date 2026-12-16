@@ -15,6 +15,7 @@ import {
 import { AmountInput } from '../../components/AmountInput';
 import { StatusBadge } from '../../components/MasterDetail';
 import { api } from '../../lib/api';
+import { askConfirm } from '../../lib/confirm';
 import { errorLines } from '../../lib/errors';
 import { BookReference, StickerSheets } from './DummyPrint';
 
@@ -158,7 +159,7 @@ export default function DummyNumberingPage() {
     }
   };
 
-  const assign = (mode: DummyMode) => {
+  const assign = async (mode: DummyMode) => {
     if (students.length === 0) return;
     if (fromValue === null || fromValue < 1) {
       setErrors(['Enter the starting number (From) first.']);
@@ -179,7 +180,7 @@ export default function DummyNumberingPage() {
       setErrors([`Sequence shuffle gives each ten students a run of ten consecutive numbers and mixes the runs, and ${students.length} students make fewer than two full runs of ten, so it would give the same result as Ordered. Use Random shuffle instead.`]);
       return;
     }
-    if (savedNumbers.length > 0 && preview === null && !window.confirm('This paper already has dummy numbers. Number it again?')) return;
+    if (savedNumbers.length > 0 && preview === null && !(await askConfirm('This paper already has dummy numbers. Number it again?'))) return;
     const result = assignDummyNumbers(students.map((s) => s.studentId), fromValue, mode);
     setPreview(new Map(result.map((r) => [r.studentId, r.dummyNo])));
     setErrors([]);
@@ -271,13 +272,13 @@ export default function DummyNumberingPage() {
                     {screen.data?.autoShuffle ? ' Auto shuffle is on in Exam Settings: Random shuffle is the usual choice.' : ''}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('ORDERED')}>Ordered</button>
-                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('RANDOM')}>Random shuffle</button>
-                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => assign('SEQUENCE')}>Sequence shuffle</button>
+                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => void assign('ORDERED')}>Ordered</button>
+                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => void assign('RANDOM')}>Random shuffle</button>
+                    <button type="button" className={plain} disabled={students.length === 0} onClick={() => void assign('SEQUENCE')}>Sequence shuffle</button>
                     <button type="button" className={`${btn} ${primary}`} disabled={preview === null || save.isPending || shownAll.length !== students.length} onClick={() => save.mutate()}>
                       {save.isPending ? 'Saving…' : 'Save'}
                     </button>
-                    <button type="button" className={`${plain} text-bad`} disabled={savedNumbers.length === 0 || clear.isPending} onClick={() => window.confirm(`Clear the dummy numbers of ${paper.qpCode}?`) && clear.mutate()}>Clear</button>
+                    <button type="button" className={`${plain} text-bad`} disabled={savedNumbers.length === 0 || clear.isPending} onClick={() => void askConfirm(`Clear the dummy numbers of ${paper.qpCode}?`, { danger: true }).then((ok) => ok && clear.mutate())}>Clear</button>
                     <span className="flex-1" />
                     <button type="button" className={plain} disabled={shownAll.length === 0} onClick={() => void print('STICKERS')}>Sticker</button>
                     <button type="button" className={plain} disabled={shownAll.length === 0} onClick={() => void print('BOOKREF')}>Print B.REF</button>

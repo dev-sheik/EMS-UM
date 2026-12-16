@@ -46,6 +46,10 @@ export const examinerAppointmentSchema = z.object({
     .refine((list) => new Set(list.map((d) => `${d.date}|${d.session}`)).size === list.length, { error: 'The same date and session is entered twice' }),
   /** Left empty, the examiner gets every script of the subject. */
   scripts: z.number().int().min(1, { error: 'Scripts must be at least 1' }).max(100000).nullable(),
+}).refine((v) => v.letterDate === '' || v.dates.every((d) => d.date >= v.letterDate), {
+  // The letter's own day is allowed; only earlier dates are refused.
+  error: 'A valuation date cannot be before the letter date',
+  path: ['dates'],
 });
 export type ExaminerAppointmentInput = z.infer<typeof examinerAppointmentSchema>;
 

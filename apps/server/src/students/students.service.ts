@@ -3,6 +3,7 @@ import {
   SENSITIVE_STUDENT_FIELDS,
   STUDENT_PHOTO_MAX_BYTES,
   emptyStudent,
+  isRealDate,
   type StudentCreateInput,
   type StudentDetail,
   type StudentFields,
@@ -24,7 +25,12 @@ function sniffImage(b: Buffer): string | null {
   return null;
 }
 
-const toDate = (value: string): Date | null => (value === '' ? null : new Date(`${value}T00:00:00.000Z`));
+const toDate = (value: string): Date | null => {
+  if (value === '') return null;
+  // The schema already rejects these; this stops a bad date being rolled over (31 Feb → 3 Mar) or reaching the database.
+  if (!isRealDate(value)) throw new BadRequestException(`"${value}" is not a valid date.`);
+  return new Date(`${value}T00:00:00.000Z`);
+};
 const fromDate = (value: Date | null): string => (value === null ? '' : value.toISOString().slice(0, 10));
 
 /** The columns a form can edit, in database form. */
@@ -295,7 +301,7 @@ export class StudentsService {
   /** Admission numbers are always unique; register numbers are unique when one is given. */
   private async assertUnique(input: StudentFields, ignoreId?: number): Promise<void> {
     const notSelf = ignoreId === undefined ? {} : { id: { not: ignoreId } };
-    const sameAdmission = await this.prisma.student.findFirst({ where: { admissionNo: input.admissionNo, ...notSelf }, select: { id: true } });
+    const sameAdmission = await this.prisma.student.findFirst({ where: { admissionNo: { equals: input.admissionNo, mode: 'insensitive' }, ...notSelf }, select: { id: true } });
     if (sameAdmission) throw new ConflictException('That admission number is already used by another student.');
     if (input.registerNo !== '') {
       const sameRegister = await this.prisma.student.findFirst({ where: { registerNo: input.registerNo, ...notSelf }, select: { id: true } });

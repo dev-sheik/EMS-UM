@@ -10,14 +10,14 @@ export const REGISTER_SERIAL_MAX = 99999;
 
 /**
  * Register numbers are given by mode of admission, each from its own range of serials so that the groups never meet:
- * regular from 001, transfer from 201, lateral entry from 301, rejoin from 501, transfer cum rejoin from 901.
+ * regular from 001, lateral entry from 301, rejoin from 501, transfer from 701, transfer cum rejoin from 901.
  * `end` is the last serial of the range (null: no limit).
  */
 export const REGISTER_CATEGORIES = [
   { value: 'REGULAR', label: 'Regular', start: 1, end: 200 },
-  { value: 'TRANSFER', label: 'Transfer', start: 201, end: 300 },
+  { value: 'TRANSFER', label: 'Transfer', start: 701, end: 900 },
   { value: 'LATERAL', label: 'Lateral entry', start: 301, end: 500 },
-  { value: 'REJOIN', label: 'Rejoin', start: 501, end: 900 },
+  { value: 'REJOIN', label: 'Rejoin', start: 501, end: 700 },
   { value: 'TRANSFER_CUM_REJOIN', label: 'Transfer cum rejoin', start: 901, end: null },
 ] as const;
 export type RegisterCategory = (typeof REGISTER_CATEGORIES)[number]['value'];

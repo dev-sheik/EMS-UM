@@ -7,18 +7,26 @@ export interface GradeSheetCourse {
   code: string;
   title: string;
   credits: number | null;
+  /** False for courses whose credits are left out of the CGPA (subjects marked ALC). */
+  inCgpa: boolean;
   grade: string;
   gradePoint: number | null;
   /** For example "Odd semester 2025". */
   passedOn: string;
 }
 
-/** Credits times grade point over credits, for the courses that have credits; null when there are none. */
-export function cgpaOf(courses: Pick<GradeSheetCourse, 'credits' | 'gradePoint'>[], decimals: number): { cgpa: number | null; credits: number } {
+/**
+ * Credits times grade point over credits, for the courses that have credits; null when there are none.
+ * Courses left out of the CGPA (subjects marked ALC) add neither credits nor grade points.
+ */
+export function cgpaOf(
+  courses: (Pick<GradeSheetCourse, 'credits' | 'gradePoint'> & { inCgpa?: boolean })[],
+  decimals: number,
+): { cgpa: number | null; credits: number } {
   let weighted = 0;
   let credits = 0;
   for (const c of courses) {
-    if (c.credits === null || c.credits <= 0 || c.gradePoint === null) continue;
+    if (c.inCgpa === false || c.credits === null || c.credits <= 0 || c.gradePoint === null) continue;
     weighted += c.credits * c.gradePoint;
     credits += c.credits;
   }

@@ -3,19 +3,24 @@ import {
   ADMISSION_QUOTAS,
   BLOOD_GROUPS,
   BOARDING_STATUSES,
+  DOB_MIN,
   HSC_MEDIUMS,
   NCRF_ELIGIBILITIES,
   STUDENT_STATUSES,
   GENDERS,
+  todayIso,
   type LookupOption,
   type StudentFields,
 } from '@ems/shared';
+import { FieldError } from '../../components/FieldError';
 import { ChoiceBoxes } from '../../components/ChoiceBoxes';
 import { LookupField } from '../../components/LookupField';
 import { SectionBar } from '../../components/MasterDetail';
 
 interface Props {
   form: StudentFields;
+  /** Validation messages from the last save, by field name. */
+  fieldErrors: Record<string, string>;
   onChange: (next: StudentFields) => void;
   /** Text next to the heading, for example "2026 · B.E. Civil Engineering". */
   context?: string;
@@ -33,11 +38,12 @@ const grid = 'grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-end gap-
 const tightGrid = 'grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] items-end gap-x-4 gap-y-2.5';
 const toNumber = (v: string): number | null => (v === '' ? null : Number(v));
 
-function Field({ label, htmlFor, children, wide }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean }) {
+function Field({ label, htmlFor, children, wide, error }: { label: string; htmlFor: string; children: React.ReactNode; wide?: boolean; error?: string }) {
   return (
     <div className={wide ? 'col-span-full' : undefined}>
       <label htmlFor={htmlFor} className="mb-0.5 block text-xs text-muted">{label}</label>
       {children}
+      <FieldError message={error} />
     </div>
   );
 }
@@ -48,17 +54,26 @@ type TextKey =
   | 'doorNoStreet' | 'townTaluk' | 'cityDistrict' | 'state' | 'country' | 'pinCode' | 'phone' | 'email'
   | 'aadhaarNo' | 'nameInAadhaar' | 'emisNo' | 'umisNo' | 'nadAbcId' | 'regulation' | 'remarks' | 'specialization';
 
-export function StudentForm({ form, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, photo }: Readonly<Props>) {
+export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHidden, partOneOptions, onAddPartOne, photo }: Readonly<Props>) {
   const set = (change: Partial<StudentFields>) => onChange({ ...form, ...change });
 
-  const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean } = {}) => (
+  const text = (key: TextKey, label: string, max: number, opts: { type?: string; wide?: boolean; upper?: boolean; min?: string; max?: string } = {}) => (
     <Field label={label} htmlFor={`stu-${key}`} wide={opts.wide}>
-      <input id={`stu-${key}`} type={opts.type ?? 'text'} className={inputCls} maxLength={max} value={form[key]} onChange={(e) => set({ [key]: e.target.value })} />
+      <input
+        id={`stu-${key}`}
+        type={opts.type ?? 'text'}
+        className={inputCls}
+        maxLength={max}
+        min={opts.min}
+        max={opts.max}
+        value={form[key]}
+        onChange={(e) => set({ [key]: opts.upper ? e.target.value.toUpperCase() : e.target.value })}
+      />
     </Field>
   );
   const semester = (key: 'semesterAdmitted' | 'statusSemester', label: string) => (
-    <Field label={label} htmlFor={`stu-${key}`}>
-      <input id={`stu-${key}`} type="number" min={1} max={20} className={inputCls} value={form[key] ?? ''} onChange={(e) => set({ [key]: toNumber(e.target.value) })} />
+    <Field label={label} htmlFor={`stu-${key}`} error={fieldErrors[key]}>
+      <input id={`stu-${key}`} aria-invalid={!!fieldErrors[key]} type="number" min={1} max={20} className={inputCls} value={form[key] ?? ''} onChange={(e) => set({ [key]: toNumber(e.target.value) })} />
     </Field>
   );
 
@@ -74,10 +89,10 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
         <div className={`${tightGrid} min-w-[300px] flex-1`}>
           {text('name', 'Full name', 120)}
           {text('initial', 'Initial', 20)}
-          <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} onChange={(gender) => set({ gender })} />
+          <ChoiceBoxes legend="Gender" options={GENDERS} value={form.gender} error={fieldErrors.gender} onChange={(gender) => set({ gender })} />
           {text('nameInTamil', 'Name in Tamil', 200)}
           {text('nameInUnicode', 'Name in Unicode', 200)}
-          <Field label="Blood group" htmlFor="stu-bloodGroup">
+          <Field label="Blood group" htmlFor="stu-bloodGroup" error={fieldErrors.bloodGroup}>
             <select id="stu-bloodGroup" className={inputCls} value={form.bloodGroup} onChange={(e) => set({ bloodGroup: e.target.value })}>
               <option value="">Select…</option>
               {BLOOD_GROUPS.map((g) => (
@@ -85,14 +100,14 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
               ))}
             </select>
           </Field>
-          {text('dateOfBirth', 'Date of birth', 10, { type: 'date' })}
+          {text('dateOfBirth', 'Date of birth', 10, { type: 'date', min: DOB_MIN, max: todayIso() })}
         </div>
         {photo}
       </div>
 
       <SectionBar>Admission and academic identification</SectionBar>
       <div className={tightGrid + ' px-3.5 py-2.5'}>
-        {text('admissionNo', 'Admission no.', 30)}
+        {text('admissionNo', 'Admission no.', 30, { upper: true })}
         {text('admissionDate', 'Admission date', 10, { type: 'date' })}
         {text('rollNo', 'Roll number', 30)}
         {text('section', 'Section', 10)}
@@ -101,9 +116,12 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
 
       <SectionBar>Educational background</SectionBar>
       <div className={grid}>
-        <ChoiceBoxes legend="Medium in HSC" options={HSC_MEDIUMS} value={form.hscMedium} onChange={(hscMedium) => set({ hscMedium })} />
-        <LookupField id="stu-partISelected" label="Part I selected" options={partOneOptions} value={form.partISelectedId}
-          onChange={(partISelectedId) => set({ partISelectedId })} onAdd={onAddPartOne} />
+        <ChoiceBoxes legend="Medium in HSC" options={HSC_MEDIUMS} value={form.hscMedium} error={fieldErrors.hscMedium} onChange={(hscMedium) => set({ hscMedium })} />
+        <div>
+          <LookupField id="stu-partISelected" label="Part I selected" options={partOneOptions} value={form.partISelectedId}
+            onChange={(partISelectedId) => set({ partISelectedId })} onAdd={onAddPartOne} />
+          <FieldError message={fieldErrors.partISelectedId} />
+        </div>
       </div>
 
       <SectionBar>Demographic and community information</SectionBar>
@@ -143,14 +161,14 @@ export function StudentForm({ form, onChange, context, sensitiveHidden, partOneO
 
       <SectionBar>Admission information</SectionBar>
       <div className={grid}>
-        <ChoiceBoxes wide legend="Boarding status" options={BOARDING_STATUSES} value={form.boardingStatus} onChange={(boardingStatus) => set({ boardingStatus })} />
-        <ChoiceBoxes wide legend="Admission quota" options={ADMISSION_QUOTAS} value={form.admissionQuota} onChange={(admissionQuota) => set({ admissionQuota })} />
-        <ChoiceBoxes wide legend="Mode of admission" options={ADMISSION_MODES} value={form.admissionMode} onChange={(admissionMode) => set({ admissionMode })} />
+        <ChoiceBoxes wide legend="Boarding status" options={BOARDING_STATUSES} value={form.boardingStatus} error={fieldErrors.boardingStatus} onChange={(boardingStatus) => set({ boardingStatus })} />
+        <ChoiceBoxes wide legend="Admission quota" options={ADMISSION_QUOTAS} value={form.admissionQuota} error={fieldErrors.admissionQuota} onChange={(admissionQuota) => set({ admissionQuota })} />
+        <ChoiceBoxes wide legend="Mode of admission" options={ADMISSION_MODES} value={form.admissionMode} error={fieldErrors.admissionMode} onChange={(admissionMode) => set({ admissionMode })} />
         {semester('semesterAdmitted', 'Semester number admitted')}
         {text('regulation', 'Regulation', 40)}
-        <ChoiceBoxes wide legend="Status" options={STUDENT_STATUSES} value={form.status} onChange={(status) => set({ status })} />
+        <ChoiceBoxes wide legend="Status" options={STUDENT_STATUSES} value={form.status} error={fieldErrors.status} onChange={(status) => set({ status })} />
         {semester('statusSemester', 'Semester (for the status)')}
-        <ChoiceBoxes wide legend="NCRF eligibility" options={NCRF_ELIGIBILITIES} value={form.ncrfEligibility} onChange={(ncrfEligibility) => set({ ncrfEligibility })} />
+        <ChoiceBoxes wide legend="NCRF eligibility" options={NCRF_ELIGIBILITIES} value={form.ncrfEligibility} error={fieldErrors.ncrfEligibility} onChange={(ncrfEligibility) => set({ ncrfEligibility })} />
         {text('remarks', 'Remarks', 500, { wide: true })}
         {text('specialization', 'Specialization', 120, { wide: true })}
       </div>

@@ -6,7 +6,6 @@ import type {
   NominalRollPrintData,
   NominalRollSaveInput,
   NominalRollScreen,
-  RollSubjectChange,
 } from '@ems/shared';
 import { api } from '../../lib/api';
 
@@ -31,8 +30,6 @@ export const nominalRollApi = {
   /** Subjects of a student's earlier semesters, to add for improvement. */
   addable: async (cycleId: number, studentId: number) => (await api.get<AddableSubjects>('/nominal-roll/addable', { params: { cycleId, studentId } })).data,
   /** A student's active subject changes in the cycle. */
-  changes: async (cycleId: number, studentId: number) => (await api.get<RollSubjectChange[]>('/nominal-roll/changes', { params: { cycleId, studentId } })).data,
-  cancelChanges: async (ids: number[]) => (await api.post<{ cancelled: number }>('/nominal-roll/changes/cancel', { ids })).data,
   saveOptions: async (body: NominalRollOptions) => (await api.put<NominalRollOptions>('/nominal-roll/options', body)).data,
   /** One call saves the whole roll. */
   save: async (body: NominalRollSaveInput) => (await api.put<NominalRollData>('/nominal-roll', body)).data,

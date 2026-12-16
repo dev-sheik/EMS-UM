@@ -11,7 +11,6 @@ import {
   type NominalRollScreen,
   type RegistrationKind,
   type RollStudent,
-  type RollSubjectChange,
 } from '@ems/shared';
 import type { ExamCycle, Student } from '../generated/prisma/client.js';
 import { loadInstitution, loadProgrammeFees } from '../exam-applications/programme-fees.js';
@@ -259,21 +258,6 @@ export class NominalRollService {
       return true;
     });
     return { studentId, semesterNo, subjects: subjects.map(toRollSubject) };
-  }
-
-  /** A student's active subject changes in a cycle (a subject taken in place of the one they were due to take). */
-  async changes(cycleId: number, studentId: number): Promise<RollSubjectChange[]> {
-    const rows = await this.prisma.studentSubjectChange.findMany({
-      where: { cycleId, studentId, status: 'ACTIVE' },
-      include: { actualSubject: true, changedSubject: true },
-      orderBy: [{ semesterNo: 'asc' }, { createdAt: 'asc' }],
-    });
-    return rows.map((c) => ({ id: c.id, semesterNo: c.semesterNo, actual: toRollSubject(c.actualSubject), changed: toRollSubject(c.changedSubject), remarks: c.remarks }));
-  }
-
-  /** Deletes subject changes: each student goes back to the subject they were due to take, on the stored roll too. */
-  async cancelChanges(ids: number[], actorId: number): Promise<void> {
-    for (const id of ids) await this.studentSubjects.cancelChange(id, actorId);
   }
 
   /** The heading, programme and photos for the printed roll of a batch and branch. */

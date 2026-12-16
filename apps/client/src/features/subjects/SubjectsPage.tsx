@@ -16,12 +16,20 @@ import { ExportAllIcon, ExportIcon, ImportIcon, MigrateIcon, type RailAction } f
 import { MasterDetail } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { downloadBlob, fileSlug } from '../../lib/download';
-import { errorLines } from '../../lib/errors';
+import { errorLines, splitErrors } from '../../lib/errors';
 import { subjectsApi } from './api';
 import { SubjectForm } from './SubjectForm';
 import { SubjectImportDialog } from './SubjectImportDialog';
 import { SubjectMigrationDialog } from './SubjectMigrationDialog';
 import { SubjectList } from './SubjectList';
+import { askConfirm } from '../../lib/confirm';
+
+const FIELD_KEYS = new Set([
+  'semesterNo', 'partNo', 'serialNo', 'paperNo', 'code', 'aliasName', 'name', 'subjectType', 'regulation', 'category', 'prescribedHours',
+  'labExperiments', 'components', 'internalMax', 'internalMin', 'externalMax', 'externalMin', 'totalMax', 'totalMin', 'externalValuationMax',
+  'onlineExamMax', 'valuationMode', 'ignoreInSemester', 'lectureHours', 'tutorialHours', 'practicalHours', 'credits', 'examFee', 'arrearFee',
+  'reattempt', 'outcomes', 'boardId', 'departmentId',
+]);
 
 type Selection = { type: 'subject'; id: number } | { type: 'new' };
 
@@ -42,6 +50,7 @@ export default function SubjectsPage() {
   const [filter, setFilter] = useState<{ year?: number; branchId?: number; semester: number | null }>({ semester: null });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
   const [importing, setImporting] = useState(false);
   const [migrating, setMigrating] = useState(false);
@@ -111,6 +120,7 @@ export default function SubjectsPage() {
     void queryClient.invalidateQueries({ queryKey: ['subjects'] });
     setSelection(id === null ? null : { type: 'subject', id });
     setErrors([]);
+    setFieldErrors({});
   };
 
   const save = useMutation({
@@ -122,7 +132,11 @@ export default function SubjectsPage() {
       afterChange(result.id);
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      const { fields, general } = splitErrors(error, FIELD_KEYS);
+      setFieldErrors(fields);
+      setErrors(general);
+    },
   });
   const clone = useMutation({
     mutationFn: () => subjectsApi.clone(selectedId as number),
@@ -139,14 +153,15 @@ export default function SubjectsPage() {
   });
   const busy = save.isPending || clone.isPending || remove.isPending;
 
-  const confirmDiscard = () => !dirty || window.confirm('Discard your unsaved changes?');
+  const confirmDiscard = async () => !dirty || (await askConfirm('Discard your unsaved changes?'));
   const reset = (next: Selection | null) => {
     setSelection(next);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
-  const changeFilter = (change: Partial<typeof filter>) => {
-    if (!confirmDiscard()) return;
+  const changeFilter = async (change: Partial<typeof filter>) => {
+    if (!(await confirmDiscard())) return;
     setFilter({ ...filter, ...change });
     reset(null);
   };
@@ -168,8 +183,8 @@ export default function SubjectsPage() {
     }
   };
   const menuActions: RailAction[] = [
-    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => confirmDiscard() && setImporting(true) }] : []),
-    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => confirmDiscard() && setMigrating(true) }] : []),
+    ...(canEdit ? [{ key: 'import', label: 'Import subjects from Excel', icon: ImportIcon, onClick: () => void confirmDiscard().then((ok) => ok && setImporting(true)) }] : []),
+    ...(canEdit ? [{ key: 'migrate', label: 'Migrate subjects to another year / course', icon: MigrateIcon, onClick: () => void confirmDiscard().then((ok) => ok && setMigrating(true)) }] : []),
     // Reading subjects needs only Read access, so anyone who can open the screen can export.
     ...(branchId !== null
       ? [{ key: 'export-branch', label: 'Export this branch to Excel', icon: ExportIcon, disabled: exporting, onClick: () => void runExport(false) }]
@@ -195,7 +210,7 @@ export default function SubjectsPage() {
           {canEdit && branchId !== null && (
             <button
               type="button"
-              onClick={() => confirmDiscard() && reset({ type: 'new' })}
+              onClick={() => void confirmDiscard().then((ok) => ok && reset({ type: 'new' }))}
               className="rounded border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:border-brand-2"
             >
               New subject
@@ -218,7 +233,7 @@ export default function SubjectsPage() {
           subjects={subjects}
           selectedId={selectedId}
           loading={screen.isLoading || listQuery.isFetching}
-          onSelect={(id) => confirmDiscard() && reset({ type: 'subject', id })}
+          onSelect={(id) => void confirmDiscard().then((ok) => ok && reset({ type: 'subject', id }))}
         />
       }
       focusFirstOn={isNew ? selection : null}
@@ -235,14 +250,14 @@ export default function SubjectsPage() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => window.confirm(`Delete "${record?.name}"? This cannot be undone.`) && remove.mutate()}
+                  onClick={() => void askConfirm(`Delete "${record?.name}"? This cannot be undone.`, { danger: true }).then((ok) => ok && remove.mutate())}
                   className={`${btn} border-line bg-surface text-bad`}
                 >
                   Delete
                 </button>
               </>
             )}
-            <button type="button" disabled={!dirty || busy} onClick={() => setForm(initial)} className={`${btn} border-line bg-surface text-fg`}>
+            <button type="button" disabled={!dirty || busy} onClick={() => { setForm(initial); setErrors([]); setFieldErrors({}); }} className={`${btn} border-line bg-surface text-fg`}>
               Cancel
             </button>
             <button type="button" disabled={!dirty || busy} onClick={() => save.mutate()} className={`${btn} border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface`}>
@@ -267,7 +282,14 @@ export default function SubjectsPage() {
       ) : (
         // A read-only user sees the data but cannot change it.
         <fieldset disabled={!canEdit} className="contents">
-          <SubjectForm key={initialKey} form={form} onChange={(next) => { setForm(next); setSaved(false); }} context={context}
+          <SubjectForm key={initialKey} form={form} fieldErrors={fieldErrors}
+            onChange={(next) => {
+              // Editing a field clears the message under it.
+              const changed = Object.keys(fieldErrors).filter((k) => JSON.stringify(form[k as keyof SubjectFields]) !== JSON.stringify(next[k as keyof SubjectFields]));
+              if (changed.length > 0) setFieldErrors(Object.fromEntries(Object.entries(fieldErrors).filter(([k]) => !changed.includes(k))));
+              setForm(next);
+              setSaved(false);
+            }} context={context}
             boards={boards} departments={departments} staff={staff}
             onAddBoard={addToList('boards', subjectsApi.addBoard)}
             onAddDepartment={addToList('departments', subjectsApi.addDepartment)}

@@ -14,6 +14,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
+import { askConfirm } from '../../lib/confirm';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -63,10 +64,10 @@ export default function IndividualMarkEntryPage() {
       setErrors(errorLines(error));
     },
   });
-  const get = (event: FormEvent) => {
+  const get = async (event: FormEvent) => {
     event.preventDefault();
     if (cycleId === null || query.trim() === '') return;
-    if (Object.keys(edits).length > 0 && !window.confirm('Discard your unsaved changes?')) return;
+    if (Object.keys(edits).length > 0 && !(await askConfirm('Discard your unsaved changes?'))) return;
     const q = { cycleId, q: query.trim() };
     setAsked(q);
     find.mutate(q);

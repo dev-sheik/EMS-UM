@@ -83,6 +83,7 @@ export class ExamApplicationsService {
     const wanted = (kindOfEntry: RegistrationKind) =>
       filter.kind === 'BOTH' || (filter.kind === 'REGULAR' ? kindOfEntry === 'REGULAR' : kindOfEntry !== 'REGULAR');
     const missingAll = new Set<keyof ApplicationFees>();
+    const noSubjectFee = new Set<string>();
 
     const forms: ApplicationForm[] = [];
     for (const rs of roll.students) {
@@ -96,6 +97,7 @@ export class ExamApplicationsService {
             fees,
           );
           for (const m of fee.missing) missingAll.add(m);
+          if (fee.noSubjectFee) noSubjectFee.add(subject.code);
           return {
             subjectId: subject.id,
             semesterNo: subject.semesterNo,
@@ -161,7 +163,12 @@ export class ExamApplicationsService {
       rollExists: true,
       rates: fees,
       forms,
-      warnings: [...missingAll].map((key) => `${FEE_NAME[key]} is not set for ${level}: it counts as zero on the forms.`),
+      warnings: [
+        ...[...missingAll].map((key) => `${FEE_NAME[key]} is not set for ${level}: it counts as zero on the forms.`),
+        ...(noSubjectFee.size > 0
+          ? [`The exam or arrear fee is not set under Setup → Subjects for ${[...noSubjectFee].sort().join(', ')}: it counts as zero on the forms.`]
+          : []),
+      ],
     };
   }
 

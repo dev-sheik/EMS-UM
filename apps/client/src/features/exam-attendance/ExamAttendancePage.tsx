@@ -13,7 +13,7 @@ import { StatusBadge } from '../../components/MasterDetail';
 import { useAccess } from '../../lib/access';
 import { api } from '../../lib/api';
 import { errorLines } from '../../lib/errors';
-import { AttendanceReport, BarcodeLabels } from './AttendancePrint';
+import { AttendanceReport } from './AttendancePrint';
 
 const SEMESTER = { ODD: 'Odd semester', EVEN: 'Even semester' } as const;
 const TERM = { END_SEMESTER: 'End semester', SUPPLEMENTARY: 'Supplementary' } as const;
@@ -26,7 +26,7 @@ const plain = `${btn} border-line bg-surface text-fg`;
 const primary =
   'border-brand bg-brand text-brand-fg hover:bg-brand-2 disabled:border-line disabled:bg-surface disabled:text-muted disabled:opacity-100! disabled:hover:bg-surface';
 
-type PrintKind = 'REPORT' | 'ABSENTEES' | 'LABELS';
+type PrintKind = 'REPORT' | 'ABSENTEES';
 
 function Field({ id, label, children }: Readonly<{ id: string; label: string; children: React.ReactNode }>) {
   return (
@@ -85,6 +85,8 @@ export default function ExamAttendancePage() {
   const absentees = students.filter((s) => !s.present);
   const hasSeats = halls.length > 0;
   const dirty = absent !== null;
+  // Attendance not taken yet: everyone shows as present, and that can be saved as it is.
+  const canSave = dirty || (studentsQuery.data?.taken === false && (studentsQuery.data?.students.length ?? 0) > 0);
 
   const choosePaper = (code: string) => {
     setQpCode(code);
@@ -92,6 +94,8 @@ export default function ExamAttendancePage() {
     setAbsent(null);
     setErrors([]);
     setSaved(false);
+    // On a long list the attendance panel may be out of view; bring it up.
+    document.getElementById('attendance-panel')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   const toggle = (id: number) => {
     setSaved(false);
@@ -117,13 +121,13 @@ export default function ExamAttendancePage() {
     onError: (error) => setErrors(errorLines(error)),
   });
   const download = useMutation({
-    mutationFn: async (kind: 'absentees' | 'labels') =>
-      (await api.get<Blob>('/exam-attendance/export', { params: { cycleId, qpCode: paper?.qpCode, kind, ...(hallFilter !== null && { hallId: hallFilter }) }, responseType: 'blob' })).data,
-    onSuccess: (blob, kind) => {
+    mutationFn: async () =>
+      (await api.get<Blob>('/exam-attendance/export', { params: { cycleId, qpCode: paper?.qpCode, ...(hallFilter !== null && { hallId: hallFilter }) }, responseType: 'blob' })).data,
+    onSuccess: (blob) => {
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = kind === 'labels' ? 'bc-labels.xlsx' : 'absentees.xlsx';
+      link.download = 'absentees.xlsx';
       link.click();
       URL.revokeObjectURL(url);
     },
@@ -143,7 +147,7 @@ export default function ExamAttendancePage() {
   }, [printing]);
   const print = async (kind: PrintKind) => {
     try {
-      const setup = kind === 'LABELS' ? null : (await api.get<DummySetup>('/exam-attendance/setup', { params: { cycleId } })).data;
+      const setup = (await api.get<DummySetup>('/exam-attendance/setup', { params: { cycleId } })).data;
       setPrinting({ kind, setup });
     } catch (error) {
       setErrors(errorLines(error));
@@ -188,9 +192,9 @@ export default function ExamAttendancePage() {
             {papers.length === 0 ? (
               <p className="p-4 text-muted">{loaded.isFetching ? 'Loading…' : emptyText}</p>
             ) : (
-              <div className="min-h-0 overflow-auto">
+              <div className="min-h-0 max-h-[calc(100vh-16rem)] overflow-auto">
                 <table className="w-full min-w-[480px] border-collapse text-[13px]">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-surface">
                     <tr className="text-left text-xs">
                       {['Q.P. code', 'Subject name', 'Date', 'Reg.', 'Pres.', 'Abs.'].map((h) => <th key={h} className="px-2 py-1.5 font-bold">{h}</th>)}
                     </tr>
@@ -212,7 +216,7 @@ export default function ExamAttendancePage() {
             )}
           </section>
 
-          <section aria-label="Attendance" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
+          <section id="attendance-panel" aria-label="Attendance" className="flex min-w-0 flex-col rounded border border-line bg-surface lg:max-h-full">
             <div className="flex min-h-9 items-center gap-2 rounded-t border-b border-line bg-tint px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-tint-fg">
               <span>{paper ? `Attendance · ${paper.qpCode}` : 'Attendance'}</span>
               <span className="flex-1" />
@@ -220,7 +224,7 @@ export default function ExamAttendancePage() {
               {canEdit && (
                 <span className="flex gap-2 normal-case tracking-normal">
                   <button type="button" className={plain} disabled={!dirty || save.isPending} onClick={() => (setAbsent(null), setErrors([]))}>Cancel</button>
-                  <button type="button" className={`${btn} ${primary}`} disabled={!dirty || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
+                  <button type="button" className={`${btn} ${primary}`} disabled={!canSave || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</button>
                 </span>
               )}
             </div>
@@ -251,9 +255,7 @@ export default function ExamAttendancePage() {
                   <div className="flex flex-wrap gap-2 print:hidden">
                     <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('REPORT')} title={dirty ? 'Save first to print' : undefined}>Print Attendance Report</button>
                     <button type="button" className={plain} disabled={absentees.length === 0 || dirty} onClick={() => void print('ABSENTEES')}>Print Absentees</button>
-                    <button type="button" className={plain} disabled={absentees.length === 0 || dirty || download.isPending} onClick={() => download.mutate('absentees')}>Export Absentees</button>
-                    <button type="button" className={plain} disabled={students.length === 0 || dirty} onClick={() => void print('LABELS')}>Print BC Label</button>
-                    <button type="button" className={plain} disabled={students.length === 0 || dirty || download.isPending} onClick={() => download.mutate('labels')}>Export BC Label</button>
+                    <button type="button" className={plain} disabled={absentees.length === 0 || dirty || download.isPending} onClick={() => download.mutate()}>Export Absentees</button>
                   </div>
 
                   {errors.length > 0 && (
@@ -330,11 +332,7 @@ export default function ExamAttendancePage() {
 
       {printing && paper && (
         <div className="page-application hidden print:block">
-          {printing.kind === 'LABELS' ? (
-            <BarcodeLabels paper={paper} students={students.filter((s) => s.present)} />
-          ) : (
-            printing.setup && <AttendanceReport setup={printing.setup} paper={paper} students={students} absenteesOnly={printing.kind === 'ABSENTEES'} hallName={hallName} />
-          )}
+          {printing.setup && <AttendanceReport setup={printing.setup} paper={paper} students={students} absenteesOnly={printing.kind === 'ABSENTEES'} hallName={hallName} />}
         </div>
       )}
     </>

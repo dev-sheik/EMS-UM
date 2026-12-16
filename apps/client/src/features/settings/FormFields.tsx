@@ -1,12 +1,15 @@
 import { useRef, useState } from 'react';
 import type { SettingDef, SettingGroup, SettingValue } from '@ems/shared';
 import { SectionBar } from '../../components/MasterDetail';
+import { FieldError } from '../../components/FieldError';
 import { toPngDataUrl } from '../../lib/image';
 
 interface Props {
   group: SettingGroup;
   draft: Record<string, SettingValue>;
   onChange: (key: string, value: SettingValue) => void;
+  /** Validation messages by setting key. */
+  errors?: Record<string, string>;
 }
 
 const inputCls = 'w-full rounded border border-line bg-surface px-2.5 py-1.5';
@@ -166,7 +169,7 @@ function Control({ def, value, onChange }: { def: SettingDef; value: SettingValu
 }
 
 /** Draws a settings group straight from its definition in @ems/shared. */
-export function FormFields({ group, draft, onChange }: Props) {
+export function FormFields({ group, draft, onChange, errors = {} }: Props) {
   return (
     <>
       {group.sections.map((section, index) => (
@@ -179,6 +182,7 @@ export function FormFields({ group, draft, onChange }: Props) {
                   {def.label}
                 </label>
                 <Control def={def} value={draft[def.key] ?? null} onChange={(v) => onChange(def.key, v)} />
+                <FieldError message={errors[def.key]} />
                 {def.help && <p className="mt-0.5 text-xs text-muted">{def.help}</p>}
               </div>
             ))}

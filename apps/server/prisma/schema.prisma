@@ -258,7 +258,8 @@ model ProgrammeVersion {
   regulationYear Int?
   years          Int?
   semesters      Int?
-  needPartNumber Boolean   @default(false)
+  /// Not asked for in the form; set only when an upload supplies it, otherwise null.
+  needPartNumber Boolean?
   fees           Json?
   valuation      Json?
   termCaptions   Json?

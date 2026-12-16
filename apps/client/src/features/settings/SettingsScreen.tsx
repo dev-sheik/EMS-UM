@@ -11,11 +11,12 @@ import {
   type SettingValue,
 } from '@ems/shared';
 import { MasterDetail } from '../../components/MasterDetail';
-import { errorLines } from '../../lib/errors';
+import { splitErrors } from '../../lib/errors';
 import { settingsApi } from './api';
 import { CyclesPanel } from './CyclesPanel';
 import { FormFields } from './FormFields';
 import { RatesPanel } from './RatesPanel';
+import { askConfirm } from '../../lib/confirm';
 
 const pickValues = (group: SettingGroup, values: Record<string, SettingValue>) =>
   Object.fromEntries(groupFields(group).map((f) => [f.key, values[f.key] ?? null]));
@@ -37,6 +38,8 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
   const [groupId, setGroupId] = useState(groups[0]!.id);
   const group = groups.find((g) => g.id === groupId) ?? groups[0]!;
   const [errors, setErrors] = useState<string[]>([]);
+  /** Validation messages shown beside the setting they belong to, by setting key. */
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState(false);
 
   // The editable copy is reloaded when the group changes or fresh data arrives.
@@ -72,16 +75,24 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
         rates: 'rates' in result ? result.rates : old.rates,
       }));
       setErrors([]);
+      setFieldErrors({});
       setSaved(true);
     },
-    onError: (error) => setErrors(errorLines(error)),
+    onError: (error) => {
+      // The server names a setting as "values.<key>"; the rates table has no fields of its own to show them by.
+      const prefix = 'values.';
+      const split = splitErrors(error, group.kind === 'form' ? groupFields(group).map((f) => prefix + f.key) : []);
+      setFieldErrors(Object.fromEntries(Object.entries(split.fields).map(([key, message]) => [key.slice(prefix.length), message])));
+      setErrors(split.general);
+    },
   });
 
-  const choose = (id: string) => {
+  const choose = async (id: string) => {
     if (id === groupId) return;
-    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    if (dirty && !(await askConfirm('Discard your unsaved changes?'))) return;
     setGroupId(id);
     setErrors([]);
+    setFieldErrors({});
     setSaved(false);
   };
 
@@ -122,6 +133,7 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
               onClick={() => {
                 setLoadedKey('');
                 setErrors([]);
+                setFieldErrors({});
               }}
               className="rounded border border-line bg-surface px-3 py-1 text-xs font-medium text-fg disabled:opacity-50"
             >
@@ -165,7 +177,9 @@ export function SettingsScreen({ scope }: { scope: SettingsScope }) {
         <FormFields
           group={group}
           draft={draft}
+          errors={fieldErrors}
           onChange={(key, value) => {
+            setFieldErrors(({ [key]: _gone, ...rest }) => rest);
             setDraft({ ...draft, [key]: value });
             setSaved(false);
           }}

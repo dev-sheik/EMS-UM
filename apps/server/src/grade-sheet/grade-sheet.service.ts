@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import {
   cgpaOf,
   computeResult,
+  countsInCgpa,
   type ExternalCell,
   type GradeSheet,
   type GradeSheetCourse,
@@ -235,7 +236,7 @@ export class GradeSheetService {
           continue;
         }
         const c = cycleOf.get(best.cycleId)!;
-        courses.push({ semesterNo: s.semesterNo, code: s.code, title: s.name, credits: s.credits, grade: best.grade, gradePoint: best.gp, passedOn: `${SEMESTER[c.semester]} ${c.year}` });
+        courses.push({ semesterNo: s.semesterNo, code: s.code, title: s.name, credits: s.credits, inCgpa: countsInCgpa(s.components), grade: best.grade, gradePoint: best.gp, passedOn: `${SEMESTER[c.semester]} ${c.year}` });
       }
       courses.sort((a, b) => a.semesterNo - b.semesterNo || a.code.localeCompare(b.code));
       const last = cycles[lastCycle];
