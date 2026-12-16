@@ -8,7 +8,7 @@ export function StudentImportDialog({ open, onClose }: { open: boolean; onClose:
       open={open}
       onClose={onClose}
       title="Import students from Excel"
-      intro="Each row of the sheet is one student. The first row holds the column names. The branch comes from the Major column (the branch code). The file is checked first; nothing is saved until you choose Import."
+      intro="Add many students at once from an Excel file. Nothing is saved until you click Import."
       noun="students"
       invalidateKey="students"
       upload={studentsApi.importFile}

@@ -115,7 +115,7 @@ export function StaffForm({ form, fieldErrors, onChange, context, departments, b
         </Field>
       </div>
 
-      <SectionBar aside="Visible to users with Full access">Address and contact information</SectionBar>
+      <SectionBar >Address and contact information</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {area('collegeAddress', 'College address')}
@@ -161,7 +161,7 @@ export function StaffForm({ form, fieldErrors, onChange, context, departments, b
       <HandlingSubjects rows={form.handling} onChange={(handling) => set({ handling })} years={subjectYears} branches={branches} />
       {fieldErrors.handling && <div className="px-3.5"><FieldError message={fieldErrors.handling} /></div>}
 
-      <SectionBar aside="Visible to users with Full access">Bank information</SectionBar>
+      <SectionBar >Bank information</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {text('bankAccountNumber', 'Bank A/c. number', 40)}

@@ -135,7 +135,7 @@ export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHid
         {text('caste', 'Caste', 60)}
       </div>
 
-      <SectionBar aside="Visible to users with Full access">Parent and contact information</SectionBar>
+      <SectionBar >Parent and contact information</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {text('guardianName', 'Parent / guardian name', 120)}
@@ -152,7 +152,7 @@ export function StudentForm({ form, fieldErrors, onChange, context, sensitiveHid
         {text('email', 'Email address', 120, { type: 'email' })}
       </div>
 
-      <SectionBar aside="Visible to users with Full access">Government and education identification</SectionBar>
+      <SectionBar >Government and education identification</SectionBar>
       {hiddenNote}
       <div className={grid}>
         {text('aadhaarNo', 'Aadhaar number', 20)}

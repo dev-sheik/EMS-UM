@@ -149,7 +149,7 @@ export function ProgrammeForm({ kind, context, parentLabel, form, fieldErrors = 
             </Field>
           </div>
 
-          <SectionBar aside="Amounts are entered by the college">Default exam fee structure</SectionBar>
+          <SectionBar >Default exam fee structure</SectionBar>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))] gap-x-8 gap-y-2 px-3.5 py-3">
             {FEE_FIELDS.map((f) => (
               <div key={f.key}>

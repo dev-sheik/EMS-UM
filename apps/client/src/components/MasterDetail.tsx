@@ -106,7 +106,7 @@ export function MasterDetail({
             onClick={toggle}
             aria-expanded={!collapsed}
             aria-label={collapsed ? 'Expand list' : 'Collapse list'}
-            className="grid size-7 place-items-center rounded border border-transparent hover:border-line hover:bg-surface"
+            className={`grid size-7 shrink-0 place-items-center rounded border border-transparent hover:border-line hover:bg-surface ${collapsed ? 'lg:order-first' : 'order-last'}`}
           >
             {collapsed ? '»' : '«'}
           </button>

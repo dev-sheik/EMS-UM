@@ -13,6 +13,16 @@ import './index.css';
 // Apply the saved palette and mode before the first paint, so the page does not flash.
 applyAppearance(loadAppearance());
 
+// Scrolling the mouse wheel over a focused number box must not change its value.
+document.addEventListener(
+  'wheel',
+  () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement && el.type === 'number') el.blur();
+  },
+  { passive: true },
+);
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Provider store={store}>
