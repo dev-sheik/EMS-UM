@@ -1,8 +1,15 @@
-import type { Article, ArticleLink, ArticleVideo, AdminArticle, AdminArticleRow, Section } from '@shared/types';
+import type { ReferenceDocument, Article, ArticleLink, ArticleVideo, AdminArticle, AdminArticleRow, Section } from '@shared/types';
 import type { ArticleInput, SectionInput, VideoInput } from '@shared/schemas';
 
 /** Every SQL statement of the app lives here, so the route files stay free of SQL. */
 export const queries = {
+  async referenceDocuments(db: D1Database): Promise<ReferenceDocument[]> {
+    const { results } = await db
+      .prepare('SELECT id, slug, title, module, description, generated_url, client_url, sort_order FROM reference_documents ORDER BY sort_order, title')
+      .all<ReferenceDocument>();
+    return results;
+  },
+
   async sectionsWithArticles(db: D1Database): Promise<Section[]> {
     const [secs, arts] = await Promise.all([
       db.prepare('SELECT id, slug, title, summary, sort_order FROM sections ORDER BY sort_order, title').all<Omit<Section, 'articles'>>(),

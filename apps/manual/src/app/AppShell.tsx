@@ -45,6 +45,7 @@ export function AppShell() {
         {sections?.map((s) => (
           <NavLink key={s.id} to={`/s/${s.slug}`} className={() => tab(active?.id === s.id)}>{s.title}</NavLink>
         ))}
+        <NavLink to="/documents" className={({ isActive }) => tab(isActive)}>Documents</NavLink>
       </nav>
       <main className={cn('grid items-start gap-3 p-3', active && 'lg:grid-cols-[26rem_1fr]')}>
         {active && <ArticleList key={active.id} section={active} />}

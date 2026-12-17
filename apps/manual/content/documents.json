@@ -1,0 +1,116 @@
+[
+  {
+    "slug": "exam-application-form",
+    "title": "Examination Application Form",
+    "module": "Exam Preparation → Exam Application Forms",
+    "description": "One form for each student: papers to be written, fee details, barcode and signatures. Printed with \"Print this form\" or \"Print all\"."
+  },
+  {
+    "slug": "nominal-roll",
+    "title": "Nominal Roll",
+    "module": "Exam Preparation → Nominal Roll",
+    "description": "The class roll with student photos, the papers each student registers for, fees payable and a column for the student's signature."
+  },
+  {
+    "slug": "exam-timetable",
+    "title": "Exam Timetable",
+    "module": "Exam Preparation → Exam Timetable",
+    "description": "The examination dates and sessions (FN / AN) of every paper, with question paper codes."
+  },
+  {
+    "slug": "internal-test-timetable",
+    "title": "Internal Test Timetable",
+    "module": "Exam Preparation → Internal Test Timetable",
+    "description": "Dates and sessions of the internal tests."
+  },
+  {
+    "slug": "seating-plan",
+    "title": "Seating Plan: Hall Charts",
+    "module": "Exam Preparation → Seating Plans and Reports",
+    "description": "The seating chart of each exam hall: every seat with its number and the register number of the student seated there. Printed with \"Hall charts\"."
+  },
+  {
+    "slug": "seating-register-list",
+    "title": "Seating Plan: Register List",
+    "module": "Exam Preparation → Seating Plans and Reports",
+    "description": "All students in register number order, with the hall and seat of each. Printed with \"Register list\"."
+  },
+  {
+    "slug": "seating-hall-lists",
+    "title": "Seating Plan: Hall-wise Lists",
+    "module": "Exam Preparation → Seating Plans and Reports",
+    "description": "The students of each hall as a list. Printed with \"Hall-wise lists\"."
+  },
+  {
+    "slug": "end-semester-attendance",
+    "title": "End Semester Attendance Report and Absentees",
+    "module": "Exam Preparation → End Semester Attendance",
+    "description": "The attendance report of an examination session and the list of absentees."
+  },
+  {
+    "slug": "internal-test-attendance",
+    "title": "Internal Test Attendance Report and Answer Booklet Cover Label",
+    "module": "Exam Preparation → Internal Test Attendance",
+    "description": "The attendance report of an internal test and the cover label stuck on each answer booklet."
+  },
+  {
+    "slug": "dummy-numbering-bref",
+    "title": "Dummy Numbering: B.REF Sheets",
+    "module": "Exam Preparation → Dummy Numbering",
+    "description": "The B.REF bundle sheets that link dummy numbers to answer script bundles."
+  },
+  {
+    "slug": "duty-claim-sheet",
+    "title": "Duty Allotment Claim Sheets",
+    "module": "Exam Preparation → Duty Allotments and Claims",
+    "description": "Claim sheets for the examination duties done by each staff member."
+  },
+  {
+    "slug": "examiner-appointment-letter",
+    "title": "Examiner Appointment Letter",
+    "module": "Exam Preparation → Examiner Appointments",
+    "description": "One appointment letter for each examiner appointed."
+  },
+  {
+    "slug": "qp-setter-appointment-letter",
+    "title": "Question Paper Setter Appointment Letter",
+    "module": "Exam Preparation → Question Paper Setting and Receipts",
+    "description": "The appointment letter of a question paper setter. \"Print all appointments\" prints every letter of the papers listed."
+  },
+  {
+    "slug": "practical-cover-sheet",
+    "title": "Practical Exam Cover Sheet",
+    "module": "Exam Preparation → Practical Exam Schedules",
+    "description": "The cover sheet of a practical examination schedule."
+  },
+  {
+    "slug": "grade-sheet",
+    "title": "Consolidated Grade Sheet",
+    "module": "Results → Consolidated Grade Sheet (UG)",
+    "description": "The student's grade sheet. Each print is recorded in the issue register with a serial number; a second print is marked as a duplicate."
+  },
+  {
+    "slug": "internal-marks-sheet",
+    "title": "Internal Marks Sheet",
+    "module": "Exam Preparation → Internal Marks Processing",
+    "description": "The internal marks of the students for printing and signing."
+  },
+  {
+    "slug": "moderation-report",
+    "title": "Moderation Report",
+    "module": "Results → Moderation",
+    "description": "The moderation result saved as a PDF."
+  },
+  {
+    "slug": "student-strength-abstract",
+    "title": "Student Strength Abstract",
+    "module": "Reports → Student Strength Abstract",
+    "description": "The number of students of each programme and branch, boys and girls, with totals."
+  },
+  {
+    "slug": "holiday-list",
+    "title": "Holiday List",
+    "module": "Setup → Holidays",
+    "description": "The holidays of a year, with day and hours. It opens in its own print page; choose Save as PDF."
+  }
+]

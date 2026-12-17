@@ -17,6 +17,7 @@ const routes: Route[] = [
   route('GET', '/sections', pub.listSections),
   route('GET', '/articles/:slug', pub.getArticle),
   route('GET', '/search', pub.search),
+  route('GET', '/documents', pub.listDocuments),
 
   route('GET', '/admin/check', admin.check, true),
   route('GET', '/admin/articles', admin.listArticles, true),

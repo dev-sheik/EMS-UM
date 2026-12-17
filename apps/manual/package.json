@@ -16,7 +16,9 @@
     "content:import:remote": "node scripts/import-content.mjs --remote",
     "db:local": "wrangler d1 migrations apply ems-manual --local",
     "db:remote": "wrangler d1 migrations apply ems-manual --remote",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "documents:sync": "node scripts/documents-sync.mjs",
+    "documents:sync:remote": "node scripts/documents-sync.mjs --remote"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",

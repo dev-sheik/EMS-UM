@@ -49,3 +49,15 @@ export interface ApiError {
   error: string;
   issues?: string[];
 }
+
+/** A printout EMS makes, with the client's original beside it (when one has been added). */
+export interface ReferenceDocument {
+  id: number;
+  slug: string;
+  title: string;
+  module: string;
+  description: string;
+  generated_url: string | null;
+  client_url: string | null;
+  sort_order: number;
+}

@@ -13,3 +13,5 @@ export const search: Handler = async (_req, env, _p, url) => {
   const term = (url.searchParams.get('q') ?? '').trim().slice(0, 80);
   return json(term.length < 2 ? [] : await queries.search(env.DB, term));
 };
+
+export const listDocuments: Handler = async (_req, env) => json(await queries.referenceDocuments(env.DB));
