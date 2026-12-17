@@ -41,6 +41,7 @@ export const MENUS = [
       { key: 'internal-test-settings', code: 'SU-15', name: 'Internal Test Settings', type: 'LEVELED' },
       { key: 'user-privileges', code: 'SU-16', name: 'User Privileges', type: 'TOGGLE' },
       { key: 'academic-masters', code: 'SU-17', name: 'Entity Setting', type: 'LEVELED' },
+      { key: 'documents', code: 'SU-18', name: 'Documents', type: 'LEVELED' },
     ],
   },
   {

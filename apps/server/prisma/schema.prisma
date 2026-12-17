@@ -44,6 +44,7 @@ model User {
   roles              UserRole[]
   access             UserAccess[]
   restrictions       LoginRestriction[]
+  documentFiles      DocumentFile[]
 
   @@map("users")
 }
@@ -1417,4 +1418,39 @@ model SeatingAllotment {
   @@unique([planId, studentId])
   @@unique([planId, hallId, row, column])
   @@map("seating_allotments")
+}
+
+enum DocumentSource {
+  APP_GENERATED
+  CLIENT_ORIGINAL
+}
+
+/// A named document in the register (Setup → Documents). Its files are kept in DocumentFile.
+model Document {
+  id        Int            @id @default(autoincrement())
+  title     String
+  notes     String         @default("")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  files     DocumentFile[]
+
+  @@map("documents")
+}
+
+/// One stored file of a document: what the application produced, or the client's original. The newest of each source is current.
+model DocumentFile {
+  id           Int            @id @default(autoincrement())
+  documentId   Int
+  document     Document       @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  source       DocumentSource
+  fileName     String
+  mimeType     String
+  size         Int
+  data         Bytes
+  uploadedById Int
+  uploadedBy   User           @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+  uploadedAt   DateTime       @default(now())
+
+  @@index([documentId, source, uploadedAt])
+  @@map("document_files")
 }

@@ -1,0 +1,77 @@
+@import 'tailwindcss';
+
+/* Same design tokens as the EMS application (white theme). */
+:root {
+  --h: 214;
+  --s: 58%;
+  --bg: #f4f6f9;
+  --surface: #fff;
+  --surface-2: hsl(var(--h) 24% 97%);
+  --line: hsl(var(--h) 18% 84%);
+  --fg: hsl(var(--h) 30% 14%);
+  --muted: hsl(var(--h) 12% 40%);
+  --brand: hsl(var(--h) var(--s) 30%);
+  --brand-2: hsl(var(--h) var(--s) 38%);
+  --brand-fg: hsl(var(--h) 40% 97%);
+  --tint: hsl(var(--h) 45% 90%);
+  --tint-fg: hsl(var(--h) var(--s) 24%);
+  --sel: hsl(var(--h) 60% 92%);
+  --accent: hsl(38 92% 48%);
+  --ok: hsl(150 55% 30%);
+  --warn: hsl(32 85% 30%);
+  --bad: hsl(5 65% 38%);
+  --bad-bg: hsl(5 70% 92%);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-brand: var(--brand);
+  --color-brand-2: var(--brand-2);
+  --color-brand-fg: var(--brand-fg);
+  --color-tint: var(--tint);
+  --color-tint-fg: var(--tint-fg);
+  --color-sel: var(--sel);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --font-sans: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@layer base {
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+}
+
+/* Article text written in Markdown. */
+.prose-manual h1 { font-size: 1.3rem; font-weight: 600; margin: 0 0 0.75rem; }
+.prose-manual h2 { font-size: 1.05rem; font-weight: 600; color: var(--tint-fg); border-bottom: 1px solid var(--line); padding-bottom: 0.2rem; margin: 1.5rem 0 0.6rem; }
+.prose-manual h3, .prose-manual h4 { font-weight: 600; margin: 1rem 0 0.4rem; }
+.prose-manual p { margin: 0.5rem 0; }
+.prose-manual ul, .prose-manual ol { margin: 0.5rem 0; padding-left: 1.4rem; }
+.prose-manual ul { list-style: disc; } .prose-manual ol { list-style: decimal; }
+.prose-manual li { margin: 0.2rem 0; }
+.prose-manual table { border-collapse: collapse; margin: 1rem 0; }
+.prose-manual th, .prose-manual td { border: 1px solid var(--line); padding: 0.4rem 0.7rem; text-align: left; vertical-align: top; }
+.prose-manual th { background: var(--tint); }
+.prose-manual code { font-family: var(--font-mono); font-size: 0.85em; background: var(--surface-2); border: 1px solid var(--line); padding: 0 0.3rem; border-radius: 3px; }
+.prose-manual a { color: var(--brand-2); text-decoration: underline; }
+
+@media print { header, nav { display: none !important; } }

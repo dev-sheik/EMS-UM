@@ -1,0 +1,12 @@
+{
+  "extends": "@ems/tsconfig/base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "types": ["@cloudflare/workers-types"],
+    "paths": { "@shared/*": ["../shared/*"] }
+  },
+  "include": ["./**/*.ts", "../shared/**/*.ts"]
+}

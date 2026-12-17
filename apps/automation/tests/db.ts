@@ -30,3 +30,29 @@ export async function resetProgrammes(): Promise<void> {
     await client.end();
   }
 }
+
+async function withTestDb<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const url = new URL(testDatabaseUrl());
+  if (url.pathname.slice(1) !== 'ems_test') throw new Error('The browser tests only reset a database called ems_test.');
+  const client = new pg.Client({ connectionString: url.toString() });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Removes every document (and its files), so the Documents tests start empty. */
+export const resetDocuments = () => withTestDb((c) => c.query('DELETE FROM documents').then(() => undefined));
+
+/** A document with one application-generated file, added straight to the database. */
+export const seedDocument = (title: string) =>
+  withTestDb(async (c) => {
+    const doc = await c.query<{ id: number }>('INSERT INTO documents (title, "updatedAt") VALUES ($1, now()) RETURNING id', [title]);
+    const user = await c.query<{ id: number }>('SELECT id FROM users ORDER BY id LIMIT 1');
+    await c.query(
+      'INSERT INTO document_files ("documentId", source, "fileName", "mimeType", size, data, "uploadedById") VALUES ($1, \'APP_GENERATED\', \'r.txt\', \'text/plain\', 1, $2, $3)',
+      [doc.rows[0]!.id, Buffer.from('x'), user.rows[0]!.id],
+    );
+  });

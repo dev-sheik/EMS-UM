@@ -12,6 +12,7 @@ const SCREENS: Partial<Record<ModuleKey, LazyExoticComponent<ComponentType>>> = 
   'semester-grades': lazy(() => import('../grades/SemesterGradesPage')),
   'final-classification': lazy(() => import('../grades/FinalClassificationPage')),
   'exam-halls': lazy(() => import('../halls/ExamHallsPage')),
+  documents: lazy(() => import('../documents/DocumentsPage')),
   holidays: lazy(() => import('../holidays/HolidaysPage')),
   'internal-test-settings': lazy(() => import('../internal-tests/InternalTestsPage')),
   'transfer-rejoin': lazy(() => import('../movements/TransferRejoinPage')),

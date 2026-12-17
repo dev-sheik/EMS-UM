@@ -1,0 +1,8 @@
+{
+  "extends": "@ems/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "paths": { "@/*": ["./src/*"], "@shared/*": ["./shared/*"] }
+  },
+  "include": ["src", "shared", "vite.config.ts"]
+}

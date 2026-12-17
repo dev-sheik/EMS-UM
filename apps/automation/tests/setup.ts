@@ -23,6 +23,7 @@ setup('create a read-only user', async ({ request }) => {
       restrictions: [],
       overrides: [
         { module: 'programmes-branches', level: 'READ', expiresAt: null, reason: null },
+        { module: 'documents', level: 'READ', expiresAt: null, reason: null },
         { module: 'nominal-roll', level: 'READ', expiresAt: null, reason: null },
         { module: 'qp-code-assignment', level: 'READ', expiresAt: null, reason: null },
         { module: 'exam-timetable', level: 'READ', expiresAt: null, reason: null },

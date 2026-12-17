@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** The browser tests use their own ports and their own database, never the development ones. */
-export const SERVER_PORT = 4100;
-export const CLIENT_PORT = 5174;
+export const SERVER_PORT = Number(process.env.E2E_SERVER_PORT ?? 4100);
+export const CLIENT_PORT = Number(process.env.E2E_CLIENT_PORT ?? 5174);
 export const BASE_URL = `http://localhost:${CLIENT_PORT}`;
 export const ADMIN_LOGIN = 'admin';
 export const ADMIN_PASSWORD = 'E2e-admin-password-1';
